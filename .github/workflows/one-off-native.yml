@@ -1,0 +1,70 @@
+name: One-off frozen native candidate
+on:
+  push:
+    branches: ['codex/ci-hakua090-native']
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Reviewed frozen source commit (full 40 lowercase hex)
+        required: true
+        type: string
+      engine_tree:
+        description: Independently frozen engine Git tree (full 40 lowercase hex)
+        required: true
+        type: string
+      workers:
+        description: Requested compiler workers; capacity checks may reduce two to one
+        type: choice
+        options: ['1', '2']
+        default: '1'
+permissions:
+  contents: read
+concurrency:
+  group: one-off-frozen-native
+  cancel-in-progress: false
+jobs:
+  native:
+    runs-on: windows-2022
+    timeout-minutes: 180
+    env:
+      SOURCE_SHA: ${{ inputs.source_sha || '9dd0cda23883816d4b6ea3f597d34bffbeba495b' }}
+      ENGINE_TREE: ${{ inputs.engine_tree || 'ed31353fa6a3949ec3046a7fc07619b5d55030e3' }}
+      REQUESTED_WORKERS: ${{ inputs.workers || '2' }}
+    steps:
+      - name: Validate immutable identities before source checkout
+        shell: pwsh
+        run: |
+          if ($env:SOURCE_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:ENGINE_TREE -cnotmatch '^[0-9a-f]{40}$') { throw 'Use frozen full Git identities' }
+      - name: Read reviewed workflow support files
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          path: plan
+          persist-credentials: false
+          sparse-checkout: .github/hosted-native
+      - name: Check out frozen source as input
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: zapabob/Strata
+          ref: ${{ env.SOURCE_SHA }}
+          path: source
+          fetch-depth: 1
+          persist-credentials: false
+          submodules: false
+          lfs: false
+          sparse-checkout: |
+            engine
+            tools
+            terminal/tools
+      - name: Build only the two native release targets
+        shell: pwsh
+        run: |
+          & "$env:GITHUB_WORKSPACE/plan/.github/hosted-native/build-native-hosted.ps1" -Source "$env:GITHUB_WORKSPACE/source" -SourceSha $env:SOURCE_SHA -EngineTree $env:ENGINE_TREE -RequestedJobs ([int]$env:REQUESTED_WORKERS)
+      - name: Upload release-intended candidate binaries and sanitized receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: native-090-${{ env.SOURCE_SHA }}-${{ github.run_attempt }}
+          path: native-artifact/
+          if-no-files-found: error
+          include-hidden-files: false
+          retention-days: 7
