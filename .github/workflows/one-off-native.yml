@@ -35,6 +35,8 @@ jobs:
         shell: pwsh
         run: |
           if ($env:SOURCE_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:ENGINE_TREE -cnotmatch '^[0-9a-f]{40}$') { throw 'Use frozen full Git identities' }
+          git config --global core.autocrlf false
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot set explicit checkout byte policy' }
       - name: Read reviewed workflow support files
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

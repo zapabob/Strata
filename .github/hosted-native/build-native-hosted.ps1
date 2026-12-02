@@ -49,6 +49,26 @@ if ($head -cne $SourceSha -or $tree -cne $EngineTree) { throw 'Frozen source rec
 if (@(& git -C $Source status --porcelain).Count) { throw 'Source checkout must be clean' }
 $cmakeSource=Get-Content -Raw -LiteralPath "$Source/engine/CMakeLists.txt"
 if ($cmakeSource -notmatch 'project\(strata VERSION 0\.9\.0\s') { throw 'Expected native source version 0.9.0' }
+# Match nativeSources(engineRoot) byte-for-byte and preserve its localeCompare key order.
+# This is trusted workflow-owned hashing code, not an imported script from source input.
+$nativeHasher=@'
+import {createHash} from 'node:crypto';
+import {existsSync,readFileSync,readdirSync} from 'node:fs';
+import {join,relative} from 'node:path';
+const root=process.argv[1];
+function files(root){return readdirSync(root,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name)).flatMap(e=>{
+ if(e.name==='__pycache__'||e.name.endsWith('.pyc'))return [];
+ const p=join(root,e.name);if(e.isSymbolicLink())throw Error('Linked build input');
+ return e.isDirectory()?files(p):[p];
+});}
+const dirs=['src','include','cmake','spin8/src','spin8/include','spin8/third_party','tqcodec/src','tqcodec/include','third_party/strata-ggml'];
+const paths=dirs.filter(d=>existsSync(join(root,d))).flatMap(d=>files(join(root,d)));
+for(const n of ['CMakeLists.txt','spin8/CMakeLists.txt','tqcodec/CMakeLists.txt','third_party/ggml/VERSION.txt'])if(existsSync(join(root,n)))paths.push(join(root,n));
+const entries=paths.map(p=>[relative(root,p).replaceAll('\\','/'),createHash('sha256').update(readFileSync(p)).digest('hex')]).sort(([a],[b])=>a.localeCompare(b));
+process.stdout.write(JSON.stringify(Object.fromEntries(entries)));
+'@
+$sourcesJson=& node --input-type=module -e $nativeHasher "$Source/engine"; Assert-Exit 'Snapshot exact native sources'
+$sources=$sourcesJson | ConvertFrom-Json -AsHashtable
 $work=Join-Path $env:RUNNER_TEMP "strata-native-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
 if (Test-Path -LiteralPath $work) { throw 'Refusing to reuse a prior hosted build directory' }
 New-Item -ItemType Directory -Path $work | Out-Null
@@ -143,15 +163,22 @@ foreach($name in 'strata','strata-inkling') {
     if ($ptx -notmatch '120') { throw 'Missing SM120 forward PTX image' }
     Copy-Item -LiteralPath $exe -Destination "$artifact/$name.exe"
     $binaryRecords+=@{name="$name.exe";sha256=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant();bytes=$files[0].Length;version=$version;imports=$dlls;nativeImages=@('sm_86','sm_120');ptx='120'}
+    @{schema=1;version='0.9.0';entrypoint="$name.exe";sha256=$binaryRecords[-1].sha256;
+      sources=$sources;sourceCommit=$SourceSha;engineTree=$EngineTree;executableVersion=$version;
+      releaseQualified=$false;sourceTreeDirty=$false;
+      recipe=@{portable=$true;cudaArchs='86-real;120-real;120-virtual';cuda='13.5.37';compiler='MSVC 14.44';requestedJobs=$RequestedJobs;jobs=$jobs}
+    } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath "$artifact/$name-build.json" -Encoding utf8
 }
 if (@(& git -C $Source status --porcelain -- engine).Count) { throw 'Build mutated frozen engine source' }
+$afterJson=& node --input-type=module -e $nativeHasher "$Source/engine"; Assert-Exit 'Recheck exact native sources'
+if ($sourcesJson -cne $afterJson) { throw 'Compiled source bytes changed during build' }
 $receipt=@{schema=1;sourceCommit=$SourceSha;engineTree=$EngineTree;version='0.9.0';releaseQualified=$false;
     imageOS=$env:ImageOS;imageVersion=$env:ImageVersion;msvc=$env:VCToolsVersion;nvcc=$nvccVersion;
     compilerRuntime='MSVC static /MT; CUDA Shared';cudaArchs='86-real;120-real;120-virtual';
     requestedJobs=$RequestedJobs;jobs=$jobs;initialFreeBytes=$initialFree;diskBudgetBytes=$spaceBudget;
     sourceBuildFlags=@($flags | Where-Object {$_ -notmatch 'CMAKE_MAKE_PROGRAM=|CMAKE_CUDA_COMPILER=|CUDAToolkit_ROOT='});
     cudaLockSha256=(Get-FileHash -LiteralPath "$PSScriptRoot/cuda-redist-lock.json" -Algorithm SHA256).Hash.ToLowerInvariant();
-    binaries=$binaryRecords;gpuInference='NOT_RUN: hosted runner has no qualifying GPU';
+    sources=$sources;binaries=$binaryRecords;gpuInference='NOT_RUN: hosted runner has no qualifying GPU';
     localNumericalAcceptance='NOT_RUN';authenticode='NOT_SIGNED';publication='NOT_PERFORMED'}
 $receipt | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath "$artifact/receipt.json" -Encoding utf8
 'These unsigned candidate binaries require local verification and matching CUDA 13 runtime DLLs. No model weights, drivers, credentials, signing keys or private logs are included.' | Set-Content -LiteralPath "$artifact/README.txt"
