@@ -1352,6 +1352,8 @@ def plan_import(raw_path: str) -> dict:
                     "split_target": str(trunk),
                     "setup_args_hint": ["--family", "qwen4exp_q4_lite", "--model", quant or "Q4_K_M",
                                         "--gguf-dir", str(shards[0].parent)],
+                    "native_path": str(trunk) if trunk.is_file() else None,
+                    "ple_source": str(shards[0]),
                 }
                 messages.append("The PLE n-gram table and the MTP draft block ride in this file: the engine reads "
                                 "the 40-layer dense trunk and takes the table from the same file (--ple-gguf may "
