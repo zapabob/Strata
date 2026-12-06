@@ -128,3 +128,9 @@ cmd /c run-shell-build.cmd                       # UI + tauri build --no-bundle
   - **131K 構成（`--max-context 131072 --kv-resident 20480`、9,951/10,240 = 97.2% 常駐）: プリフィル 821.1 tok/s、デコード 39.39 tok/s** — 131K は KV+QSA インデクサで約 7.5 GiB を消費しエキスパート常駐が 59.5%（kv-resident なし）まで落ちたが、KV ストリーミングで 97.2% を回復。
 - ユーザー側で配備も更新: 既定 run config を `--prefill 2048`→`4096` に、131K プロファイル（`strata-qwen4-35b-a3b-uncensored-q4_k_m-131k.json` + `.bat`）を新設。
 - README 冒頭節の数値を新実測に更新、Antigravity ログの更新版を同梱（`9b1befb59` push 済み）。
+
+## 追記9（公式リポジトリへコミュニティベンチマーク PR）
+
+- 上流 Niko1221/Strata へ **PR #8368**（[Benchmark] プレフィル準拠）を送付: docs/bench-results/2026-12-06-community-qwen4-trunk40-split-2gpu/（README.md・results.json・スプリッタ同梱）＋ COMMUNITY_BENCHMARKS.md の報告行。実測値（フルファイル mmap 1.54/1.10 → 分割＋2GPU 100% 常駐 **1,162.4 PP / 173.91 DEC**、131K+kv-resident 821.1/39.39）と限界（標準スイート未実施・単一リクエストのみ・ローカル無署名ビルド）を正直に記載。
+- 最初の試み（#8366）はフォーク履歴から分岐させたためフォーク全体の差分を含んでしまい、クローズして upstream/main 直基点のクリーンブランチで作り直し（4 ファイルのみの差分を git diff upstream/main.. で確認済み）。
+- 同時に取り込み済み: 上流 main の ngine_component.app_offers（形状エンジンの更新提案がアプリのエンジンカードに届く）＋ Antigravity パイプラインの 4 ツール（	ools/evolution/qwen4_*.py）＋ ローカル GGUF 検査の q4_lite Dense 認識（models.py + gguf_preflight.py、実機 36 GB ファイルで block_count=41/nextn=1/experts=256 を検証）。commit 2eec3932e。
