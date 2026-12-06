@@ -72614,6 +72614,43 @@
    "note": "[auto] on unless set to 0 (src/prefill/prefill.cpp:2011); rollback wording at code; name first appears in v0.1.45",
    "retire_after": "",
    "retired_in": ""
+  },
+  {
+   "name": "STRATA_LOGIT_BIAS_FILE",
+   "backends": [
+    "cuda"
+   ],
+   "reads": [
+    {
+     "file": "engine/include/strata/core/logit_bias.hpp",
+     "line": 1,
+     "backend": "cuda",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "path",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [
+    "app/host/server/native-control.mjs"
+   ],
+   "launch_sets": [
+    "run config env STRATA_LOGIT_BIAS_FILE (the run config passes it to the engine)"
+   ],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "first_commit": "20a344288",
+   "first_date": "2026-12-06",
+   "since": "v0.11.8a",
+   "last_commit": "20a344288",
+   "last_date": "2026-12-06",
+   "status": "default",
+   "owner": "program/generate",
+   "note": "[qwen4] output-language guard: a float vector over the vocabulary added once per sampling step (< 0.01 ms/tok); the generated ja tables live in H:/Strata/packs/lang-guard",
+   "retire_after": "",
+   "retired_in": ""
   }
  ],
  "launch_settings": [

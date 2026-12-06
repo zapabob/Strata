@@ -1,10 +1,10 @@
-# Hakua / Strata 0.11.8
+# Hakua / Strata 0.11.9
 
 Hakua is the **Windows-native CUDA edition** of [Strata](https://github.com/Niko1221/Strata): upstream's implementation, kept current, running on Windows without WSL or a container, and built for the NVIDIA cards this platform actually uses. One engine binary carries SASS for both GPU generations on this PC — Ampere (`sm_86`, RTX 3080) and Blackwell (`sm_120`, RTX 5060 Ti). On Blackwell it can use the hardware NVFP4/MXFP4 kernels; Ampere runs its own tuned kernels. Use supported local models for chat, file analysis and agent tasks. The desktop app and the Terminal share the model library, and you control when an agent reads your memory documents.
 
-[Release files](https://github.com/zapabob/Strata/releases/tag/v0.11.8a) — [日本語](README.ja.md) — [中文](README.zh-CN.md) — [Deutsch](README.de.md) — [Francais](README.fr.md) — [Espanol](README.es.md) — [Portugues](README.pt-BR.md) — [Polski](README.pl.md)
+[Release files](https://github.com/zapabob/Strata/releases/tag/v0.11.9) — [日本語](README.ja.md) — [中文](README.zh-CN.md) — [Deutsch](README.de.md) — [Francais](README.fr.md) — [Espanol](README.es.md) — [Portugues](README.pt-BR.md) — [Polski](README.pl.md)
 
-## Qwen4-35B-A3B engine: the CUDA 13.5 q4_lite component (0.9.0)
+## Qwen4-35B-A3B engine: the CUDA 13.5 q4_lite component (0.11.9)
 
 **Qwen4-35B-A3B runs on this PC at 1,162 tok/s prefill and 173.9 tok/s decode.** The dedicated `strata-q4-lite` shape engine was rebuilt with CUDA 13.5 (V13.5.37) for both cards — `sm_86` + `sm_120` fatbin, Blackwell-native paths and cuBLASLt MXFP8 prefill — and overwrite-installed as the shape component `0.9.0-windows-x86_64-cuda-cuda13` (the previous binary is kept as `strata.exe.pre-cuda135.bak`). Measured on the two-GPU layer split with a 3,937-token prompt (`--layer-split 15 --trim-stage-weights --kv q4_0 --prefill 4096`): all 10,240 experts resident in the 26 GB of combined video memory, zero SSD reads, Qwen4-35B-A3B-Uncensored-Q4_K_M at **PP 1,162.4 tok/s / DEC 173.91 tok/s** (the mmap baseline on one card was 1.54 / 1.10 tok/s). The v2-AD-Q4_K_M pack measures PP 382.1 / DEC 61.11 tok/s, and a 131K-context configuration with `--kv-resident 20480` (KV streamed to RAM, 97.2% of the experts still resident) measures PP 821.1 / DEC 39.39 tok/s — 131K works, at roughly a third of the decode speed the 8K window reaches.
 
@@ -14,9 +14,13 @@ Hakua is the **Windows-native CUDA edition** of [Strata](https://github.com/Niko
 
 Release files for this engine component: [q4lite-0.9.0-windows-x86_64-cuda-cuda13-20261206](https://github.com/zapabob/Strata/releases/tag/q4lite-0.9.0-windows-x86_64-cuda-cuda13-20261206). Full record: `_docs/2026-12-06_Qwen4-35B-A3B_進化的最適化高速化_言語制御_GUI統合_Antigravity.md`.
 
+## What changed in 0.11.9
+
+**One version everywhere.** The product, the Control package and the Qwen4-35B-A3B shape engine now carry the same semantic version - 0.11.9 (the shape component was 0.9.0, an ad-hoc number from the optimisation pipeline; the component folder and manifest are renamed to match). This release also ships the Control fixes this PC's live checking produced since 0.11.8: strata_status no longer crashes on a missing default_port, the shape-engine program lookup (program_path) exists so ngine_has_program answers True, a newer model-shape engine reaches the app's engine card (pp_offers, ported from upstream main), and a local qwen4exp GGUF with the 41-block q4_lite geometry is recognised as the dense Qwen4 model it is (the PLE n-gram table taken from the same file, the MTP draft block left unused) instead of a Swift/Flash-Next file. Antigravity's optimisation tools (	ools/evolution/qwen4_*.py) are part of the tree. The measured Qwen4 numbers stand: PP 1,162.4 / DEC 173.91 tok/s on the 2-GPU split.
+
 ## What changed in 0.11.8
 
-**Two defects found in the running installed app are fixed.** Qwen4 had vanished from the Models family menu: this fork's Control catalog ids the family by its engine arch (`qwen4exp_q4_lite`), so the ported upstream grouping folded it into Qwen3.6-35B-A3B. The grouping now bridges the catalog family to upstream's display-group id, while the family id sent to `/api/native/plan` and `/api/native/operations` stays the catalog's own — an intermediate build sent the upstream id and was refused with `Family must be one of: ... (got 'qwen4-35b-a3b')`. Both fixes carry regression tests; the catalog suite passes 44/44. The desktop shell was rebuilt at 0.11.8 and overwrite-installed; the engine (0.1.75.0) and Control (0.8.0) are unchanged.
+**Two defects found in the running installed app are fixed.** Qwen4 had vanished from the Models family menu: this fork's Control catalog ids the family by its engine arch (`qwen4exp_q4_lite`), so the ported upstream grouping folded it into Qwen3.6-35B-A3B. The grouping now bridges the catalog family to upstream's display-group id, while the family id sent to `/api/native/plan` and `/api/native/operations` stays the catalog's own — an intermediate build sent the upstream id and was refused with `Family must be one of: ... (got 'qwen4-35b-a3b')`. Both fixes carry regression tests; the catalog suite passes 44/44. The desktop shell was rebuilt at 0.11.9 and overwrite-installed; the engine (0.1.75.0) and Control (0.8.0) are unchanged.
 
 **Still open.** The Qwen4 panel's fit figures (memory plan, PLE table) are a per-size `qwen4` object the upstream Control catalog computes; this fork's Control serves Qwen4 as a feed family and does not attach that object yet, so the panel does not render in the live app and the family opens without its Effort/Loop/K/V rows. The context menu falls back to the library table. Porting the fit-row into this fork's Control is the next step.
 
@@ -60,12 +64,12 @@ Each installed binary was re-hashed from disk and its component manifest regener
 
 ## Install or update on Windows
 
-**What this release publishes is nothing to download.** 0.11.8 changes the desktop app's host files and Strata Control only — the parts the app already carries inside its own install folder — so keep the desktop installer you already ran; your profile, models and settings stay where they are. The last published engine archive is 0.11.5's `strata-engine-0.11.5-windows-x86_64-cuda-cuda13.tar.gz`, and the app's own update path still offers the engine component for your model and GPU, exactly as before.
+**What this release publishes is nothing to download.** 0.11.9 changes the desktop app's host files and Strata Control only — the parts the app already carries inside its own install folder — so keep the desktop installer you already ran; your profile, models and settings stay where they are. The last published engine archive is 0.11.5's `strata-engine-0.11.5-windows-x86_64-cuda-cuda13.tar.gz`, and the app's own update path still offers the engine component for your model and GPU, exactly as before.
 
 1. Finish active requests and quit Strata from the system tray.
 2. Check the archive's SHA-256 against the release's `SHA256SUMS.txt` before unpacking it.
 3. Install the engine component for your model and GPU through the app's own update path, or unpack the archive into an engine component folder by hand. The [installation guide](docs/HAKUA_INSTALL.md) covers offline setup and engine files. Obtain model weights separately from their publishers.
-4. The app and the Terminal report 0.11.8. The engine answers `strata 0.1.75.0`, which is upstream's engine version, not the product number. The [release record](docs/HAKUA_RELEASE.md) keeps the two apart on purpose.
+4. The app and the Terminal report 0.11.9. The engine answers `strata 0.1.75.0`, which is upstream's engine version, not the product number. The [release record](docs/HAKUA_RELEASE.md) keeps the two apart on purpose.
 
 ## Trying Qwen4-35B-A3B (Uncensored) on the command line
 
