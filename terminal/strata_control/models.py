@@ -1355,6 +1355,22 @@ def plan_import(raw_path: str) -> dict:
                     "native_path": str(trunk) if trunk.is_file() else None,
                     "ple_source": str(shards[0]),
                 }
+            elif dims.get("block_count") == 40 and dims.get("expert_count") == 256:
+                # A pre-split trunk40 file: the PLE table and MTP block were cut out by the splitter.
+                # The PLE table lives in the original full GGUF beside this file.
+                quant = next((q for q in ("Q4_K_M", "Q3_K_M", "IQ4_XS", "Q5_K_M", "Q6_K", "Q8_0", "BF16", "IQ3_S")
+                              if any(re.search(r"(?:^|[-_.])" + re.escape(q) + r"(?:[-_.]|$)", p2.name, re.I)
+                                     for p2 in shards)), None)
+                candidate = {
+                    "family": "qwen4exp_q4_lite",
+                    "model": quant or "Q4_K_M",
+                    "basis": "qwen4exp_q4_lite_trunk40_descriptor",
+                    "expected_expert_types": list(observed_experts),
+                    "expected_tensor_count": observed_tensor_count,
+                    "setup_args_hint": ["--family", "qwen4exp_q4_lite", "--model", quant or "Q4_K_M",
+                                        "--gguf-dir", str(shards[0].parent)],
+                }
+                messages.append("This is a pre-split trunk40 file: the PLE n-gram table is in the original full GGUF beside this file.")
                 messages.append("The PLE n-gram table and the MTP draft block ride in this file: the engine reads "
                                 "the 40-layer dense trunk and takes the table from the same file (--ple-gguf may "
                                 "name it); the draft block stays unused unless a run asks for it.")
