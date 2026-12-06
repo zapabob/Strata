@@ -1330,6 +1330,12 @@ def plan_import(raw_path: str) -> dict:
                           if any(re.search(r"(?:^|[-_.])" + re.escape(q) + r"(?:[-_.]|$)", p.name, re.I)
                                  for p in shards)), None)
             if dims.get("block_count") == 41 and dims.get("nextn_predict_layers") == 1 and dims.get("expert_count") == 256:
+                # Auto-split: the PLE n-gram table and the MTP draft block ride in this file. The engine reads
+                # the 40-layer dense trunk out of it, but the measured fast path (all experts VRAM-resident)
+                # needs the trunk in its own file so the PLE table can be mmap'd from NVMe independently.
+                # The splitter runs once at import; the original file is kept as the PLE source.
+                trunk = shards[0].parent / (shards[0].stem + "-trunk40.gguf")
+                needs_split = not trunk.is_file()
                 # The Qwen4-35B-A3B shape (q4_lite): the PLE n-gram table (per_layer_token_embd) and the MTP
                 # draft block (blk.40) ride in this file, and the engine cuts both - it reads the 40-layer
                 # dense trunk out of it and takes the table from the same file (--ple-gguf names it), while
@@ -1341,6 +1347,9 @@ def plan_import(raw_path: str) -> dict:
                     "basis": "qwen4exp_q4_lite_dense_descriptor",
                     "expected_expert_types": list(observed_experts),
                     "expected_tensor_count": observed_tensor_count,
+                    "needs_split": needs_split,
+                    "split_source": str(shards[0]),
+                    "split_target": str(trunk),
                     "setup_args_hint": ["--family", "qwen4exp_q4_lite", "--model", quant or "Q4_K_M",
                                         "--gguf-dir", str(shards[0].parent)],
                 }
