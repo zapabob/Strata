@@ -326,3 +326,11 @@ cmd /c run-shell-build.cmd                       # UI + tauri build --no-bundle
 - 再配備: node --check exit 0、SHA256 一致 (3D5F7501D956F25A)、.bak-0119 更新。反映にはアプリ再起動 (PC 再起動で兼ねる)。
 - primary checkout 復元確定: Documents\ChatGPT は宙吊り Junction (H:\Evac-2026-11-28 は H: に不存在、データ喪失なし) → リンクのみ削除し実ディレクトリ再作成、fork フルクローン (14589 files) HEAD 7ba7e7f、main...origin/main クリーン。session/create の ENOTDIR は解消。
 - 環境メモ: セッション中 pwsh が ERROR_COMMITMENT_LIMIT (0x800705AF) で起動失敗、Invoke-WebRequest も System.OutOfMemoryException — コミット制限逼迫 (H:\pagefile.sys 12.8GB)。PC 再起動で解消見込み。
+
+## 追記32: アプリ側追加確保の根因修正 (trunk40 config + isQwen4 GSQ) (2026-12-08)
+
+- 差分解析 (サブエージェント、実ログ引用付き) の確定事項: CLI serve 成功は uncensored プロファイル (arch=qwen4exp, --mmap-experts, --gpu 0,1, ctx 131072, --prefill 4096, --ple-io mmap, parallel:1)。アプリが落としたのは trunk40 custom (arch なし → isQwen4=false → buildConfig の除外をすり抜け chooseParallel が --batch 2 を追加 + --prompt-cache-spread、かつ --mmap-experts なし → エキスパート 15.5GB を RAM アリーナ 12.5GiB VirtualLock で常駐 → Windows コミット枯渇死)。
+- 死因の実ログ: 「--batch: 2 slot sessions on CUDA0 (0.44 GiB each)」「pinned-memory headroom: holding 1600 MiB」「cudaHostRegister of the whole arena FAILED」「NVML did not answer」「the embedding buffer failed」。崩壊様式は一貫してコミット (RAM+pagefile) 枯渇。
+- 修正 1 (config のみ): trunk40 config を実証レシピに揃えた — arch=qwen4exp (chooseParallel/--batch 2/prompt-cache-spread 停止 + Qwen4 待ち 900s)、--prefill auto→4096、--gpu 0→0,1、--layer-split auto、--mmap-experts、--ple-io mmap 追加、env に STRATA_HC_Q8=1 / STRATA_PREFILL_CPU_SHARE=0 / STRATA_ARENA_RAM_WAIT_S=0 追加 (PIN_RESERVE 1280 と VRAM_FREE=device は既存)。
+- 修正 2 (コード 1 行): qwen4.mjs L153 の isQwen4 に GSQ 形状 exe 正規表現 strata-gsq-[a-z0-9_-]+ を追加 — arch キーを持たない今後の GSQ custom config も自動保護。node --check exit 0、配備済み (SHA 299F3417C9B0E59A 上位16桁 299F3417C9B0E59E、.bak-0119 退避)。
+- これで GUI ロード経路 (local-4353db4ff → trunk40) が CLI 実証状態と等価になる。残留: NVML 無応答の根因はコミット枯渇の二次症状の可能性が高いが未切り分け。PC 再起動後に GUI ロード 1 回で検証。
