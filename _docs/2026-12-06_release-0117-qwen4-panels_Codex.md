@@ -223,3 +223,11 @@ cmd /c run-shell-build.cmd                       # UI + tauri build --no-bundle
 - 自動ロード: アプリ起動時の maybeAutoLoadLastModel が前回ロードしたモデル (Inkling) を復元するため、GSQ ロード前には /api/models/unload が必要。
 - ローカルバリアント: local-4353db4ff77840cc514847cc (trunk40, 登録済み)。/api/models/<id>/load が shape install + loadAfter を発火する正規経路。
 - 残留: GSQ load ジョブ (0a403557) の完了待ち。
+
+## 追記21: drafting plan クラッシュ修復とエキスパートキャッシュ OOM (2026-12-07)
+
+- drafting plan exit 1 の根本原因 (サブエージェント分析): upstream 0.2.26 one-way intake (006f6df20) が drafting_cmd.py の custom_pack/custom_tap 呼び出しを取り込んだが、定義側 (upstream bd90b8c52 の drafting.py) を取り込んでいなかった → AttributeError で全ファミリー必ず exit 1。ホスト側の isQwen4Family も fork のカタログ id (qwen4exp_q4_lite) を認識せずスキップが発火しなかった。
+- 修正: (1) upstream bd90b8c52 から custom_pack/custom_family/custom_tap + TAP_STYLES を drafting.py に復元、decide() に tap 引数を追加し 2 箇所の engine_flags 呼び出しに渡す。(2) qwen4.mjs の isQwen4Family が QWEN4_ARCH (qwen4exp_q4_lite) も受け付ける。検証: drafting plan --mode auto と qwen4exp_q4_lite 版が共に exit 0 (ok:true)。test_drafting_custom_pack の 4 テスト復活 (残り 10 は以前から赤、upstream のカスタムパックフロー全体の取り込みが別途必要)。コミット f35be7cdf。
+- 新たな死因 (GSQ trunk40 ロード, 専用バイナリ起動後): エキスパートキャッシュの cudaMalloc が CUDA1 で 6.03/5.42/4.89/4.41 GiB 全滅 (12.63 GiB free があるのに)。CUDA0 も 2.45 GiB に縮小 (通常 7.10 GiB)。本日 4-5 回の --mmap-experts 反復ロードによる WDDM 断片化/ドライバプール未回収が疑われる。OOM 分析サブエージェント起動。
+- 予防: 新パック (trunk40 タグ) の tokenizer も切れていたため実測 11670B テンプレートに置換 (.truncated.bak 保存)。
+- 残留: OOM 状態からの回復手順 (リトライ/環境変数/再起動) はサブエージェントの分析待ち。ロードリトライは別系統で実施中。
