@@ -14586,11 +14586,17 @@ def main() -> int:
             if sib != shards[0] and sib.is_file():
                 ple = sib
             if ple is None:
-                ple = next((s2 for s2 in shards[0].parent.glob("*.gguf")
+                # Scan sibling GGUFs (same folder and one level of subfolders) for the
+                # one that actually carries the PLE tensor: for GSQ-RCO-style models the
+                # table ships as a separate ngram-*.gguf beside or under the weights.
+                ple = next((s2 for s2 in sorted(list(shards[0].parent.glob("*.gguf")) + list(shards[0].parent.glob("*/*.gguf")))
                             if s2 != shards[0] and "-trunk40" not in s2.stem
-                            and s2.stat().st_size > shards[0].stat().st_size), None)
+                            and any(t.name == "per_layer_token_embd.weight" for t in GGUFFile(s2).tensors)), None)
             if ple is None:
-                fail("the model has no per_layer_token_embd tensor and no original GGUF beside it to take the PLE table from")
+                fail("the model has no per_layer_token_embd tensor and no sibling GGUF carries it "
+                     "(GSQ-RCO models ship the n-gram table as a separate ngram file, sometimes on "
+                     "another drive: load the already-configured model from the list instead of "
+                     "importing the trunk40, or name the ngram file in the run config's --ple-gguf)")
         # (a 4-shard file: the engine finds the PLE table's shard itself from shard 1, the measured setup)
         model_args = ["--pack", str(pack), "--native", str(shards[0]),
                       *(["--ple-gguf", str(ple)] if len(shards) <= 2 else [])]
