@@ -15,10 +15,10 @@
           "-frounding-math",
           "-ffp-contract=off",
           "-IC:\\Users\\downl\\Documents\\ChatGPT\\Strata\\engine\\include",
-          "-IC:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_aeh7bzok",
+          "-IC:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_koi2wrjz",
           "C:\\Users\\downl\\Documents\\ChatGPT\\Strata\\tests\\hyper_photon\\adversarial_reference.cpp",
           "-o",
-          "C:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_aeh7bzok\\adversarial_reference.exe"
+          "C:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_koi2wrjz\\adversarial_reference.exe"
         ],
         "exit_code": 0,
         "stdout": "",
@@ -27,7 +27,7 @@
       "status": "passed",
       "run": {
         "command": [
-          "C:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_aeh7bzok\\adversarial_reference.exe"
+          "C:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_koi2wrjz\\adversarial_reference.exe"
         ],
         "exit_code": 0,
         "stdout": "PASS cancellation_upper_two_points/spacetime/first\nPASS cancellation_upper_two_points/spacetime/cached1\nPASS cancellation_upper_two_points/spacetime/cached2\nPASS cancellation_upper_two_points/cstar\nPASS cancellation_lower_two_points/spacetime/first\nPASS cancellation_lower_two_points/spacetime/cached1\nPASS cancellation_lower_two_points/spacetime/cached2\nPASS cancellation_lower_two_points/cstar\nPASS cancellation_upper_off_axis/spacetime/first\nPASS cancellation_upper_off_axis/spacetime/cached1\nPASS cancellation_upper_off_axis/spacetime/cached2\nPASS cancellation_upper_off_axis/cstar\nPASS cancellation_lower_off_axis/spacetime/first\nPASS cancellation_lower_off_axis/spacetime/cached1\nPASS cancellation_lower_off_axis/spacetime/cached2\nPASS cancellation_lower_off_axis/cstar\nPASS finite_score_squared_norm_overflow/spacetime/first\nPASS finite_score_squared_norm_overflow/spacetime/cached1\nPASS finite_score_squared_norm_overflow/spacetime/cached2\nPASS finite_score_squared_norm_overflow/cstar\nPASS nonnegative_large_tie_min_id/spacetime/first\nPASS nonnegative_large_tie_min_id/spacetime/cached1\nPASS nonnegative_large_tie_min_id/spacetime/cached2\nPASS nonnegative_large_tie_min_id/cstar\nPASS rounded_subset_query/spacetime/first\nPASS rounded_subset_query/spacetime/cached1\nPASS rounded_subset_query/spacetime/cached2\nPASS rounded_subset_query/cstar\nPASS appended_keys\nPASS mutated_keys_same_pointer\nPASS changing_query_sequence/0\nPASS changing_query_sequence/1\nPASS changing_query_sequence/2\nPASS changing_query_sequence/3\nPASS changing_query_sequence/4\nPASS changing_query_sequence/5\nPASS changing_query_sequence/6\nPASS changing_query_sequence/7\nPASS changing_query_sequence/8\nPASS changing_query_sequence/9\nPASS changing_query_sequence/10\nPASS changing_query_sequence/11\nRESULT checks=42 failures=0\n",
@@ -46,10 +46,10 @@
           "-frounding-math",
           "-ffp-contract=off",
           "-IC:\\Users\\downl\\Documents\\ChatGPT\\Strata\\engine\\include",
-          "-IC:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_aeh7bzok",
+          "-IC:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_koi2wrjz",
           "C:\\Users\\downl\\Documents\\ChatGPT\\Strata\\tests\\hyper_photon\\cpu_regression.cpp",
           "-o",
-          "C:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_aeh7bzok\\cpu_regression.exe"
+          "C:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_koi2wrjz\\cpu_regression.exe"
         ],
         "exit_code": 0,
         "stdout": "",
@@ -58,7 +58,7 @@
       "status": "passed",
       "run": {
         "command": [
-          "C:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_aeh7bzok\\cpu_regression.exe"
+          "C:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_koi2wrjz\\cpu_regression.exe"
         ],
         "exit_code": 0,
         "stdout": "PRUNING N=128 capsule_l0=16 temporal_l0=16 temporal_groups=7 cstar_l0=16 spectral_l0=16 (snapshot validation still reads keys)\nRESULT checks=1047 failures=0\n",
@@ -77,10 +77,10 @@
           "-frounding-math",
           "-ffp-contract=off",
           "-IC:\\Users\\downl\\Documents\\ChatGPT\\Strata\\engine\\include",
-          "-IC:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_aeh7bzok",
+          "-IC:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_koi2wrjz",
           "C:\\Users\\downl\\Documents\\ChatGPT\\Strata\\tests\\hyper_photon\\cuda_host_regression.cpp",
           "-o",
-          "C:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_aeh7bzok\\cuda_host_regression.exe"
+          "C:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_koi2wrjz\\cuda_host_regression.exe"
         ],
         "exit_code": 0,
         "stdout": "",
@@ -89,7 +89,7 @@
       "status": "passed",
       "run": {
         "command": [
-          "C:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_aeh7bzok\\cuda_host_regression.exe"
+          "C:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_koi2wrjz\\cuda_host_regression.exe"
         ],
         "exit_code": 0,
         "stdout": "PASS: production CUDA scalar bounds; cancellation/subset/radius/overflow/FTZ/threshold/DoSA; 128 deterministic stress groups.\nCPU warp models passed; actual CUDA kernels have NOT run in this test.\n",
@@ -108,10 +108,10 @@
           "-frounding-math",
           "-ffp-contract=off",
           "-IC:\\Users\\downl\\Documents\\ChatGPT\\Strata\\engine\\include",
-          "-IC:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_aeh7bzok",
+          "-IC:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_koi2wrjz",
           "C:\\Users\\downl\\Documents\\ChatGPT\\Strata\\tests\\hyper_photon\\deploy_value_skip_ieee.cpp",
           "-o",
-          "C:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_aeh7bzok\\deploy_value_skip_ieee.exe"
+          "C:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_koi2wrjz\\deploy_value_skip_ieee.exe"
         ],
         "exit_code": 0,
         "stdout": "",
@@ -120,7 +120,7 @@
       "status": "passed",
       "run": {
         "command": [
-          "C:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_aeh7bzok\\deploy_value_skip_ieee.exe"
+          "C:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_koi2wrjz\\deploy_value_skip_ieee.exe"
         ],
         "exit_code": 0,
         "stdout": "12 IEEE value-skip contract checks, 0 failures\n",
@@ -129,18 +129,18 @@
     }
   ],
   "cuda_device": {
-    "status": "failed",
+    "status": "passed",
     "compile": {
       "command": [
         "H:\\Strata\\toolchains\\cuda-13.5.0\\toolkit\\bin\\nvcc.EXE",
         "-std=c++17",
         "-O2",
         "-arch=sm_120",
-        "-IC:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_aeh7bzok",
+        "-IC:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_koi2wrjz",
         "-IC:\\Users\\downl\\Documents\\ChatGPT\\Strata\\engine\\include",
         "C:\\Users\\downl\\Documents\\ChatGPT\\Strata\\tests\\hyper_photon\\cuda_regression.cu",
         "-o",
-        "C:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_aeh7bzok\\cuda_regression.exe"
+        "C:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_koi2wrjz\\cuda_regression.exe"
       ],
       "exit_code": 0,
       "stdout": "cuda_regression.cu\n",
@@ -149,11 +149,11 @@
     "architecture": "sm_120",
     "run": {
       "command": [
-        "C:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_aeh7bzok\\cuda_regression.exe"
+        "C:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_koi2wrjz\\cuda_regression.exe"
       ],
-      "exit_code": 1,
-      "stdout": "Device: NVIDIA GeForce RTX 3080 (sm_86)\n",
-      "stderr": "failed: qsa_photon_build_coarse(dk.p,0,n,max_blocks,state.p,state.n,nullptr)\n"
+      "exit_code": 0,
+      "stdout": "Device: NVIDIA GeForce RTX 5060 Ti (sm_120)\ncancellation upper: actual CUDA baseline=8, LB=0, UB=159.972\ncancellation lower: actual CUDA baseline=8, LB=0, UB=161.972\ncancellation across lanes: actual CUDA baseline=5, LB=0, UB=159.972\nsubset rounding: actual CUDA baseline=0.25, LB=0, UB=3.5\nintermediate overflow: actual CUDA baseline=inf, LB=0, UB=inf\nradius overflow: actual CUDA baseline=3.40282e+38, LB=0, UB=inf\nsubnormal key: actual CUDA baseline=1.4013e-45, LB=0, UB=inf\nNaN key: actual CUDA baseline=0, LB=0, UB=inf\ninfinite key: actual CUDA baseline=inf, LB=0, UB=inf\nsubnormal query: actual CUDA baseline=1.4013e-45, LB=0, UB=inf\nnonfinite thresholds: actual radix/compaction kernels retain work and sanitize unknown lower witnesses\nuseful pruning + ties + tail + unaligned nq=2: exact IDs and surviving score bits; 1692 pruned blocks; undersized active_blocks=1 covered\nCUDA graph: exact IDs and surviving score bits; 1692 pruned blocks; undersized active_blocks=1 covered\ncancellation lower threshold: exact IDs and surviving score bits; 0 pruned blocks; undersized active_blocks=1 covered\nsubset winner versus 0.2 competitors: exact IDs and surviving score bits; 0 pruned blocks; undersized active_blocks=1 covered\noverflow scores and infinite ties: exact IDs and surviving score bits; 0 pruned blocks; undersized active_blocks=1 covered\ndeterministic 128-dimensional data: exact IDs and surviving score bits; 0 pruned blocks; undersized active_blocks=1 covered\nPASS: actual production CUDA kernels and state entrypoint.\n",
+      "stderr": ""
     }
   },
   "windows_deployment": {
@@ -260,6 +260,6 @@
     "tests\\hyper_photon\\run_regressions.py": "8f2bdbcb06c5100da3ff5a668bfb1ce2fa5e30266da77f160370c71500ad99c8"
   },
   "sources_unchanged_during_run": true,
-  "requested_suites_passed": false,
+  "requested_suites_passed": true,
   "hardware_validation_complete": false
 }

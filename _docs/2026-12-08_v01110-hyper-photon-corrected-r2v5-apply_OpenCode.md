@@ -114,8 +114,22 @@ py -3.12 tests/hyper_photon/run_regressions.py --cxx "C:\Program Files\LLVM\bin\
   CUDA Graph capture/replay 含む)。
 - **CUDA 実機検証 (sm_120)**: 初回はシステムリソース不足 (WinError 1450,
   Commit 74.9/75.9 GiB) でレポート書き込みに失敗。原因は vmmemWSL (24 GiB commit) と
-  strata-gsq-iq3s モデルサーバー (21.5 GiB commit)。ユーザー確認のうえ WSL を正常
-  シャットダウンして再試行する予定。結果は後日追記。
+  strata-gsq-iq3s モデルサーバー (21.5 GiB commit)。WSL シャットダウンは
+  qwen4-build 内の実行中タスク (cuda-toolkit-13-5 インストールとモデルコピー) を
+  保護するため中止し、メモリ自然回復 (Commit 58.4/71.9 GiB) を確認して再実行した。
+  2回目も device 0 が CUDA 既定順序 (FASTEST_FIRST) で RTX 3080 になり起動失敗。
+  `CUDA_DEVICE_ORDER=PCI_BUS_ID` + `CUDA_VISIBLE_DEVICES=0` で 5060 Ti を明示して
+  3回目に PASS。`validation/regression_results_cuda_sm120_2026-12-08.json`
+  (RTX 5060 Ti, F1 反例は sm_86 同様に棄却拒否, CUDA Graph 含む全項目合格)。
+- **ドラフト v5 harness のビルド・実行** (ユーザー指示の再ビルド):
+  `tests/hyper_photon/hyper_photon_v5_int8_temporal_cuda.cu` を nvcc で
+  sm_120 / sm_86 の両方にビルド (exit 0)。sm_120 バイナリを RTX 5060 Ti で実行し、
+  1M-Token ベンチマークが全ステップ `Exact=OK`、K=64 (256 tok) 平均 1.63x、
+  K=512 (2048 tok) 平均 1.34x の高速化を確認。sm_86 バイナリもビルド成功。
+  この数値は合成入力のドラフト計測であり製品速度測定ではない。
+- **ドラフト .hpp の構文検証**:
+  `hyper_photon_v3_primal_dual.hpp` を clang 22.1.8 / C++17 / 回帰スイート同一フラグ
+  (`-frounding-math -ffp-contract=off`) でコンパイル・リンク・実行し exit 0。
 - 作業ツリーは引き続き未コミット。
 
 ## 次の推奨アクション
