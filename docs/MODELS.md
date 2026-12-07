@@ -11,7 +11,8 @@ remain separate from metadata preview and source tests.
 
 > **On this page:** [Quick start](#quick-start) · [Pick by memory](#pick-by-memory) ·
 > [Qwen3.8-Flash-Next](#qwen38-flash-next) ·
-> [Qwen3.6-35B-A3B](#qwen36-35b-a3b) · [Qwen4-35B-A3B Uncensored](#qwen4-35b-a3b-uncensored) · [Ornith-1.5-35B-A3B](#ornith-15-35b-a3b) ·
+> [Qwen3.6-35B-A3B](#qwen36-35b-a3b) · [Qwen4-35B-A3B Uncensored](#qwen4-35b-a3b-uncensored) ·
+> [Qwen4-35B-A3B GSQ-RCO IQ3_S](#qwen4-35b-a3b-gsq-rco-iq3_s) · [Ornith-1.5-35B-A3B](#ornith-15-35b-a3b) ·
 > [Tencent Hy4-Flash](#tencent-hy4-flash) ·
 > [Inkling-2-Mini](#inkling-2-mini) · [Adding or switching models](#adding-or-switching-models) ·
 > [History](#history--older-measurements)
@@ -272,6 +273,53 @@ The catalog entry and download pins are in place, and the qwen4exp reader now
 splits an in-file MTP block out of `block_count`; the shape engine component
 comes from the signed feed or is built locally (see
 [QWEN4_35B.md](QWEN4_35B.md) for the exact commands).
+
+## Qwen4-35B-A3B GSQ-RCO IQ3_S
+
+[GSQ_DEPLOYMENT.md](GSQ_DEPLOYMENT.md) is the deployment recipe and the measured
+numbers for a second way to run the same refusal-ablated model as
+[Qwen4-35B-A3B Uncensored](#qwen4-35b-a3b-uncensored): the GSQ-RCO IQ3_S quant in
+the trunk40 split layout, whose experts the engine reads in place. It is not an
+installer menu option; its files are prepared by hand, and that page is the recipe.
+
+The GSQ-RCO quant stores the routed experts in 2-3-bit IQ formats, so this build
+runs only on the dedicated GSQ engine (`strata-gsq-iq3s.exe`); the generic q4_lite
+engine refuses the file at start ("no GPU kernels"). The files it reads:
+
+| File | Size | Role |
+| --- | ---: | --- |
+| `Qwen4-35B-A3B-GSQ-RCO-IQ3_S-trunk40.gguf` | 15.5 GB | the 40 working layers; the experts are read from it in place (`--mmap-experts`) |
+| `Qwen4-35B-A3B-ngram-IQ4_NL.gguf` | 10.73 GB | the n-gram (PLE) table, mapped from the file |
+| `expert-profile-40x256.bin` | 81,944 B | the uniform 40-layer x 256-expert profile |
+| `qwen4_lang_guard_ja_code_friendly.f32` | 993,280 B | the Japanese language guard, applied in the sampling kernel (< 0.01 ms per token) |
+
+In plain words: pass `--mmap-experts` (each card's expert cache fills as far as VRAM
+allows, the rest streams from the file), run one session at a time (the mapped files,
+the expert arena and the KV cache use most of the two cards' memory and a large share
+of RAM), and expect the full 131K context to leave only about 2.4 GiB of commit
+headroom (under memory pressure, lower `--max-context` or grow the page file).
+`STRATA_VRAM_FREE=device` is recommended: Windows' WDDM free-VRAM report ignores
+other processes, and this setting makes the engine trust the graphics driver's own
+report instead. Pictures are off, as for the whole family.
+
+**Measured on:** Windows 11, 48 GB RAM, GPU 0 RTX 5060 Ti 16 GB (layers 0-22) +
+GPU 1 RTX 3080 10 GB (layers 23-39), `--layer-split auto`, `--kv int8`, 131K context, the
+version without `--kv-resident`, the Uncensored control vector on, drafting on
+(prompt lookup, with DFlash 2 in the live-chat check), 2026-12-07, one request at a
+time. Single-run numbers; the standard bench suite was not run on this model.
+
+| What | Number |
+| --- | ---: |
+| Reads your prompt | 1,003.9 tokens/s (3,937-token input) |
+| Writes answers (short chat) | 117.21 tokens/s (expert-cache hit 99.6%) |
+| Writes answers (after a 4K input) | 57.04 tokens/s |
+| VRAM-resident experts | 10,074 of 10,240 (98.4%) |
+
+Output was checked by hand, not scored: Japanese answers with no Traditional or
+Simplified Chinese and no stray English. File preparation, the run config, the load
+pitfalls (a broken chat template, WDDM fragmentation after repeated loads) and the
+full limits are in [GSQ_DEPLOYMENT.md](GSQ_DEPLOYMENT.md); the model family itself
+is in [QWEN4_35B.md](QWEN4_35B.md).
 
 ## Ornith-1.5-35B-A3B
 
