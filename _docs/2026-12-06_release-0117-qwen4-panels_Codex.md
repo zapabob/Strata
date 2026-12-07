@@ -188,3 +188,11 @@ cmd /c run-shell-build.cmd                       # UI + tauri build --no-bundle
 - 検証: Control の summary_fields が 4 件とも display_family=Qwen4-35B-A3B を返すことを確認。host typecheck exit=0、build exit=0、dist を target/release/host とインストール済み host に MIR 同期、アプリ再起動後 identity 0.11.9 稼働。
 - コミット: 9ab24c6ee (customGroupOf), CUSTOM_FILE_TYPES 追加コミット。
 - 残留リスク: バージョン dropdown への反映はクライアント側描画のため、ユーザー画面での最終確認が未実施。
+
+## 追記17: GSQ IQ3_S が GPU に乗らない問題の修正 (2026-12-07)
+
+- 症状: GUI からカスタム版 (GSQ-RCO IQ3_S) をロードすると GPU 2-3%、VRAM 1.7-1.8/26 GB、RAM 32 GB、ディスク 11.7 MB/s のファイルティア CPU モードになる。
+- 根本原因: GUI のカスタム版ロードは setup を再実行し、(a) 新規に導出された config には --gpu/--layer-split 等のチューニングがなく (b) exe が family 既定の component:strata-q4-lite に戻され、GSQ/IQ3_S 専用カーネルビルド (strata-gsq-iq3s.exe) が失われる。
+- 処置: (1) 手書きされていた新 config に実測 config の exe + args 41 項 + gpuRoles を適用。(2) carry_over にカスタムビルドの具体 exe パス保持を追加 (setup.py、4 箇所に配備)。(3) 実測 config から strata.py serve で直接起動し、GSQ 専用ビルド + layer split [0,1] + --mmap-experts の正しい起動シーケンスを確認 (エキスパートキャッシュ 6,144 個 / 7.10 GiB を GPU0 へ充填中)。
+- 帰結待ち: ロード完了後の VRAM 常駐率とデコード速度の確認。
+- 残留リスク: GUI ロード経路は setup 再実行のため、exe 保持修正が効くのは次回ロードから。drafting plan exit 1 の原因は未調査。
