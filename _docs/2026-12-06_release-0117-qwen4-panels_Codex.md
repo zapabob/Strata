@@ -143,3 +143,15 @@ cmd /c run-shell-build.cmd                       # UI + tauri build --no-bundle
 - 配備: terminal/setup.py + resources/control + target/release/control + インストール済み control の 4 箇所。
 - 関連コミット: 7dc07a1fb (40 ブロック認識), 5f7303c2d (setup.py PLE フォールバック)。
 - 残留リスク: 汎用名 (trunk40.gguf) の場合は大きい兄弟のヒューリスティックで誤ペアの可能性。名前一致が取れない場合は PLE 源を明示指定するのが安全。
+
+## 追記12: GSQ-RCO IQ3_S 統合完了と実測値 (2026-12-07)
+
+- alesha-pro/Strata 由来の CUDA 13.5 (sm_86;sm_120) エンジン strata-gsq-iq3s.exe を q4_lite shape コンポーネント配下に配備。言語ガード (--logit-bias-file, ja_code_friendly) 込み。
+- 6 ファイル取得 + ゼロコピー in-place trunk40 化 + パック 901 テンソル (H:\Strata\packs\qwen4-gsq-iq3s)。
+- 実測 (2GPU: RTX 5060 Ti 16GB + RTX 3080 10GB, 131K int8 KV + Uncensored Control Vector + 日本語ガード):
+  - VRAM 常駐エキスパート 10,074/10,240 (98.4%)。
+  - プリフィル 1,003.9 tok/s (3,937 tok 入力, 3,921.8 ms)。
+  - デコード 117.21 tok/s (短文, キャッシュヒット 99.6%) / 57.04 tok/s (4K 入力後)。
+  - 出力は繁体字・簡体字・英語混入なしの自然な日本語。
+- 配備: install/strata-qwen4-gsq-rco-iq3s-uncensored.json + run .bat + cli .ps1。
+- 残留リスク: 131K フル構成時のコミット残 ~2.4 GiB。メモリ逼迫時は --max-context 65536 へ低減かページファイル拡張。
