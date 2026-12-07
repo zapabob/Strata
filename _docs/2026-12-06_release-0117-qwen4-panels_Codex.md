@@ -179,3 +179,12 @@ cmd /c run-shell-build.cmd                       # UI + tauri build --no-bundle
 - 処置: campaign py 28636 + python 32320 を NtSuspendProcess で suspend (reversible, rc=0)。in-flight の agy クエリ 4 件 (11084/36492/18228/12940) と headless ラッパー 3 件、ウォッチャー 2 件を停止。最終スイープで agy/node ラッパー残存なし。
 - resume 手順を H:\Strata\shinka\engine-phases-run-notes.log に記録: suspend-resume.ps1 -Action resume -TargetPid 28636 → watch-campaign.ps1 再起動 → クォータ新鮮確認。resume 時は殺した in-flight クエリがエラーとして表面化し、キャンペーンが fresh クォータでリトライする (評価済み世代は DB 保持)。
 - 残留リスク: サスペンド期间中の Windows 再起動で suspend 状態が消える (プロセス消滅)。その場合は campaign.py の DB 継続機能で再起動すれば評価済み世代は保持される。
+
+## 追記16: 手書き run config がバージョン一覧に出ない問題の修正 (2026-12-07)
+
+- 症状: GUI のモデル画面でバージョン dropdown に Qwen4 のインストール済み 4 モデル (Q4_K_M / 131K / v2-AD / GSQ-RCO IQ3_S) が現れず、カタログのダウンロード版だけが見える。ユーザーは GSQ IQ3_S をローカルインポートしようとして PLE エラーに遭遇 (追記11/15 の経緯)。
+- 根本原因 2 層: (1) Antigravity パイプラインが install フォルダに直接書いた run config には custom/base_family/display_name キーがなく、Control の summary_fields が custom 行として扱わない。(2) UI の customGroupOf が Qwen4 ファミリーを知らず、qwen4exp_q4_lite は undefined (スキップ)、qwen4-35b-a3b は Qwen3.6 誤マッチ。
+- 修正: (a) custom-models.ts の CustomGroup/customGroupOf/TITLES/CUSTOM_FILE_TYPES に qwen4-35b-a3b グループを追加 (QWEN4_FAMILY のブリッジ先 id と一致させ、Qwen3.6 テストの前に配置)。(b) 4 件の run config に custom: true + base_family qwen4exp_q4_lite + base_model + display_name を追記 (BOM 付き JSON は utf-8-sig で読み書き)。
+- 検証: Control の summary_fields が 4 件とも display_family=Qwen4-35B-A3B を返すことを確認。host typecheck exit=0、build exit=0、dist を target/release/host とインストール済み host に MIR 同期、アプリ再起動後 identity 0.11.9 稼働。
+- コミット: 9ab24c6ee (customGroupOf), CUSTOM_FILE_TYPES 追加コミット。
+- 残留リスク: バージョン dropdown への反映はクライアント側描画のため、ユーザー画面での最終確認が未実施。
