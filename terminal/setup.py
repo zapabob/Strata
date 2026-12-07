@@ -14593,6 +14593,28 @@ def main() -> int:
                             if s2 != shards[0] and "-trunk40" not in s2.stem
                             and any(t.name == "per_layer_token_embd.weight" for t in GGUFFile(s2).tensors)), None)
             if ple is None:
+                # An earlier run config for these same weights already names the table
+                # (a custom build set up before; its ngram file may sit on another drive).
+                want = os.path.normcase(str(shards[0]))
+                for prev_cfg_path in sorted(home().glob("strata-*.json")):
+                    try:
+                        prev_cfg = json.loads(prev_cfg_path.read_text(encoding="utf-8-sig"))
+                    except (OSError, ValueError):
+                        continue
+                    prev_args = prev_cfg.get("args") if isinstance(prev_cfg, dict) else None
+                    if not isinstance(prev_args, list):
+                        continue
+                    strs = [str(x) for x in prev_args]
+                    if not any(os.path.normcase(x) == want for x in strs):
+                        continue
+                    for k, x in enumerate(strs):
+                        if x == "--ple-gguf" and k + 1 < len(strs):
+                            ple = Path(strs[k + 1])
+                            break
+                    if ple is not None and ple.is_file():
+                        break
+                    ple = None
+            if ple is None:
                 fail("the model has no per_layer_token_embd tensor and no sibling GGUF carries it "
                      "(GSQ-RCO models ship the n-gram table as a separate ngram file, sometimes on "
                      "another drive: load the already-configured model from the list instead of "
