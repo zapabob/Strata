@@ -505,6 +505,63 @@ int main() {
         }
     }
 
+    // Mixed-quantization Dantzig value-density knapsack & Best-Fit residual packing test:
+    {
+        ExpertGeom mg;
+        mg.n_layers = 4;
+        mg.n_experts = 4;
+        mg.top_k = 2;
+        mg.expert_bytes.assign(16, 10ull << 20);
+        mg.expert_bytes[0] = 80ull << 20;  // rank 0, layer 0: huge
+        mg.expert_bytes[4] = 80ull << 20;  // layer 1: huge
+        SyntheticDevice card = a4000();
+        card.vram_total = 100ull << 20;
+        DeviceSet dset = make_synthetic(Backend::Cuda, {card});
+        LayerCosts lc;
+        lc.geom = mg;
+        lc.budget_bytes = {60ull << 20};
+        lc.weight_bytes = {0};
+        const LayerSplit ls = plan_layers(lc, dset, 0);
+        check(ls.ok, "mixed-quant Dantzig knapsack plan succeeds");
+        check(ls.held_mass.size() == 1 && ls.held_mass[0] > 0.30,
+              "mixed-quant Dantzig knapsack packs smaller high-density experts instead of truncating at first oversize blob");
+    }
+    // Heterogeneous 2-GPU rig (RTX 5060 Ti 16 GB 448 GB/s + RTX 3080 10 GB 760 GB/s) on Qwen4-35B-A3B shape (40L x 256E)
+    {
+        SyntheticDevice rtx5060ti;
+        rtx5060ti.name = "RTX 5060 Ti";
+        rtx5060ti.sms = 36;
+        rtx5060ti.clock_ghz = 2.60;
+        rtx5060ti.vram_total = 16 * GiB;
+        rtx5060ti.mem_bw_gbps = 448.0;
+        rtx5060ti.h2d_gbps = rtx5060ti.d2h_gbps = 12.0;
+        rtx5060ti.h2d_us = rtx5060ti.d2h_us = 15.0;
+
+        SyntheticDevice rtx3080;
+        rtx3080.name = "RTX 3080";
+        rtx3080.sms = 68;
+        rtx3080.clock_ghz = 1.71;
+        rtx3080.vram_total = 10 * GiB;
+        rtx3080.mem_bw_gbps = 760.0;
+        rtx3080.h2d_gbps = rtx3080.d2h_gbps = 12.0;
+        rtx3080.h2d_us = rtx3080.d2h_us = 15.0;
+
+        ExpertGeom q4;
+        q4.n_layers = 40;
+        q4.n_experts = 256;
+        q4.top_k = 8;
+        q4.layer_blob_bytes = {1'950'000};
+        DeviceSet dset = make_synthetic(Backend::Cuda, {rtx5060ti, rtx3080});
+        LayerCosts lc;
+        lc.geom = q4;
+        lc.budget_bytes = {14 * GiB, 9 * GiB};
+        lc.weight_bytes = {55ull << 20};
+        const LayerSplit ls = plan_layers(lc, dset, 16ull << 20);
+        check(ls.ok && ls.device.size() == 2, "heterogeneous 5060 Ti + 3080 Qwen4-35B split succeeds");
+        check(ls.held_mass[0] > 0.99 && ls.held_mass[1] > 0.99, "heterogeneous 5060 Ti + 3080 achieves >99% expert residency");
+        std::printf("5060Ti+3080 plan: %s\n", ls.why.c_str());
+    }
+
     if (g_fail != 0) { std::fprintf(stderr, "%d check(s) failed\n", g_fail); return 1; }
     std::puts("mgpu_placement_test: all checks passed");
     return 0;

@@ -4563,6 +4563,20 @@ int main(int argc, char** argv) {
                 }
                 strata::core::apply_nv_defaults(m0, n0, main_vram);
                 strata::core::apply_spec_adapt_default(m0, n0);
+            } else if (nd > 1) {
+                std::vector<std::pair<int, int>> ccs;
+                uint64_t total_vram = 0;
+                for (int d = 0; d < nd; ++d) {
+                    int m = 0, n = 0;
+                    if (cudaDeviceGetAttribute(&m, cudaDevAttrComputeCapabilityMajor, d) == cudaSuccess &&
+                        cudaDeviceGetAttribute(&n, cudaDevAttrComputeCapabilityMinor, d) == cudaSuccess) {
+                        ccs.emplace_back(m, n);
+                    }
+                    cudaDeviceProp dp{};
+                    if (cudaGetDeviceProperties(&dp, d) == cudaSuccess) total_vram += (uint64_t) dp.totalGlobalMem;
+                    else (void) cudaGetLastError();
+                }
+                strata::core::apply_nv_mixed_defaults(ccs, total_vram);
             }
             {   // round 0212: the K-quant MMQ prompt kernels, on by default for compute capability 8.0+ (STRATA_MMQ_KQ=0 or STRATA_NV_KQ_DEFAULT=0 turns them off); the lowest compute capability decides
                 int lo_m = m0, lo_n = n0;

@@ -112,6 +112,7 @@ from serve.server_parts.http_api import (  # noqa: F401  (moved unchanged, file 
     mtp_greedy_default,
     request_asks_sampling,
 )
+from serve.server_parts import photon as photon_api  # noqa: E402
 from serve.frontend import (CALL_END, CALL_START, FUNC_END, FUNC_START, THINK_END, ChatTemplate, Event,  # noqa: E402
                             Hy4OutputParser, InklingOutputParser, JsonOutputParser, OutputParser,
                             parser_for_template, anthropic_to_messages, anthropic_tools,
@@ -3476,6 +3477,8 @@ class StrataEngine:
         # lp_lines.  Not asked for = the deque stays empty and nothing on this path changes.
         want_lp = top_logprobs(sampling or {}) is not None
         lp_lines = self.lp_lines = LPLines(cancel)
+        if multi and want_lp:
+            cancel._strata_lp_lines = lp_lines
         carry = NO_LINE                  # a line read for a token's LP line, held until it is used
         # an image request takes the same sampling keys as text (#75: it used to decode greedily whatever was asked)
         rid_key = f" rid={rid}" if rid is not None else ""
@@ -11046,6 +11049,9 @@ def make_handler(svc: Service):
             # put on it either.  A reply that is not streamed does hold every entry (its token, bytes and up to 20
             # alternatives) until it ends, so a long one holds a lot: streaming hands each entry out with its chunk.
             refuse_for_split(svc.engine, req)                 # (before the batch-slot rule below: its message would say to run without --parallel)
+            photon_cfg = photon_api.parse_config(req, svc.engine, max_req, batch_slots_on)
+            if photon_cfg is not None and (req.get("strata_mcp") or images_of(messages)):
+                raise ValueError("strata_photon cannot be combined with strata_mcp or image inputs")
             if top_logprobs(req) is not None and batch_slots_on(svc.engine) and max_req != 1:
                 # --parallel/--batch: a slot's "BT <slot> <id>" lines carry no LP line, and the batched loop never
                 # calls emit_lp_line (src/program/generate.cpp); an admission -- a max_tokens 1 request -- is read
@@ -11081,14 +11087,29 @@ def make_handler(svc: Service):
             ids, thinking, max_new = self._prepare(messages, tools, kw, max_new, force=force, req=req, cancel=cancel)
             _debug_req("openai", req, messages, tools, max_new, thinking, len(ids),
                        private=getattr(cancel, "_strata_memory_private", False))
-            run = run_with_mcp(svc, svc.mcp, messages, tools, kw, ids, thinking, max_new, max_req, req, cancel,
-                               {t["name"] for t in extra}) if use_mcp else None
-            chunks = openai_chunks(svc, req, ids, thinking, tools, max_new, cancel, run=run, force=force)
-            if validator is not None:
-                chunks = structured_chunks(chunks, validator)
-            chunks = self._capture(chunks, "openai")
-            if not req.get("stream"):
-                return self._json(200, openai_collect(chunks))
+            if photon_cfg is not None:
+                if not req.get("stream"):
+                    res = photon_api.run_all(
+                        svc, req, ids, thinking, tools, max_new, cancel, photon_cfg,
+                        chunks_fn=openai_chunks, collect_fn=openai_collect,
+                        structured_fn=structured_chunks, validator=validator, force=force,
+                    )
+                    return self._json(200, res)
+                chunks = photon_api.stream_chunks(
+                    svc, req, ids, thinking, tools, max_new, cancel, photon_cfg,
+                    chunks_fn=openai_chunks, collect_fn=openai_collect,
+                    structured_fn=structured_chunks, validator=validator, force=force,
+                )
+                chunks = self._capture(chunks, "openai")
+            else:
+                run = run_with_mcp(svc, svc.mcp, messages, tools, kw, ids, thinking, max_new, max_req, req, cancel,
+                                   {t["name"] for t in extra}) if use_mcp else None
+                chunks = openai_chunks(svc, req, ids, thinking, tools, max_new, cancel, run=run, force=force)
+                if validator is not None:
+                    chunks = structured_chunks(chunks, validator)
+                chunks = self._capture(chunks, "openai")
+                if not req.get("stream"):
+                    return self._json(200, openai_collect(chunks))
             self._sse()
             try:
                 for c in chunks:

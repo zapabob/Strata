@@ -125,6 +125,8 @@ struct LayerCosts {
     std::vector<uint64_t> weight_bytes;     // per layer: dense weights that move with the layer (a single entry applies to all)
     std::vector<uint64_t> budget_bytes;     // per device index: room before the stage's weights and KV (0 = the card is not used)
     double layer_ms_ref = 0.33, ref_speed = 84.0 * 2.617;   // fitted on the 5080 + 3090 rig: ms per layer at SMs x GHz = ref_speed
+    double ref_mem_bw_gbps = 0.0;
+    double ref_host_gbps = 0.0;
     double miss_ms = 190.0;                 // ms per unit of routed mass no cache holds (the CPU pool in decode, the PCIe stream in prompts)
     double cover_b = 3.0;                   // the coverage curve of the fit: mass of a held prefix of fraction f = 1 - (1 - f)^b
     double link_scale_min = 4.0;            // gap between the fastest and a stage's host link from which its miss term scales

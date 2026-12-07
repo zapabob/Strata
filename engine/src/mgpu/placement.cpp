@@ -517,15 +517,41 @@ LayerSplit plan_layers(const LayerCosts& lc, const DeviceSet& dset, uint64_t kv_
     for (int i = 0; i < S; ++i) {
         const DeviceInfo& d = dset.dev((size_t) used[(size_t) i]);
         host_gbps[(size_t) i] = d.h2d_gbps;
-        layer_ms[(size_t) i] = lc.layer_ms_ref * lc.ref_speed / std::max(1.0, d.speed());
+        double scale = lc.ref_speed / std::max(1.0, d.speed());
+        if (lc.ref_mem_bw_gbps > 0.0 && d.mem_bw_gbps > 0.0) {
+            scale = std::max(scale, lc.ref_mem_bw_gbps / d.mem_bw_gbps);
+        }
+        layer_ms[(size_t) i] = lc.layer_ms_ref * scale;
     }
-    double fastest = 0.0;
+    double fastest = lc.ref_host_gbps > 0.0 ? lc.ref_host_gbps : 0.0;
     for (double b : host_gbps) fastest = std::max(fastest, b);
     std::vector<double> link_scale((size_t) S, 1.0);
     for (int i = 0; i < S; ++i) {
         if (fastest <= 0.0 || host_gbps[(size_t) i] <= 0.0) continue;
         const double r = fastest / host_gbps[(size_t) i];
-        link_scale[(size_t) i] = r >= lc.link_scale_min ? std::min(r, 64.0) : 1.0;
+        link_scale[(size_t) i] = (lc.ref_host_gbps > 0.0 || r >= lc.link_scale_min) ? std::min(r, 64.0) : 1.0;
+    }
+
+    // Dantzig fractional-knapsack value density order (rmass / blob_bytes) for mixed-quant models.
+    // When all expert blobs have uniform size, density order is identical to rank order.
+    bool uniform_blobs = true;
+    if (R > 1) {
+        const uint64_t b0 = prep.blob[(size_t) prep.order[0]];
+        for (size_t r = 1; r < R; ++r) {
+            if (prep.blob[(size_t) prep.order[r]] != b0) { uniform_blobs = false; break; }
+        }
+    }
+    std::vector<size_t> density_order(R);
+    std::iota(density_order.begin(), density_order.end(), 0);
+    if (!uniform_blobs) {
+        std::stable_sort(density_order.begin(), density_order.end(), [&](size_t a, size_t b) {
+            const uint64_t ba = std::max<uint64_t>(1, prep.blob[(size_t) prep.order[a]]);
+            const uint64_t bb = std::max<uint64_t>(1, prep.blob[(size_t) prep.order[b]]);
+            const double da = rmass[a] / (double) ba;
+            const double db = rmass[b] / (double) bb;
+            if (da != db) return da > db;
+            return a < b;
+        });
     }
 
     // cost of a range on a device, memoized (position in `used`, lb, le)
@@ -544,14 +570,19 @@ LayerSplit plan_layers(const LayerCosts& lc, const DeviceSet& dset, uint64_t kv_
             uint64_t u = 0;
             bool full = false;
             double mass_in = 0.0, held = 0.0;
-            for (size_t r = 0; r < R; ++r) {
+            for (size_t idx = 0; idx < R; ++idx) {
+                const size_t r = density_order[idx];
                 const int32_t id = prep.order[r];
                 const int l = (int) ((size_t) id / (size_t) prep.E);
                 if (l < lb || l >= le) continue;
                 mass_in += rmass[r];
                 if (full) continue;
-                if (u + prep.blob[(size_t) id] > cap) { full = true; continue; }
-                u += prep.blob[(size_t) id];
+                const uint64_t sz = prep.blob[(size_t) id];
+                if (u + sz > cap) {
+                    if (uniform_blobs) full = true;
+                    continue;
+                }
+                u += sz;
                 held += rmass[r];
             }
             sc.held_mass = mass_in > 0.0 ? held / mass_in : 1.0;

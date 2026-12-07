@@ -145,13 +145,75 @@ __global__ void __launch_bounds__(256) quant_f16_to_nvfp4_kernel(const uint16_t*
 #endif
 }
 
+// Row-level global scale g_t = max_k |X[t,k]| / (6 * 448): constant across K so MMA accumulates directly
+// into acc[i][n] without per-K-step temporary d0/d1 arrays or 32 dependent FP32 FMA instructions.
+__global__ void __launch_bounds__(256) quant_f16_to_nvfp4_row_kernel(const uint16_t* __restrict__ x, int64_t T, int K,
+                                                                     uint8_t* __restrict__ xa, float* __restrict__ g_row) {
+#if defined(STRATA_DENSE_FP4_DEV)
+    const int64_t t = blockIdx.x;
+    if (t >= T) return;
+    const uint16_t* xr = x + t * K;
+    float am_thr = 0.0f;
+    const int k2 = K >> 1;
+    const __half2* xr2 = reinterpret_cast<const __half2*>(xr);
+    for (int i = threadIdx.x; i < k2; i += blockDim.x) {
+        const float2 f = __half22float2(__ldg(xr2 + i));
+        const float a0 = isfinite(f.x) ? fabsf(f.x) : 0.0f;
+        const float a1 = isfinite(f.y) ? fabsf(f.y) : 0.0f;
+        am_thr = fmaxf(am_thr, fmaxf(a0, a1));
+    }
+    __shared__ float s_wmax[8];
+#pragma unroll
+    for (int o = 16; o > 0; o >>= 1) am_thr = fmaxf(am_thr, __shfl_xor_sync(0xffffffffu, am_thr, o));
+    if ((threadIdx.x & 31) == 0) s_wmax[threadIdx.x >> 5] = am_thr;
+    __syncthreads();
+    if (threadIdx.x < 32) {
+        float am_row = (threadIdx.x < 8) ? s_wmax[threadIdx.x] : 0.0f;
+#pragma unroll
+        for (int o = 4; o > 0; o >>= 1) am_row = fmaxf(am_row, __shfl_xor_sync(0xffffffffu, am_row, o));
+        if (threadIdx.x == 0) s_wmax[0] = am_row;
+    }
+    __syncthreads();
+    const float M_t = s_wmax[0];
+    const float g_t = (M_t > 0.0f && isfinite(M_t)) ? (M_t * (1.0f / (6.0f * 448.0f))) : 0.0f;
+    if (threadIdx.x == 0) g_row[t] = g_t;
+
+    const int lane = threadIdx.x & 31, sub = lane >> 3, j = lane & 7;
+    const int ns = K / K_STEP;
+    const float inv_6g = (g_t > 0.0f && isfinite(g_t)) ? (1.0f / (g_t * 6.0f)) : 0.0f;
+    for (int st = (threadIdx.x >> 5); st < ns; st += 8) {
+        const uint16_t* xb = xr + st * K_STEP;
+        const float r0 = __half2float(__ushort_as_half(__ldg(xb + 16 * sub + j)));
+        const float r1 = __half2float(__ushort_as_half(__ldg(xb + 16 * sub + 8 + j)));
+        const float v0 = isfinite(r0) ? r0 : 0.0f;
+        const float v1 = isfinite(r1) ? r1 : 0.0f;
+        float am_sub = fmaxf(fabsf(v0), fabsf(v1));
+#pragma unroll
+        for (int o = 1; o < 8; o <<= 1) am_sub = fmaxf(am_sub, __shfl_xor_sync(0xffffffffu, am_sub, o));
+        float s_sub = 0.0f;
+        const float ratio = am_sub * inv_6g;
+        const uint8_t d_code = encode_ue4m3(isfinite(ratio) ? ratio : 0.0f, s_sub);
+        const float denom = g_t * s_sub;
+        const float inv = (denom > 0.0f && isfinite(denom)) ? (1.0f / denom) : 0.0f;
+        uint8_t* out = xa + (t * ns + st) * ACT_BLK;
+        out[lane] = pack_e2m1x2(isfinite(v0 * inv) ? v0 * inv : 0.0f, isfinite(v1 * inv) ? v1 * inv : 0.0f);
+        if (j == 0) out[32 + sub] = d_code;
+        if (lane == 0) *reinterpret_cast<float*>(out + 36) = g_t;
+    }
+#else
+    (void) x; (void) T; (void) K; (void) xa; (void) g_row;
+#endif
+}
+
 // High-throughput coalesced Blackwell mxf4nvf4 dense GEMM: Y[T, N] = beta * Y + X_fp4 @ W_nvfp4^T.
 // Grid: (ceil(T / 64), min(65535, ceil(N / 128))), Block: 256 (8 warps, ~20.5 KB smem, 0 spills).
 // Unbounded token axis T is placed on gridDim.x (2^31 - 1 hardware limit); N loops over gridDim.y.
+template <bool ROW_SCALE = false>
 __global__ void __launch_bounds__(NT, 2) dense_fp4_tc_kernel(const uint8_t* __restrict__ w_base,
                                                              const uint8_t* __restrict__ x_act,
                                                              float* __restrict__ Y, int N, int T, int K,
-                                                             int ldy, float beta) {
+                                                             int ldy, float beta,
+                                                             const float* __restrict__ g_row = nullptr) {
 #if defined(STRATA_DENSE_FP4_DEV)
     __shared__ alignas(16) uint8_t s_wqs[2][BM * W_STRIDE]; // 2 * 6,144 = 12,288 B
     __shared__ alignas(16) uint8_t s_aqs[2][BN * A_STRIDE]; // 2 * 3,072 =  6,144 B
@@ -288,20 +350,25 @@ __global__ void __launch_bounds__(NT, 2) dense_fp4_tc_kernel(const uint8_t* __re
                     ldsm4(a, s_wqs[buf] + a_off + 16 * i * W_STRIDE);
                     const uint32_t sfa = s_wsc[buf][64 * wf + 16 * i + tidx_a];
 
-                    float d0[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-                    mma_nvfp4_m16n8k64(d0, a, bq[0], bq[1], sfa, sfb0);
-                    acc[i][0][0] = fmaf(d0[0], gb0_0, acc[i][0][0]);
-                    acc[i][0][1] = fmaf(d0[1], gb0_1, acc[i][0][1]);
-                    acc[i][0][2] = fmaf(d0[2], gb0_0, acc[i][0][2]);
-                    acc[i][0][3] = fmaf(d0[3], gb0_1, acc[i][0][3]);
+                    if constexpr (ROW_SCALE) {
+                        mma_nvfp4_m16n8k64(acc[i][0], a, bq[0], bq[1], sfa, sfb0);
+                        if (on1) mma_nvfp4_m16n8k64(acc[i][1], a, bq[2], bq[3], sfa, sfb1);
+                    } else {
+                        float d0[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+                        mma_nvfp4_m16n8k64(d0, a, bq[0], bq[1], sfa, sfb0);
+                        acc[i][0][0] = fmaf(d0[0], gb0_0, acc[i][0][0]);
+                        acc[i][0][1] = fmaf(d0[1], gb0_1, acc[i][0][1]);
+                        acc[i][0][2] = fmaf(d0[2], gb0_0, acc[i][0][2]);
+                        acc[i][0][3] = fmaf(d0[3], gb0_1, acc[i][0][3]);
 
-                    if (on1) {
-                        float d1[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-                        mma_nvfp4_m16n8k64(d1, a, bq[2], bq[3], sfa, sfb1);
-                        acc[i][1][0] = fmaf(d1[0], gb1_0, acc[i][1][0]);
-                        acc[i][1][1] = fmaf(d1[1], gb1_1, acc[i][1][1]);
-                        acc[i][1][2] = fmaf(d1[2], gb1_0, acc[i][1][2]);
-                        acc[i][1][3] = fmaf(d1[3], gb1_1, acc[i][1][3]);
+                        if (on1) {
+                            float d1[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+                            mma_nvfp4_m16n8k64(d1, a, bq[2], bq[3], sfa, sfb1);
+                            acc[i][1][0] = fmaf(d1[0], gb1_0, acc[i][1][0]);
+                            acc[i][1][1] = fmaf(d1[1], gb1_1, acc[i][1][1]);
+                            acc[i][1][2] = fmaf(d1[2], gb1_0, acc[i][1][2]);
+                            acc[i][1][3] = fmaf(d1[3], gb1_1, acc[i][1][3]);
+                        }
                     }
                 }
             }
@@ -322,23 +389,29 @@ __global__ void __launch_bounds__(NT, 2) dense_fp4_tc_kernel(const uint8_t* __re
                     const int tok0 = t0 + nb0 + 8 * n + 2 * tig;
                     const int tok1 = tok0 + 1;
                     if (tok0 < T) {
+                        const float s0 = ROW_SCALE ? g_row[tok0] : 1.0f;
                         if (row_lo < N) {
                             float* dst = Y + (size_t) tok0 * (size_t) ldy + row_lo;
-                            *dst = (beta == 0.0f) ? acc[i][n][0] : fmaf(beta, *dst, acc[i][n][0]);
+                            const float v = ROW_SCALE ? (acc[i][n][0] * s0) : acc[i][n][0];
+                            *dst = (beta == 0.0f) ? v : fmaf(beta, *dst, v);
                         }
                         if (row_hi < N) {
                             float* dst = Y + (size_t) tok0 * (size_t) ldy + row_hi;
-                            *dst = (beta == 0.0f) ? acc[i][n][2] : fmaf(beta, *dst, acc[i][n][2]);
+                            const float v = ROW_SCALE ? (acc[i][n][2] * s0) : acc[i][n][2];
+                            *dst = (beta == 0.0f) ? v : fmaf(beta, *dst, v);
                         }
                     }
                     if (tok1 < T) {
+                        const float s1 = ROW_SCALE ? g_row[tok1] : 1.0f;
                         if (row_lo < N) {
                             float* dst = Y + (size_t) tok1 * (size_t) ldy + row_lo;
-                            *dst = (beta == 0.0f) ? acc[i][n][1] : fmaf(beta, *dst, acc[i][n][1]);
+                            const float v = ROW_SCALE ? (acc[i][n][1] * s1) : acc[i][n][1];
+                            *dst = (beta == 0.0f) ? v : fmaf(beta, *dst, v);
                         }
                         if (row_hi < N) {
                             float* dst = Y + (size_t) tok1 * (size_t) ldy + row_hi;
-                            *dst = (beta == 0.0f) ? acc[i][n][3] : fmaf(beta, *dst, acc[i][n][3]);
+                            const float v = ROW_SCALE ? (acc[i][n][3] * s1) : acc[i][n][3];
+                            *dst = (beta == 0.0f) ? v : fmaf(beta, *dst, v);
                         }
                     }
                 }
@@ -346,7 +419,7 @@ __global__ void __launch_bounds__(NT, 2) dense_fp4_tc_kernel(const uint8_t* __re
         }
     }
 #else
-    (void) w_base; (void) x_act; (void) Y; (void) N; (void) T; (void) K; (void) ldy; (void) beta;
+    (void) w_base; (void) x_act; (void) Y; (void) N; (void) T; (void) K; (void) ldy; (void) beta; (void) g_row;
 #endif
 }
 
@@ -372,7 +445,7 @@ DevState& dev_state(int dev) {
             const int mn = strata::cc_minor_of(minor);
             if (mj == 12 && (mn == 0 || mn == 1)) {
                 int occ = 0;
-                if (cudaOccupancyMaxActiveBlocksPerMultiprocessor(&occ, dense_fp4_tc_kernel, NT, 0) == cudaSuccess &&
+                if (cudaOccupancyMaxActiveBlocksPerMultiprocessor(&occ, dense_fp4_tc_kernel<false>, NT, 0) == cudaSuccess &&
                     occ > 0) {
                     st.ok = true;
                 } else {
@@ -425,7 +498,8 @@ bool gemm_f16_nvfp4(const uint16_t* X_f16, const void* W_nvfp4, float* Y, int64_
     if (!st.ok) return false;
 
     const int64_t nblk = T * (K / K_STEP);
-    const size_t need = (size_t) nblk * ACT_BLK;
+    const size_t g_row_bytes = (((size_t) T * sizeof(float)) + 255u) & ~(size_t) 255u;
+    const size_t need = (size_t) nblk * ACT_BLK + g_row_bytes;
     uint8_t* x_act = nullptr;
     {
         std::lock_guard<std::mutex> lk(g_mu);
@@ -446,14 +520,24 @@ bool gemm_f16_nvfp4(const uint16_t* X_f16, const void* W_nvfp4, float* Y, int64_
     }
 
     const cudaStream_t cs = static_cast<cudaStream_t>(stream);
-    const unsigned qgrid = (unsigned) std::min<int64_t>((nblk + 7) / 8, 0x7fffffffLL);
-    quant_f16_to_nvfp4_kernel<<<qgrid, 256, 0, cs>>>(X_f16, nblk, x_act);
-
+    static const bool row_scale_on = [] {
+        const char* v = std::getenv("STRATA_PF_DENSE_FP4_ROW");
+        return v == nullptr || v[0] != '0';
+    }();
     const unsigned gx = (unsigned) ((T + BN - 1) / BN);
     const unsigned gy = (unsigned) std::min<int64_t>((N + BM - 1) / BM, 65535LL);
     const dim3 dgrid(gx, gy);
-    dense_fp4_tc_kernel<<<dgrid, NT, 0, cs>>>(static_cast<const uint8_t*>(W_nvfp4), x_act, Y, (int) N, (int) T,
-                                              (int) K, (int) ldy, beta);
+    if (row_scale_on) {
+        float* g_row = reinterpret_cast<float*>(x_act + (size_t) nblk * ACT_BLK);
+        quant_f16_to_nvfp4_row_kernel<<<(unsigned) T, 256, 0, cs>>>(X_f16, T, (int) K, x_act, g_row);
+        dense_fp4_tc_kernel<true><<<dgrid, NT, 0, cs>>>(static_cast<const uint8_t*>(W_nvfp4), x_act, Y, (int) N, (int) T,
+                                                        (int) K, (int) ldy, beta, g_row);
+    } else {
+        const unsigned qgrid = (unsigned) std::min<int64_t>((nblk + 7) / 8, 0x7fffffffLL);
+        quant_f16_to_nvfp4_kernel<<<qgrid, 256, 0, cs>>>(X_f16, nblk, x_act);
+        dense_fp4_tc_kernel<false><<<dgrid, NT, 0, cs>>>(static_cast<const uint8_t*>(W_nvfp4), x_act, Y, (int) N, (int) T,
+                                                         (int) K, (int) ldy, beta, nullptr);
+    }
     if (cudaGetLastError() != cudaSuccess) return false;
 
     if (!st.logged) {

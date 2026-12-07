@@ -48,6 +48,15 @@ std::vector<std::pair<std::string, std::string>> nv_default_env(int major, int m
 /// Sets `nv_default_env(major, minor)` in this process's environment where the user has not set the variable, prints one line to
 /// stderr when it set anything, and returns the names it set.  main_vram_bytes: the engine's main card's memory (see nv_default_env); 0 = not given.
 std::vector<std::string> apply_nv_defaults(int major, int minor, uint64_t main_vram_bytes = 0);
+
+// Mixed compute-capability multi-GPU rigs (e.g. RTX 5060 Ti sm_120 + RTX 3080 sm_86):
+// computes the safe intersection of bit-exact defaults across all visible cards (excluding
+// card-divergent switches like STRATA_QFUSE and STRATA_PREFILL_NVFP4), and enables
+// STRATA_VERIFY_DEVICE_HITS=1 / STRATA_ADAPT_LAG=2 when aggregate VRAM exceeds 16 GiB.
+std::vector<std::pair<std::string, std::string>> nv_mixed_default_env(
+    const std::vector<std::pair<int, int>>& ccs, bool defaults026, uint64_t total_vram_bytes = 0);
+std::vector<std::string> apply_nv_mixed_defaults(
+    const std::vector<std::pair<int, int>>& ccs, uint64_t total_vram_bytes = 0);
 /// Whether apply_nv_defaults put STRATA_ADAPT_FETCH in the environment (it was the default, not the user's setting); the engine's lines about the switch say so.
 /// (Inline, so a build that does not link nv_defaults.cpp - Metal, SYCL - still compiles the engine's lines: it reads false there.)
 inline bool& adapt_fetch_default_flag() { static bool v = false; return v; }

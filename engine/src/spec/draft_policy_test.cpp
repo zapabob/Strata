@@ -952,6 +952,21 @@ int main() {
         std::error_code ec;
         fs::remove_all(dir, ec);
     }
+    {
+        DraftPolicy dp(8, 0.02);
+        const double tbl[8] = {5.8, 6.2, 6.6, 7.1, 7.7, 8.4, 9.2, 10.1};
+        dp.set_fixed_costs(tbl, 8, 0);
+        const float hi_p[7] = {0.96f, 0.94f, 0.92f, 0.90f, 0.88f, 0.85f, 0.80f};
+        const float lo_p[7] = {0.02f, 0.02f, 0.02f, 0.02f, 0.02f, 0.02f, 0.02f};
+        check(dp.choose_dflash2_window(hi_p, 8, 1.2) >= 6, "dflash2: high-confidence drafts select wide optimal window");
+        check(dp.choose_dflash2_window(lo_p, 8, 1.2) == 1, "dflash2: low-confidence drafts collapse to 1-row window");
+        // Specter (arXiv:2511.14102v3): under 93% residency with PCIe miss penalty, optimal depth shrinks vs 100% residency
+        const int L_full = dp.choose_dflash2_window_moe(hi_p, 8, 1.2, 1.0, 256, 8, 18.0);
+        const int L_part = dp.choose_dflash2_window_moe(hi_p, 8, 1.2, 0.93, 256, 8, 18.0);
+        check(L_full >= 6 && L_part < L_full && L_part >= 1, "specter: partial residency shrinks speculative depth to avoid expert explosion");
+        for (int r = 0; r < 20; ++r) dp.observe_probs(hi_p, 4, 1);  // depth 1 fails consistently
+        check(dp.draft_rate_depth(1, 0.94) < dp.draft_rate_depth(0, 0.96), "dflash2: depth-aware calibration penalizes overconfident depth 1");
+    }
     std::printf(g_fail ? "FAIL\n" : "PASS\n");
     return g_fail ? 1 : 0;
 }

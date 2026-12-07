@@ -139,4 +139,33 @@ void qsa_two_pass_check(const float* scores, const int32_t* ids, const float* re
 /// The counters (two_pass::kStatCount of them, this device), read on `stream` (synchronized); reset: zeroed after.
 bool qsa_two_pass_stats(unsigned long long* out, bool reset, void* stream);
 
+
+/// PHOTON-inspired (arXiv:2512.20687, ACL 2026) Training-Free 3-Level Hierarchical KV Indexer (STRATA_PHOTON_KV=1).
+/// Maintains L2 (256-block = 1024-tok) -> L1 (16-block = 64-tok) -> L0 bounding-ball hierarchy and uses exact
+/// Cauchy-Schwarz upper bounds:
+///   max_{b in g} sum_h ReLU(q_h . k_b) <= sum_h ReLU(q_h . c_g + ||q_h||_2 * r_g)
+/// with 4-pass radix-select provable Top-K cutoffs over full nodes. Zero host sync; state+work API is 100% CUDA-Graph native.
+bool qsa_photon_on();
+uint64_t qsa_photon_scratch_bytes(int64_t nq_cap, int64_t max_blocks);
+uint64_t qsa_photon_state_bytes(int64_t max_blocks);
+uint64_t qsa_photon_work_bytes(int64_t nq_cap, int64_t max_blocks);
+bool qsa_photon_build_coarse(const float* pooled, int64_t start_block, int64_t n_blocks, int64_t max_blocks,
+                             void* scratch, uint64_t scratch_bytes, void* stream);
+/// O(1) CUDA-Graph-native tail update: refreshes the last 2 L1 groups and 2 L2 nodes from device steps[nq-1].n_bid.
+bool qsa_photon_update_tail_steps(const float* pooled, const int32_t* steps, int64_t nq, int64_t max_blocks,
+                                  void* state_buf, uint64_t state_bytes, void* stream);
+bool qsa_block_scores_photon(const float* pooled, const float* dead, const float* q_idx, const int32_t* steps,
+                             int64_t nq, int64_t nq_cap, int64_t max_blocks, int64_t cap, const QsaShapes& s,
+                             float* scores, void* scratch, uint64_t scratch_bytes, void* stream,
+                             int64_t active_blocks = -1);
+/// CUDA-Graph-native 3-level PHOTON scorer using per-layer persistent state_buf (c1/r1/c2/r2) and pre-allocated work_buf.
+bool qsa_block_scores_photon_state(const float* pooled, const float* dead, const float* q_idx, const int32_t* steps,
+                                   int64_t nq, int64_t nq_cap, int64_t max_blocks, int64_t cap, const QsaShapes& s,
+                                   float* scores, const void* state_buf, uint64_t state_bytes,
+                                   void* work_buf, uint64_t work_bytes, void* stream, int64_t active_blocks = -1);
+/// Self-managed PHOTON auto-dispatch (eager-only safe fallback during CUDA Graph capture; returns false if STRATA_PHOTON_KV=0).
+bool qsa_block_scores_photon_auto(const float* pooled, const float* dead, const float* q_idx, const int32_t* steps,
+                                  int64_t nq, int64_t max_blocks, int64_t cap, const QsaShapes& s, float* scores,
+                                  void* stream);
+
 }  // namespace strata::kernels

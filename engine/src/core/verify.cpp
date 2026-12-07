@@ -2627,8 +2627,12 @@ bool Verifier::record_window(int T, cudaStream_t cs, std::string& err) {
                                             cap_, s, sel_ + (size_t) tb * cap_, ns, -1, topk_scratch_);
                         return;
                     }
-                    qsa_block_scores(st.idx_pooled, st.idx_dead, qidx_ + tb * IQ * ID, step_ + tb * kStepCount, n, max_blocks_,
-                                     s, scores_ + (size_t) tb * max_blocks_, ns);
+                    if (!qsa_block_scores_photon_auto(st.idx_pooled, st.idx_dead, qidx_ + tb * IQ * ID,
+                                                      step_ + tb * kStepCount, n, max_blocks_, cap_, s,
+                                                      scores_ + (size_t) tb * max_blocks_, ns)) {
+                        qsa_block_scores(st.idx_pooled, st.idx_dead, qidx_ + tb * IQ * ID, step_ + tb * kStepCount, n, max_blocks_,
+                                         s, scores_ + (size_t) tb * max_blocks_, ns);
+                    }
                     qsa_block_topk(scores_ + (size_t) tb * max_blocks_, step_ + tb * kStepCount, n, max_blocks_, cap_, s,
                                    sel_ + (size_t) tb * cap_, ns);
                 };

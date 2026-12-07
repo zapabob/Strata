@@ -58,52 +58,90 @@ __global__ void __launch_bounds__(256) k_router(const float* __restrict__ gate, 
     if (!is_last) return;
     __threadfence();
     if (warp != 0) return;
-    // softmax over E (E <= 256 -> 8 per lane), then top-k with the lowest index winning ties
-    float p[8];
-    float m = -INFINITY;
+    // Log-space Top-K + minimal expf/fdiv reduction (E <= 256 -> 8 per lane, lowest index wins ties).
+    // Since exp(z - m) / Z is strictly monotone in z, when norm_topk != 0 the partition Z cancels identically:
+    //   (exp(z_k - m) / Z) / sum_j (exp(z_j - m) / Z) == exp(z_k - m) / sum_j exp(z_j - m),
+    // reducing expf calls from E (256) to top_k (8) and FP32 divisions from E + top_k (264) to 1.
+    float z[8];
 #pragma unroll
     for (int i = 0; i < 8; ++i) {
-        p[i] = (i * 32 + lane < E) ? __ldcg(logits + i * 32 + lane) : -INFINITY;
-        m = fmaxf(m, p[i]);
+        z[i] = (i * 32 + lane < E) ? __ldcg(logits + i * 32 + lane) : -INFINITY;
     }
-#pragma unroll
-    for (int off = 16; off >= 1; off >>= 1) m = fmaxf(m, __shfl_xor_sync(0xFFFFFFFFu, m, off));
-    float ssum = 0.0f;
-#pragma unroll
-    for (int i = 0; i < 8; ++i) { p[i] = (i * 32 + lane < E) ? expf(p[i] - m) : 0.0f; ssum += p[i]; }
-    ssum = warp_sum(ssum);
-#pragma unroll
-    for (int i = 0; i < 8; ++i) p[i] = p[i] / ssum;
     float chosen[16];
     int cidx[16];
-    float csum = 0.0f;
-    for (int k = 0; k < top_k; ++k) {
-        float bv = -1.0f;
-        int bi = 0x7fffffff;
-#pragma unroll
-        for (int i = 0; i < 8; ++i) {
-            const int e = i * 32 + lane;
-            if (e < E && p[i] > bv) { bv = p[i]; bi = e; }
-        }
-        float mv = bv;
-        int mi = bi;
-#pragma unroll
-        for (int off = 16; off >= 1; off >>= 1) {
-            const float ov = __shfl_xor_sync(0xFFFFFFFFu, mv, off);
-            const int oi = __shfl_xor_sync(0xFFFFFFFFu, mi, off);
-            if (ov > mv || (ov == mv && oi < mi)) { mv = ov; mi = oi; }
-        }
-        chosen[k] = mv;
-        cidx[k] = mi;
-        csum += mv;
-        if ((mi & 31) == lane) p[mi >> 5] = -1.0f;
-    }
-    if (lane == 0) {
+    if (norm_topk) {
         for (int k = 0; k < top_k; ++k) {
-            out_idx[k] = cidx[k];
-            out_w[k] = norm_topk ? chosen[k] / csum : chosen[k];
+            float bv = -INFINITY;
+            int bi = 0x7fffffff;
+#pragma unroll
+            for (int i = 0; i < 8; ++i) {
+                const int e = i * 32 + lane;
+                if (e < E && z[i] > bv) { bv = z[i]; bi = e; }
+            }
+            float mv = bv;
+            int mi = bi;
+#pragma unroll
+            for (int off = 16; off >= 1; off >>= 1) {
+                const float ov = __shfl_xor_sync(0xFFFFFFFFu, mv, off);
+                const int oi = __shfl_xor_sync(0xFFFFFFFFu, mi, off);
+                if (ov > mv || (ov == mv && oi < mi)) { mv = ov; mi = oi; }
+            }
+            chosen[k] = mv;
+            cidx[k] = mi;
+            if ((mi & 31) == lane) z[mi >> 5] = -INFINITY;
         }
-        *ctr = 0;
+        if (lane == 0) {
+            const float m = chosen[0];
+            float csum = 0.0f;
+            for (int k = 0; k < top_k; ++k) {
+                chosen[k] = expf(chosen[k] - m);
+                csum += chosen[k];
+            }
+            const float inv_csum = 1.0f / csum;
+            for (int k = 0; k < top_k; ++k) {
+                out_idx[k] = cidx[k];
+                out_w[k] = chosen[k] * inv_csum;
+            }
+            *ctr = 0;
+        }
+    } else {
+        float m = -INFINITY;
+#pragma unroll
+        for (int i = 0; i < 8; ++i) m = fmaxf(m, z[i]);
+#pragma unroll
+        for (int off = 16; off >= 1; off >>= 1) m = fmaxf(m, __shfl_xor_sync(0xFFFFFFFFu, m, off));
+        float ssum = 0.0f;
+#pragma unroll
+        for (int i = 0; i < 8; ++i) { z[i] = (i * 32 + lane < E) ? expf(z[i] - m) : 0.0f; ssum += z[i]; }
+        ssum = warp_sum(ssum);
+        for (int k = 0; k < top_k; ++k) {
+            float bv = -1.0f;
+            int bi = 0x7fffffff;
+#pragma unroll
+            for (int i = 0; i < 8; ++i) {
+                const int e = i * 32 + lane;
+                if (e < E && z[i] > bv) { bv = z[i]; bi = e; }
+            }
+            float mv = bv;
+            int mi = bi;
+#pragma unroll
+            for (int off = 16; off >= 1; off >>= 1) {
+                const float ov = __shfl_xor_sync(0xFFFFFFFFu, mv, off);
+                const int oi = __shfl_xor_sync(0xFFFFFFFFu, mi, off);
+                if (ov > mv || (ov == mv && oi < mi)) { mv = ov; mi = oi; }
+            }
+            chosen[k] = mv;
+            cidx[k] = mi;
+            if ((mi & 31) == lane) z[mi >> 5] = -1.0f;
+        }
+        if (lane == 0) {
+            const float inv_ssum = 1.0f / ssum;
+            for (int k = 0; k < top_k; ++k) {
+                out_idx[k] = cidx[k];
+                out_w[k] = chosen[k] * inv_ssum;
+            }
+            *ctr = 0;
+        }
     }
 }
 

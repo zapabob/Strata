@@ -2010,15 +2010,24 @@ bool MtpDrafter::draft(int T, const int32_t* tokens, int64_t p, int a, int32_t* 
         float pj = ((volatile float*) h_prob_)[0];
         if (probs) probs[0] = pj;
         n = 1;
-        for (int j = 1; j < max_steps && (chain_rule_ ? chain_rule_(j - 1, pj) : pj >= min_p); ++j) {
-            if (dt) cudaEventRecord(g_dt.eb[j], cs_);
-            tl = Clock::now();
-            if (cudaGraphLaunch(cp ? step_exec_c_[j] : step_exec_[j], cs_) != cudaSuccess) {
-                err = std::string("mtp draft step: ") + cudaGetErrorString(cudaGetLastError());
-                return false;
+        static const bool burst2_on = [] {
+            const char* v = std::getenv("STRATA_MTP_BURST2");
+            return v == nullptr || v[0] != '0';
+        }();
+        for (int j = 1; j < max_steps && (chain_rule_ ? chain_rule_(j - 1, pj) : pj >= min_p); ) {
+            // Adaptive 2-step burst launch at high confidence (pj >= 0.85): eliminates inter-step host spin/relaunch gap (bit-exact)
+            const bool burst2 = burst2_on && !dt && (j + 1 < max_steps) && (pj >= 0.85f);
+            const int k_launch = burst2 ? 2 : 1;
+            for (int s = 0; s < k_launch; ++s) {
+                if (dt) cudaEventRecord(g_dt.eb[j + s], cs_);
+                tl = Clock::now();
+                if (cudaGraphLaunch(cp ? step_exec_c_[j + s] : step_exec_[j + s], cs_) != cudaSuccess) {
+                    err = std::string("mtp draft step: ") + cudaGetErrorString(cudaGetLastError());
+                    return false;
+                }
+                if (dt) g_dt.launch_ms += hms(tl);
+                if (dt) cudaEventRecord(g_dt.ea[j + s], cs_);
             }
-            if (dt) g_dt.launch_ms += hms(tl);
-            if (dt) cudaEventRecord(g_dt.ea[j], cs_);
             (void) cudaStreamQuery(cs_);
             prefetch_ple(drafts[j - 1]);
             tl = Clock::now();
@@ -2028,6 +2037,19 @@ bool MtpDrafter::draft(int T, const int32_t* tokens, int64_t p, int a, int32_t* 
             pj = ((volatile float*) h_prob_)[j];
             if (probs) probs[j] = pj;
             ++n;
+            if (burst2) {
+                const bool keep_next = chain_rule_ ? chain_rule_(j, pj) : (pj >= min_p);
+                prefetch_ple(drafts[j]);
+                wait_step(j + 1);
+                drafts[j + 1] = ((volatile int32_t*) h_out_)[j + 1];
+                pj = ((volatile float*) h_prob_)[j + 1];
+                if (probs) probs[j + 1] = pj;
+                ++n;
+                j += 2;
+                if (!keep_next) break;
+            } else {
+                ++j;
+            }
         }
         if (chain_rule_ && n >= max_steps) (void) chain_rule_(n - 1, pj);   // the last step of a full chain
         prefetch_ple(drafts[n - 1]);

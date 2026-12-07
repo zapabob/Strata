@@ -298,8 +298,13 @@ __device__ __forceinline__ void attn_chunk_body(const float* __restrict__ q, Qsa
         }
         }
     }
+#if !defined(__HIPCC__)
+    __shared__ uint32_t s_act_lo, s_act_hi;
+    if (t == 0) { s_act_lo = 0u; s_act_hi = 0u; }
+#endif
     __syncthreads();
     // per-head chunk max and exp-sum: warp w handles heads w and w+8.
+    // PHOTON v5 Value-Skip: build 64-bit uniform active mask across all G heads (zero warp divergence).
     for (int h = warp; h < G; h += WARPS) {
         const float a = sp[h][lane], b = sp[h][lane + 32];
         const float m = warp_max(fmaxf(a, b));
@@ -307,16 +312,30 @@ __device__ __forceinline__ void attn_chunk_body(const float* __restrict__ q, Qsa
         const float eb = (lane + 32 < n_here && srow[lane + 32] >= 0) ? __expf(b - m) : 0.0f;
         sp[h][lane] = ea;
         sp[h][lane + 32] = eb;
+#if !defined(__HIPCC__)
+        // Exact mode: skip ONLY strictly zero weights (ea > 0.0f); never drop positive weights silently.
+        const uint32_t m_lo = __ballot_sync(0xffffffffu, ea != 0.0f);
+        const uint32_t m_hi = __ballot_sync(0xffffffffu, eb != 0.0f);
+        if (lane == 0) {
+            if (m_lo) atomicOr(&s_act_lo, m_lo);
+            if (m_hi) atomicOr(&s_act_hi, m_hi);
+        }
+#endif
         const float l = warp_sum(ea + eb);
         if (lane == 0) { part_m[slot * G + h] = m; part_l[slot * G + h] = l; }
     }
     __syncthreads();
+#if !defined(__HIPCC__)
+    const uint64_t act_mask = ((uint64_t) s_act_hi << 32) | (uint64_t) s_act_lo;
+#else
+    const uint64_t act_mask = ~0ULL;
+#endif
     // values: thread t owns dimension t for all 12 heads.
     float acc[G];
 #pragma unroll
     for (int h = 0; h < G; ++h) acc[h] = 0.0f;
     for (int c = 0; c < n_here; ++c) {
-        if (srow[c] < 0) continue;   // masked above, weight 0
+        if (srow[c] < 0 || !((act_mask >> c) & 1ULL)) continue;   // masked or strictly zero weight (== 0.0f)
         float v;
         if constexpr (KV_MODE == 0) {
             v = __half2float(__ushort_as_half(p.v_pool[srow[c] * HD + t]));
@@ -695,8 +714,13 @@ __device__ __forceinline__ void attn_chunk_pre75_body(const float* __restrict__ 
             }
         }
     }
+#if !defined(__HIPCC__)
+    __shared__ uint32_t s_act_lo, s_act_hi;
+    if (t == 0) { s_act_lo = 0u; s_act_hi = 0u; }
+#endif
     __syncthreads();
     // per-head chunk max and exp-sum: warp w handles heads w and w+8.
+    // PHOTON v5 Value-Skip: 64-bit uniform active mask skips HBM V loads where max_h weight == 0.0f (strictly exact).
     for (int h = warp; h < G; h += WARPS) {
         const float a = sp[h][lane], b = sp[h][lane + 32];
         const float m = warp_max_x<DPP_>(fmaxf(a, b));
@@ -704,10 +728,24 @@ __device__ __forceinline__ void attn_chunk_pre75_body(const float* __restrict__ 
         const float eb = (lane + 32 < n_here && srow[lane + 32] >= 0) ? __expf(b - m) : 0.0f;
         spt[lane][h] = ea;
         spt[lane + 32][h] = eb;
+#if !defined(__HIPCC__)
+        // Exact mode: skip ONLY strictly zero weights (ea > 0.0f); never drop positive weights silently.
+        const uint32_t m_lo = __ballot_sync(0xffffffffu, ea != 0.0f);
+        const uint32_t m_hi = __ballot_sync(0xffffffffu, eb != 0.0f);
+        if (lane == 0) {
+            if (m_lo) atomicOr(&s_act_lo, m_lo);
+            if (m_hi) atomicOr(&s_act_hi, m_hi);
+        }
+#endif
         const float l = warp_sum_x<DPP_>(ea + eb);
         if (lane == 0) { part_m[slot * G + h] = m; part_l[slot * G + h] = l; }
     }
     __syncthreads();
+#if !defined(__HIPCC__)
+    const uint64_t act_mask = ((uint64_t) s_act_hi << 32) | (uint64_t) s_act_lo;
+#else
+    const uint64_t act_mask = ~0ULL;
+#endif
     // values: thread t owns dimension t for all 12 heads.
     float acc[G];
 #pragma unroll
@@ -718,20 +756,28 @@ __device__ __forceinline__ void attn_chunk_pre75_body(const float* __restrict__ 
         fold_cell<G>(acc, spt[c], v);
     };
     int c = 0;
-    // four cells at a time with their V loads issued together (the loop was one dependent load chain per cell);
-    // a group holding a masked cell (page -1, rare) leaves this loop and the scalar one below finishes the chunk.
+    // four cells at a time with their V loads issued together; uniform 4-bit mask skips inactive groups cleanly.
     for (; c + 4 <= n_here; c += 4) {
+        const uint32_t nib = (uint32_t) ((act_mask >> c) & 0xFULL);
+        if (nib == 0u) continue;
         const long long r0 = srow[c], r1 = srow[c + 1], r2 = srow[c + 2], r3 = srow[c + 3];
         if ((r0 | r1 | r2 | r3) < 0) break;
-        const float v0 = load_v1<KV_MODE>(p, r0, t), v1 = load_v1<KV_MODE>(p, r1, t);
-        const float v2 = load_v1<KV_MODE>(p, r2, t), v3 = load_v1<KV_MODE>(p, r3, t);
-        fold(c, v0);
-        fold(c + 1, v1);
-        fold(c + 2, v2);
-        fold(c + 3, v3);
+        if (nib == 0xFu) {
+            const float v0 = load_v1<KV_MODE>(p, r0, t), v1 = load_v1<KV_MODE>(p, r1, t);
+            const float v2 = load_v1<KV_MODE>(p, r2, t), v3 = load_v1<KV_MODE>(p, r3, t);
+            fold(c, v0);
+            fold(c + 1, v1);
+            fold(c + 2, v2);
+            fold(c + 3, v3);
+        } else {
+            if (nib & 1u) fold(c,     load_v1<KV_MODE>(p, r0, t));
+            if (nib & 2u) fold(c + 1, load_v1<KV_MODE>(p, r1, t));
+            if (nib & 4u) fold(c + 2, load_v1<KV_MODE>(p, r2, t));
+            if (nib & 8u) fold(c + 3, load_v1<KV_MODE>(p, r3, t));
+        }
     }
     for (; c < n_here; ++c) {
-        if (srow[c] < 0) continue;   // masked above, weight 0
+        if (srow[c] < 0 || !((act_mask >> c) & 1ULL)) continue;
         fold(c, load_v1<KV_MODE>(p, srow[c], t));
     }
 #pragma unroll

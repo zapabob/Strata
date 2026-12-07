@@ -218,7 +218,8 @@ bool attn_parse_kv_format(const char* name, int& fmt) {
 const char* attn_kv_format_name(int fmt) { return fmt == kKvInt8 ? "int8" : fmt == kKvFp8 ? "fp8" : fmt == kKvK8V4 ? "k8v4" : fmt == kKvQ4 ? "q4_0" : "fp16"; }
 size_t attn_state_bytes(const AttnShape& s, int max_ctx) {
     const size_t pages = (size_t) max_ctx / 4;
-    return kv_pool_bytes(s, pages, g_kv_fmt) + al16(pages * 4) + al16((size_t) kTail * s.ixd * 4) + al16((size_t) s.ixd * 4) + al16((pages + 1) * s.ixd * 4) + 16;
+    const size_t ph_bytes = al16((size_t) K::qsa_photon_state_bytes((int64_t) max_ctx / 4 + 2));
+    return kv_pool_bytes(s, pages, g_kv_fmt) + al16(pages * 4) + al16((size_t) kTail * s.ixd * 4) + al16((size_t) s.ixd * 4) + al16((pages + 1) * s.ixd * 4) + 16 + ph_bytes;
 }
 
 bool attn_state_assign(const AttnShape& s, int max_ctx, void* base, AttnState& o) {
@@ -250,7 +251,9 @@ bool attn_state_assign(const AttnShape& s, int max_ctx, void* base, AttnState& o
     o.ix_tail = (float*) p;   p += al16((size_t) kTail * s.ixd * 4);
     o.ix_dead = (float*) p;   p += al16((size_t) s.ixd * 4);
     o.ix_pooled = (float*) p; p += al16((pages + 1) * s.ixd * 4);
-    o.ix_block_pos = (int32_t*) p;
+    o.ix_block_pos = (int32_t*) p; p += 16;
+    o.photon_state_bytes = K::qsa_photon_state_bytes((int64_t) max_ctx / 4 + 2);
+    o.photon_state = (void*) p;
     std::vector<int32_t> tab(pages);
     for (size_t i = 0; i < pages; ++i) tab[i] = (int32_t) i;
     return cudaMemcpy(o.page_table, tab.data(), pages * 4, cudaMemcpyHostToDevice) == cudaSuccess;
@@ -259,7 +262,8 @@ bool attn_state_assign(const AttnShape& s, int max_ctx, void* base, AttnState& o
 // Q4-ELASTIC: the same state with the K and V pools given from outside (virtual ranges mapped as the context grows, q4_kv_elastic.hpp); the rest is carved from base
 size_t attn_state_bytes_ext(const AttnShape& s, int max_ctx) {
     const size_t pages = (size_t) max_ctx / 4;
-    return al16(pages * 4) + al16((size_t) kTail * s.ixd * 4) + al16((size_t) s.ixd * 4) + al16((pages + 1) * s.ixd * 4) + 16;
+    const size_t ph_bytes = al16((size_t) K::qsa_photon_state_bytes((int64_t) max_ctx / 4 + 2));
+    return al16(pages * 4) + al16((size_t) kTail * s.ixd * 4) + al16((size_t) s.ixd * 4) + al16((pages + 1) * s.ixd * 4) + 16 + ph_bytes;
 }
 
 int attn_kv_pool_specs(const AttnShape& s, int max_ctx, KvPoolSpec out[4]) {
@@ -293,7 +297,9 @@ bool attn_state_assign_ext(const AttnShape& s, int max_ctx, void* base, uint8_t*
     o.ix_tail = (float*) p;   p += al16((size_t) kTail * s.ixd * 4);
     o.ix_dead = (float*) p;   p += al16((size_t) s.ixd * 4);
     o.ix_pooled = (float*) p; p += al16((pg + 1) * s.ixd * 4);
-    o.ix_block_pos = (int32_t*) p;
+    o.ix_block_pos = (int32_t*) p; p += 16;
+    o.photon_state_bytes = K::qsa_photon_state_bytes((int64_t) max_ctx / 4 + 2);
+    o.photon_state = (void*) p;
     std::vector<int32_t> tab(pg);
     for (size_t i = 0; i < pg; ++i) tab[i] = (int32_t) i;
     return cudaMemcpy(o.page_table, tab.data(), pg * 4, cudaMemcpyHostToDevice) == cudaSuccess;
@@ -305,6 +311,8 @@ void attn_state_reset(const AttnShape& s, const AttnState& st, cudaStream_t stre
     cudaMemsetAsync(st.ix_dead, 0, (size_t) s.ixd * 4, stream);
     cudaMemsetAsync(st.ix_pooled, 0, (pages + 1) * s.ixd * 4, stream);
     cudaMemsetAsync(st.ix_block_pos, 0, 4, stream);
+    if (st.photon_state && st.photon_state_bytes > 0)
+        cudaMemsetAsync(st.photon_state, 0, (size_t) st.photon_state_bytes, stream);
     // the KV pools need no clearing: cells are read only after they are written
 }
 
@@ -313,9 +321,10 @@ size_t attn_scratch_bytes(const AttnShape& s, int max_n, int max_ctx) {
     const int cap = (int) K::qsa_selection_width(K::kTopkMaxCells, q);
     const int max_blocks = max_ctx / 4 + 2;
     const size_t attn_scr = (size_t) 32 * K::qsa_decode_attn_scratch_floats(cap, q) * 4;
+    const size_t ph_work = al16((size_t) K::qsa_photon_work_bytes(kAttnVerifyMax, max_blocks));
     return 2 * al16((size_t) max_n * s.q_width() * 4) + al16((size_t) max_n * s.kv_width() * 4) + al16((size_t) max_n * s.ixh * s.ixd * 4) +
            al16((size_t) max_n * s.ixd * 4) + al16((size_t) max_n * s.nh * 4) + al16((size_t) max_n * K::kStepCount * 4) + al16((size_t) 256 * max_blocks * 4) +
-           al16((size_t) max_n * cap * 4) + al16(attn_scr) + ((g_kv_fmt == kKvK8V4 || g_kv_fmt == kKvQ4) ? al16((size_t) max_n * s.kv_width() * 4) : 0) + 64;
+           al16((size_t) max_n * cap * 4) + al16(attn_scr) + ((g_kv_fmt == kKvK8V4 || g_kv_fmt == kKvQ4) ? al16((size_t) max_n * s.kv_width() * 4) : 0) + ph_work + 64;
 }
 
 bool attn_scratch_assign(const AttnShape& s, int max_n, int max_ctx, void* base, AttnScratch& o) {
@@ -336,8 +345,12 @@ bool attn_scratch_assign(const AttnShape& s, int max_n, int max_ctx, void* base,
     o.steps = (int32_t*) p; p += al16((size_t) max_n * K::kStepCount * 4);
     o.sel_scores = (float*) p; p += al16((size_t) 256 * o.max_blocks * 4);
     o.sel_ids = (int32_t*) p;  p += al16((size_t) max_n * o.cap * 4);
-    o.attn_scratch = (float*) p;
-    if (g_kv_fmt == kKvK8V4 || g_kv_fmt == kKvQ4) o.v_rot = (float*) (p + al16((size_t) 32 * K::qsa_decode_attn_scratch_floats(o.cap, q) * 4));
+    o.attn_scratch = (float*) p; p += al16((size_t) 32 * K::qsa_decode_attn_scratch_floats(o.cap, q) * 4);
+    if (g_kv_fmt == kKvK8V4 || g_kv_fmt == kKvQ4) {
+        o.v_rot = (float*) p; p += al16((size_t) max_n * s.kv_width() * 4);
+    }
+    o.photon_work_bytes = K::qsa_photon_work_bytes(kAttnVerifyMax, o.max_blocks);
+    o.photon_work = (void*) p;
     return true;
 }
 
@@ -421,6 +434,12 @@ bool attn_run(const AttnShape& s, const AttnWeights& w, const AttnState& st, Att
             vb->pos0 = pos0;
         }
         indexer_append(s, w, st, sc, sc.raw, N, pos0, opt, stream);
+        if (st.photon_state && K::qsa_photon_on()) {
+            const int64_t n_blk_done = (int64_t) (pos0 + N) / s.ixb;
+            const int64_t start_blk = std::max<int64_t>(0, (int64_t) (pos0 / s.ixb) - 16);
+            if (n_blk_done > 0)
+                K::qsa_photon_build_coarse(st.ix_pooled, start_blk, n_blk_done, sc.max_blocks, st.photon_state, st.photon_state_bytes, stream);
+        }
         // 4. selection: scores + top-k per query (HF widths in the step records)
         upload_steps(s, sc, N, pos0, stream);
         std::vector<int32_t> nbid(N);
@@ -498,7 +517,14 @@ bool attn_decode_dev(const AttnShape& s, const AttnWeights& w, const AttnState& 
         else kv_append_fmt(s, st, sc, sc.k, v_proj, 1, d.steps, stream);
         const K::QsaIndexerBuffers ib{st.ix_tail, st.ix_dead, st.ix_pooled, st.ix_block_pos};
         K::native_qsa_indexer_append(sc.raw, d.steps + K::kStepPos, 0, w.ixk_g, kEps, ib, q, st.max_ctx, K::rope_scaling(), stream);
-        K::qsa_block_scores(st.ix_pooled, st.ix_dead, sc.qi, d.steps, 1, sc.max_blocks, q, sc.sel_scores, stream);          // capacity grid (active = -1)
+        bool photon_ok = false;
+        if (K::qsa_photon_on() && st.photon_state && sc.photon_work) {
+            K::qsa_photon_update_tail_steps(st.ix_pooled, d.steps, 1, sc.max_blocks, st.photon_state, st.photon_state_bytes, stream);
+            photon_ok = K::qsa_block_scores_photon_state(st.ix_pooled, st.ix_dead, sc.qi, d.steps, 1, kAttnVerifyMax, sc.max_blocks, sc.cap, q,
+                                                         sc.sel_scores, st.photon_state, st.photon_state_bytes, sc.photon_work, sc.photon_work_bytes, stream);
+        }
+        if (!photon_ok)
+            K::qsa_block_scores(st.ix_pooled, st.ix_dead, sc.qi, d.steps, 1, sc.max_blocks, q, sc.sel_scores, stream);          // capacity grid (active = -1)
         K::qsa_block_topk(sc.sel_scores, d.steps, 1, sc.max_blocks, sc.cap, q, sc.sel_ids, stream);
         if (st.kv_fmt == kKvQ4) K::fwht256_inplace_cuda(sc.q, (int64_t) s.nh, stream);
         K::qsa_decode_attn_batch(sc.q, pools_of(st), sc.sel_ids, d.steps, sc.cap, q, sc.attn_scratch, sc.attn, 1, stream);
@@ -605,7 +631,14 @@ bool attn_window_dev(const AttnShape& s, const AttnWeights& w, const AttnState& 
         cudaMemcpyAsync(vb.raw, sc.raw, (size_t) n * s.ixd * 4, cudaMemcpyDeviceToDevice, stream);
         const K::QsaIndexerBuffers ib{st.ix_tail, st.ix_dead, st.ix_pooled, st.ix_block_pos};
         K::native_qsa_indexer_append_steps(sc.raw, d.steps + K::kStepPos, K::kStepCount, n, 0, w.ixk_g, kEps, ib, q, st.max_ctx, K::rope_scaling(), stream);
-        K::qsa_block_scores(st.ix_pooled, st.ix_dead, sc.qi, d.steps, n, sc.max_blocks, q, sc.sel_scores, stream);             // capacity grid (active = -1)
+        bool photon_ok = false;
+        if (K::qsa_photon_on() && st.photon_state && sc.photon_work) {
+            K::qsa_photon_update_tail_steps(st.ix_pooled, d.steps, n, sc.max_blocks, st.photon_state, st.photon_state_bytes, stream);
+            photon_ok = K::qsa_block_scores_photon_state(st.ix_pooled, st.ix_dead, sc.qi, d.steps, n, kAttnVerifyMax, sc.max_blocks, sc.cap, q,
+                                                         sc.sel_scores, st.photon_state, st.photon_state_bytes, sc.photon_work, sc.photon_work_bytes, stream);
+        }
+        if (!photon_ok)
+            K::qsa_block_scores(st.ix_pooled, st.ix_dead, sc.qi, d.steps, n, sc.max_blocks, q, sc.sel_scores, stream);             // capacity grid (active = -1)
         K::qsa_block_topk(sc.sel_scores, d.steps, n, sc.max_blocks, sc.cap, q, sc.sel_ids, stream);
         K::qsa_decode_attn_batch(sc.q, pools_of(st), sc.sel_ids, d.steps, sc.cap, q, sc.attn_scratch, sc.attn, n, stream);
         if (st.kv_fmt == kKvK8V4 || st.kv_fmt == kKvQ4) K::fwht256_inplace_cuda(sc.attn, (int64_t) n * s.nh, stream);   // the values are stored rotated: rotate the mix back

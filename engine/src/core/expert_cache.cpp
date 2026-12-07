@@ -787,12 +787,40 @@ bool ExpertCache::open(int64_t n_slots, int64_t n_layers, int64_t n_expert, int6
         base_ = r->base();
         vmm_ = std::move(r);
     } else if (cudaMalloc((void**) &base_, (size_t) want) != cudaSuccess) {
+        const cudaError_t alloc_err = cudaGetLastError();
         base_ = nullptr;
-        char buf[256];
-        std::snprintf(buf, sizeof buf, "ExpertCache: cudaMalloc(%.2f GiB) failed: %s",
-                      (double) want / 1073741824.0, cudaGetErrorString(cudaGetLastError()));
-        err = buf;
-        return false;
+        bool recovered_vmm = false;
+#if !defined(STRATA_EC_NO_VMM)
+        const char* fb_env = std::getenv("STRATA_EC_VMM_FALLBACK");
+        const bool allow_fb = (fb_env == nullptr || fb_env[0] != '0');
+        if (allow_fb && segmented_supported()) {
+            // WDDM physical VRAM fragmentation fallback: reserve one contiguous VA range
+            // backed by progressively finer non-contiguous physical VMM segments (zero kernel overhead).
+            static constexpr int64_t kSegCandidates[] = {256ll << 20, 128ll << 20, 64ll << 20};
+            std::string vmm_err;
+            for (int64_t seg_bytes : kSegCandidates) {
+                seg_req_ = seg_bytes;
+                if (open_segmented(want, vmm_err)) {
+                    recovered_vmm = true;
+                    std::fprintf(stderr,
+                                 "ExpertCache: cudaMalloc(%.2f GiB) failed (%s); recovered via CUDA VMM "
+                                 "segmented arena (%lld MiB chunks, contiguous VA)\n",
+                                 (double) want / 1073741824.0, cudaGetErrorString(alloc_err),
+                                 (long long) (seg_bytes >> 20));
+                    break;
+                }
+                if (cleanup_pending_) break;
+            }
+            if (!recovered_vmm) seg_req_ = 0;
+        }
+#endif
+        if (!recovered_vmm) {
+            char buf[256];
+            std::snprintf(buf, sizeof buf, "ExpertCache: cudaMalloc(%.2f GiB) failed: %s",
+                          (double) want / 1073741824.0, cudaGetErrorString(alloc_err));
+            err = buf;
+            return false;
+        }
     }
     // Zeroed so a slot read before it is filled is a DETERMINISTIC wrong answer rather than whatever the
     // allocator handed back.  A stale block of a previous process's memory would still sum to finite floats.

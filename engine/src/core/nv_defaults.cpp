@@ -359,4 +359,65 @@ void apply_spec_adapt_default(int major, int minor) {
     }
 }
 
+
+std::vector<std::pair<std::string, std::string>> nv_mixed_default_env(
+    const std::vector<std::pair<int, int>>& ccs, bool defaults026, uint64_t total_vram_bytes) {
+    std::vector<std::pair<std::string, std::string>> out;
+    if (ccs.empty() || defaults026) return out;
+    // Start from the first card's table (vram=0 so single-card fetch/hits rules are decided from aggregate VRAM below)
+    auto base = nv_default_env(ccs[0].first, ccs[0].second, false, 0);
+    if (base.empty()) return out;
+    bool all_ampere_plus = true;
+    for (const auto& cc : ccs) {
+        if (strata::cc_of(cc.first, cc.second) < 80) all_ampere_plus = false;
+    }
+    for (size_t i = 1; i < ccs.size(); ++i) {
+        const auto other = nv_default_env(ccs[i].first, ccs[i].second, false, 0);
+        std::vector<std::pair<std::string, std::string>> next;
+        for (const auto& kv : base) {
+            // Exclude switches that diverge across architectures (sm_86 #6583 QFUSE, sm_120-only NVFP4)
+            if (kv.first == "STRATA_QFUSE" || kv.first == "STRATA_PREFILL_NVFP4") continue;
+            for (const auto& okv : other) {
+                if (okv.first == kv.first && okv.second == kv.second) {
+                    next.push_back(kv);
+                    break;
+                }
+            }
+        }
+        base.swap(next);
+    }
+    out.swap(base);
+    auto has_key = [&](const char* k) {
+        for (const auto& kv : out) if (kv.first == k) return true;
+        return false;
+    };
+    if (all_ampere_plus && !out.empty()) {
+        if (!has_key("STRATA_ADAPT_LAG")) out.push_back({"STRATA_ADAPT_LAG", "2"});
+        if (!has_key("STRATA_PHOTON_KV")) out.push_back({"STRATA_PHOTON_KV", "1"});
+        if (total_vram_bytes > kAdaptFetchMaxVramBytes && !has_key("STRATA_VERIFY_DEVICE_HITS")) {
+            out.push_back({"STRATA_VERIFY_DEVICE_HITS", "1"});
+        }
+    }
+    return out;
+}
+
+std::vector<std::string> apply_nv_mixed_defaults(
+    const std::vector<std::pair<int, int>>& ccs, uint64_t total_vram_bytes) {
+    std::vector<std::string> set;
+    for (const auto& kv : nv_mixed_default_env(ccs, strata::qwen_defaults_026(), total_vram_bytes)) {
+        if (std::getenv(kv.first.c_str()) != nullptr) continue;
+#if defined(_WIN32)
+        _putenv_s(kv.first.c_str(), kv.second.c_str());
+#else
+        setenv(kv.first.c_str(), kv.second.c_str(), 0);
+#endif
+        set.push_back(kv.first);
+    }
+    if (!set.empty()) {
+        std::fprintf(stderr, "strata: mixed-arch CUDA (%zu GPUs, %.1f GiB total): applied %zu shared bit-exact defaults\n",
+                     ccs.size(), (double) total_vram_bytes / (1024.0 * 1024.0 * 1024.0), set.size());
+    }
+    return set;
+}
+
 }  // namespace strata::core

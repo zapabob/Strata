@@ -123,4 +123,29 @@ The published GGUFs carry `block_count = 41`: 40 trunk layers plus one in-file M
 - **`py-tests`**: the shard runs are recorded in `_docs/2026-12-05_hakua-v0114-release_OpenCode.md` with their measured outcome; no green run is claimed here.
 - `releaseQualified=false`. No app-level release gates were run and the installers and CUDA components remain unsigned.
 
+
+## References & Primary Sources (PHOTON, Exact Sparse/Spectral Kernels & Evolutionary Optimization)
+
+The `v0.11.10` PHOTON & mathematical/evolutionary optimization stack builds on the following primary papers, official announcements, and open-source implementations:
+
+### PHOTON Architecture & Hierarchical KV Compression
+- **PHOTON (ACL 2026 Oral)**: Yuma Ichikawa, Naoya Takagi, Takumi Nakagawa, Yuzi Kanazawa, Akira Sakai, *"PHOTON: Hierarchical Autoregressive Modeling for Lightspeed and Memory-Efficient Language Generation"*, [arXiv:2512.20687](https://arxiv.org/abs/2512.20687) ([HTML v2](https://arxiv.org/html/2512.20687v2), [ACL 2026 PDF](https://aclanthology.org/2026.acl-long.1778.pdf))
+- **Fujitsu Kozuchi PHOTON & PHOTON 35B A3B Official Release (Dec 4, 2026)**: Fujitsu Limited, [PR TIMES Official Press Release](https://prtimes.jp/main/html/rd/p/000000647.000093942.html)
+- **Developer Technical Thread (Modern Hopfield Dynamic Chunking & Query-Adaptive Router)**: Yuma Ichikawa ([@yuma_1_or](https://x.com/yuma_1_or/status/2128663396082221446), Dec 4, 2026)
+
+### Community PHOTON Reference Implementations (GitHub)
+- **Shino Engine / PHOTON Rebuilt** (Low-rank retrofit chunker/converter, multi-head split pooling, salience summarization, bounded context): [kiyo2010/Fujitsu-Kozuchi-PHOTON-Rebuilt-Ver](https://github.com/kiyo2010/Fujitsu-Kozuchi-PHOTON-Rebuilt-Ver)
+- **photon-plugin v0.4** (Distance-tiered L2/L3 pyramid compression, sink & local-window protection, RoPE-free IDF mean-centered Value routing): [kmizu/photon-plugin](https://github.com/kmizu/photon-plugin)
+- **Independent PHOTON Reproduction & Verification**: [Chiytako/photon-experiment](https://github.com/Chiytako/photon-experiment), [arumada-5u/verify-photon](https://github.com/arumada-5u/verify-photon)
+
+### Lossless Sparse Attention, Spectral Bounds & Quantization
+- **DoSA (Dots Sparse Attention)** (Lossless head-wise early rejection certificate): [arXiv:2610.13990](https://arxiv.org/html/2610.13990)
+- **SPECTRA** (Spectral transform coding & principal-direction KV subspace): [arXiv:2608.07915](https://arxiv.org/html/2608.07915v1)
+- **BitDecoding-FP4** (Native FP4 KV-cache decoding co-design): [arXiv:2611.09825](https://arxiv.org/html/2611.09825v1)
+- **Specter & Speculating Experts** (Speculative MoE offloading & window sizing): [arXiv:2511.14102](https://arxiv.org/html/2511.14102v3), [arXiv:2603.19289](https://arxiv.org/pdf/2603.19289)
+
+### Evolutionary Optimization & Test-Time Scaling (Sakana AI)
+- **ShinkaEvolve** (Multi-island evolution, power-law parent sampling, novelty rejection, meta-scratchpad): [arXiv:2509.19349](https://arxiv.org/html/2509.19349v1) · [SakanaAI/shinkaevolve](https://github.com/SakanaAI/shinkaevolve)
+- **AB-MCTS / TreeQuest** (Adaptive Branching MCTS with Thompson Sampling over widen/deepen): [arXiv:2503.04412](https://arxiv.org/abs/2503.04412) · [SakanaAI/treequest](https://github.com/SakanaAI/treequest)
+
 Hakua builds on the work of the Strata, DeepSeek Harness and [RustXNG](https://github.com/RustXNG/RustXNG) contributors. The source is [MIT-licensed](LICENSE). Engine dependencies and model weights have their own terms.

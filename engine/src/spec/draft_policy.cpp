@@ -963,12 +963,90 @@ double DraftPolicy::draft_rate(double p) const {
     return (pa_ok_[b] + kPriorN * centre) / (pa_n_[b] + kPriorN);
 }
 
+namespace {
+int p_bucket_fine(double p) {
+    static constexpr double kEdges[11] = {
+        0.20, 0.40, 0.55, 0.68, 0.78, 0.85, 0.90, 0.94, 0.97, 0.99, 0.997
+    };
+    int b = 0;
+    while (b < 11 && p >= kEdges[b]) ++b;
+    return b;
+}
+}  // namespace
+
+double DraftPolicy::draft_rate_depth(int depth, double p) const {
+    const int d = std::clamp(depth, 0, kDepthBuckets - 1);
+    const int b = p_bucket_fine(p);
+    const double prior = std::clamp(p, 0.0, 1.0);
+    return (pa_ok_d_[d][b] + kPriorN * prior) / (pa_n_d_[d][b] + kPriorN);
+}
+
+int DraftPolicy::choose_dflash2_window(const float* dprob, int cap, double draft_ms) const {
+    cap = std::clamp(cap, 1, max_t_);
+    if (dprob == nullptr || cap <= 1) return 1;
+    const double d_ms = std::max(0.0, draft_ms);
+    double q = 1.0, e = 1.0;
+    double best_tps = 1.0 / (d_ms + cost_ms(1));
+    int best_L = 1;
+    for (int j = 0; j < cap - 1; ++j) {
+        const double a = draft_rate_depth(j, (double) dprob[j]);
+        q *= a;
+        e += q;
+        const int L = j + 2;
+        if (!allowed(L)) continue;
+        const double tps = e / (d_ms + cost_ms(L));
+        if (tps > best_tps * (1.0 + margin_ / 4.0)) {
+            best_tps = tps;
+            best_L = L;
+        }
+        if (!fixed_ && cost_n_[bk_][L] < kProbes && q >= 0.15) best_L = L;
+    }
+    return best_L;
+}
+
+int DraftPolicy::choose_dflash2_window_moe(const float* dprob, int cap, double draft_ms,
+                                           double residency_rate, int n_experts, int top_k,
+                                           double miss_ms_per_expert) const {
+    if (residency_rate >= 0.9999 || miss_ms_per_expert <= 0.0 || n_experts <= 0 || top_k <= 0) {
+        return choose_dflash2_window(dprob, cap, draft_ms);
+    }
+    cap = std::clamp(cap, 1, max_t_);
+    if (dprob == nullptr || cap <= 1) return 1;
+    const double d_ms = std::max(0.0, draft_ms);
+    const double r = std::clamp(residency_rate, 0.0, 1.0);
+    const double p_keep = 1.0 - std::min(1.0, (double) top_k / (double) n_experts);
+    auto explosion_ms = [&](int L) -> double {
+        const double expected_union = (double) n_experts * (1.0 - std::pow(p_keep, (double) L));
+        return miss_ms_per_expert * (1.0 - r) * expected_union;
+    };
+    double q = 1.0, e = 1.0;
+    double best_tps = 1.0 / (d_ms + cost_ms(1) + explosion_ms(1));
+    int best_L = 1;
+    for (int j = 0; j < cap - 1; ++j) {
+        const double a = draft_rate_depth(j, (double) dprob[j]);
+        q *= a;
+        e += q;
+        const int L = j + 2;
+        if (!allowed(L)) continue;
+        const double tps = e / (d_ms + cost_ms(L) + explosion_ms(L));
+        if (tps > best_tps * (1.0 + margin_ / 4.0)) {
+            best_tps = tps;
+            best_L = L;
+        }
+    }
+    return best_L;
+}
+
 void DraftPolicy::observe_probs(const float* p, int n, int accepted) {
     // draft j was reached when the drafts before it held; it held when j < accepted
     for (int j = 0; j < n && j <= accepted; ++j) {
         const int b = p_bucket(p[j]);
         pa_ok_[b] = kCalDecay * pa_ok_[b] + (j < accepted ? 1.0 : 0.0);
         pa_n_[b] = kCalDecay * pa_n_[b] + 1.0;
+        const int d = std::clamp(j, 0, kDepthBuckets - 1);
+        const int bf = p_bucket_fine(p[j]);
+        pa_ok_d_[d][bf] = kCalDecay * pa_ok_d_[d][bf] + (j < accepted ? 1.0 : 0.0);
+        pa_n_d_[d][bf] = kCalDecay * pa_n_d_[d][bf] + 1.0;
     }
 }
 

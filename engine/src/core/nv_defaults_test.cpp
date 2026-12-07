@@ -325,6 +325,26 @@ int main() {
     put("STRATA_DEFAULTS", "026");
     CHECK(nv_default_env(12, 1).empty());
     unset("STRATA_DEFAULTS");
+    // Mixed-arch multi-GPU (RTX 5060 Ti sm_120 16GB + RTX 3080 sm_86 10GB = 26GB total):
+    // receives intersection of bit-exact defaults (excluding QFUSE & PREFILL_NVFP4) + ADAPT_LAG=2 + VERIFY_DEVICE_HITS=1
+    {
+        const auto tm = nv_mixed_default_env({{12, 0}, {8, 6}}, false, 26ull << 30);
+        CHECK(find(tm, "STRATA_HC_UPMIX") && *find(tm, "STRATA_HC_UPMIX") == "1");
+        CHECK(find(tm, "STRATA_Q80_ROWS1") && *find(tm, "STRATA_Q80_ROWS1") == "1");
+        CHECK(find(tm, "STRATA_EXP_MODE") && *find(tm, "STRATA_EXP_MODE") == "8");
+        CHECK(find(tm, "STRATA_SIDE_MIXER") && *find(tm, "STRATA_SIDE_MIXER") == "2");
+        CHECK(find(tm, "STRATA_DEQUANT_SIDE") && *find(tm, "STRATA_DEQUANT_SIDE") == "1");
+        CHECK(find(tm, "STRATA_LFUSE") && *find(tm, "STRATA_LFUSE") == "1");
+        CHECK(find(tm, "STRATA_PLE_COMPACT") && *find(tm, "STRATA_PLE_COMPACT") == "1");
+        CHECK(find(tm, "STRATA_PLE_COPY_STREAM") && *find(tm, "STRATA_PLE_COPY_STREAM") == "1");
+        CHECK(find(tm, "STRATA_PF_FUSED_KQ") && *find(tm, "STRATA_PF_FUSED_KQ") == "1");
+        CHECK(find(tm, "STRATA_ADAPT_LAG") && *find(tm, "STRATA_ADAPT_LAG") == "2");
+        CHECK(find(tm, "STRATA_PHOTON_KV") && *find(tm, "STRATA_PHOTON_KV") == "1");
+        CHECK(find(tm, "STRATA_VERIFY_DEVICE_HITS") && *find(tm, "STRATA_VERIFY_DEVICE_HITS") == "1");
+        CHECK(!find(tm, "STRATA_QFUSE"));
+        CHECK(!find(tm, "STRATA_PREFILL_NVFP4"));
+        CHECK(nv_mixed_default_env({{12, 0}, {8, 6}}, true, 26ull << 30).empty());
+    }
     if (fails == 0) std::printf("nv_defaults_test: ok\n");
     return fails == 0 ? 0 : 1;
 }

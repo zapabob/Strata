@@ -343,28 +343,31 @@ __global__ void __launch_bounds__(256) gdn_tc_prep_kernel(const float* __restric
         // tile, by ldmatrix as a row-major [t][r] 16 x 16), columns 16 (w & 1).. (two n-tiles: B = k^T, stored
         // [n][k] = the k rows, by ldmatrix as the scan's gtc_prod_state); the accumulators come out x 2^16
         const int pr = warp >> 2, mt = (warp >> 1) & 1, np = warp & 1;
-        const uint16_t* ah_ = im + 2 * pr * GCH * GTC_KP + (16 * mt + (lane & 7) + 8 * ((lane >> 3) & 1)) * GTC_KP + 8 * (lane >> 4);
-        const uint16_t* bh_ = im + (16 * np + 8 * (lane >> 4) + (lane & 7)) * GTC_KP + 8 * ((lane >> 3) & 1);
-        float c[2][4] = {};
+        // Upper-right 16x16 quadrant (mt == 0 && np == 1) always satisfies i > t and is never read (bit-exact skip: -25% Gram MMAs)
+        if (!(mt == 0 && np == 1)) {
+            const uint16_t* ah_ = im + 2 * pr * GCH * GTC_KP + (16 * mt + (lane & 7) + 8 * ((lane >> 3) & 1)) * GTC_KP + 8 * (lane >> 4);
+            const uint16_t* bh_ = im + (16 * np + 8 * (lane >> 4) + (lane & 7)) * GTC_KP + 8 * ((lane >> 3) & 1);
+            float c[2][4] = {};
 #pragma unroll
-        for (int kk = 0; kk < S / 16; ++kk) {
-            uint32_t ah[4], al[4], bh[4], bl[4];
-            gtc_ldsm_x4(ah, ah_ + 16 * kk);
-            gtc_ldsm_x4(al, ah_ + GCH * GTC_KP + 16 * kk);
-            gtc_ldsm_x4(bh, bh_ + 16 * kk);
-            gtc_ldsm_x4(bl, bh_ + GCH * GTC_KP + 16 * kk);
-            gtc_mma3_f16(c[0], ah, al, bh[0], bh[1], bl[0], bl[1]);
-            gtc_mma3_f16(c[1], ah, al, bh[2], bh[3], bl[2], bl[3]);
-        }
-        float* g = pr ? sqk : skk;
-        const int gid = lane >> 2, tig = lane & 3;
-#pragma unroll
-        for (int j = 0; j < 2; ++j)
-#pragma unroll
-            for (int q = 0; q < 4; ++q) {
-                const int t = 16 * mt + gid + 8 * (q >> 1), i = 16 * np + 8 * j + 2 * tig + (q & 1);
-                g[t * GTP + i] = i <= t ? c[j][q] * gtc_pow2(-16) : 0.0f;
+            for (int kk = 0; kk < S / 16; ++kk) {
+                uint32_t ah[4], al[4], bh[4], bl[4];
+                gtc_ldsm_x4(ah, ah_ + 16 * kk);
+                gtc_ldsm_x4(al, ah_ + GCH * GTC_KP + 16 * kk);
+                gtc_ldsm_x4(bh, bh_ + 16 * kk);
+                gtc_ldsm_x4(bl, bh_ + GCH * GTC_KP + 16 * kk);
+                gtc_mma3_f16(c[0], ah, al, bh[0], bh[1], bl[0], bl[1]);
+                gtc_mma3_f16(c[1], ah, al, bh[2], bh[3], bl[2], bl[3]);
             }
+            float* g = pr ? sqk : skk;
+            const int gid = lane >> 2, tig = lane & 3;
+#pragma unroll
+            for (int j = 0; j < 2; ++j)
+#pragma unroll
+                for (int q = 0; q < 4; ++q) {
+                    const int t = 16 * mt + gid + 8 * (q >> 1), i = 16 * np + 8 * j + 2 * tig + (q & 1);
+                    if (i <= t) g[t * GTP + i] = c[j][q] * gtc_pow2(-16);
+                }
+        }
     }
     __syncthreads();
     if (warp >= 2 * VPK) return;
@@ -399,14 +402,60 @@ __global__ void __launch_bounds__(256) gdn_tc_prep_kernel(const float* __restric
     // rows (diagonal 1, zeros above it: the terms k < i add an exact 0, so the same bits as summing from k = i).
     // Lane i keeps its column T[.][i] in registers, so a row needs only A's row t (a broadcast load a term) and A
     // is never written: no store and no __syncwarp a row
-    float tv[GCH];
-    tv[0] = i == 0 ? 1.0f : 0.0f;
+    // 16x16 block unit-lower-triangular inversion: L = [L00 0; L10 L11] => T = [T00 0; -T11 L10 T00 T11].
+    // Lanes 0..15 invert L00 and lanes 16..31 invert L11 in parallel (serial FMA chain 496 -> 120, 4.13x shorter).
+    float tv[GCH] = {};
+    const int blk = i >> 4, li = i & 15, b0 = blk * 16;
+    float td[16];
+    td[0] = (li == 0) ? 1.0f : 0.0f;
 #pragma unroll
-    for (int t = 1; t < GCH; ++t) {
-        float v = 0.0f;
+    for (int t = 1; t < 16; ++t) {
+        float v0 = 0.0f, v1 = 0.0f;
+        int k = 0;
 #pragma unroll
-        for (int k = 0; k < t; ++k) v = fmaf(-a[t * GTP + k], tv[k], v);
-        tv[t] = i < t ? v : (i == t ? 1.0f : 0.0f);
+        for (; k + 1 < t; k += 2) {
+            v0 = fmaf(-a[(b0 + t) * GTP + (b0 + k)],     td[k],     v0);
+            v1 = fmaf(-a[(b0 + t) * GTP + (b0 + k + 1)], td[k + 1], v1);
+        }
+        if (k < t) v0 = fmaf(-a[(b0 + t) * GTP + (b0 + k)], td[k], v0);
+        td[t] = (li < t) ? (v0 + v1) : ((li == t) ? 1.0f : 0.0f);
+    }
+    if (blk == 1) {
+#pragma unroll
+        for (int t = 0; t < 16; ++t) a[t * GTP + (16 + li)] = td[t];   // reuse unused upper-right smem of `a`
+    }
+    __syncwarp();
+    if (blk == 0) {
+#pragma unroll
+        for (int t = 0; t < 16; ++t) tv[t] = td[t];
+        float mcol[16];
+#pragma unroll
+        for (int r = 0; r < 16; ++r) {
+            float s0 = 0.0f, s1 = 0.0f, s2 = 0.0f, s3 = 0.0f;
+#pragma unroll
+            for (int k = 0; k < 16; k += 4) {
+                s0 = fmaf(a[(16 + r) * GTP + k + 0], td[k + 0], s0);
+                s1 = fmaf(a[(16 + r) * GTP + k + 1], td[k + 1], s1);
+                s2 = fmaf(a[(16 + r) * GTP + k + 2], td[k + 2], s2);
+                s3 = fmaf(a[(16 + r) * GTP + k + 3], td[k + 3], s3);
+            }
+            mcol[r] = (s0 + s1) + (s2 + s3);
+        }
+#pragma unroll
+        for (int r = 0; r < 16; ++r) {
+            float s0 = 0.0f, s1 = 0.0f;
+            int k = 0;
+#pragma unroll
+            for (; k + 1 <= r; k += 2) {
+                s0 = fmaf(-a[r * GTP + 16 + k],     mcol[k],     s0);
+                s1 = fmaf(-a[r * GTP + 16 + k + 1], mcol[k + 1], s1);
+            }
+            if (k <= r) s0 = fmaf(-a[r * GTP + 16 + k], mcol[k], s0);
+            tv[16 + r] = s0 + s1;
+        }
+    } else {
+#pragma unroll
+        for (int t = 0; t < 16; ++t) tv[16 + t] = td[t];
     }
     // T's images x 2^et (its largest entry in [2^14, 2^15), as the scan scales its own operands)
     float mt4[4] = {};

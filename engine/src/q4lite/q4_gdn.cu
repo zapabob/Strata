@@ -34,9 +34,9 @@ __global__ void gates_kernel(const float* __restrict__ a, const float* __restric
     if (i >= total) return;
     const int h = i % hv;
     const float v = a[i] + dt[h];
-    const float sp = v > 20.0f ? v : log1pf(expf(v));
+    const float sp = (v > 20.0f) ? v : ((v < -20.0f) ? 0.0f : log1pf(__expf(v)));
     gate[i] = sp * ssm_a[h];
-    beta[i] = 1.0f / (1.0f + expf(-b[i]));
+    beta[i] = __fdividef(1.0f, 1.0f + __expf(-b[i]));
 }
 
 // Prefill-form conv: for token t and channel c, out = silu(sum_k w[c][k] * x[t - 3 + k]) with x = [hist(3) | qkv_0 .. qkv_{N-1}] (tap 0 = oldest);
@@ -53,8 +53,9 @@ __global__ void __launch_bounds__(S) conv_l2_kernel(const float* __restrict__ hi
         const int j = t - 3 + k;   // index into the new inputs; negative: the history (j + 3 is its slot)
         x[k] = j >= 0 ? qkv[(size_t) j * C + c] : hist[(size_t) c * 3 + (j + 3)];
     }
-    const float sum = x[0] * w[(size_t) c * 4] + x[1] * w[(size_t) c * 4 + 1] + x[2] * w[(size_t) c * 4 + 2] + x[3] * w[(size_t) c * 4 + 3];
-    float y = sum / (1.0f + expf(-sum));
+    const float4 w4 = *reinterpret_cast<const float4*>(w + (size_t) c * 4);
+    const float sum = fmaf(x[0], w4.x, fmaf(x[1], w4.y, fmaf(x[2], w4.z, x[3] * w4.w)));
+    float y = __fdividef(sum, 1.0f + __expf(-sum));
     if ((int) blockIdx.y < qk_heads) {
         float sq = y * y;
         for (int o = kWarp / 2; o > 0; o >>= 1) sq += __shfl_xor_sync(0xffffffffu, sq, o);
@@ -96,7 +97,7 @@ __global__ void __launch_bounds__(S) out_norm_kernel(const float* __restrict__ o
 #pragma unroll
     for (int i = 0; i < S / kWarp; ++i) ss += part[i];
     const float zz = z[row * S + threadIdx.x];
-    y[row * S + threadIdx.x] = o * rsqrtf(ss / (float) S + eps) * gamma[threadIdx.x] * (1.0f / (1.0f + expf(-zz)));
+    y[row * S + threadIdx.x] = o * rsqrtf(ss * (1.0f / (float) S) + eps) * gamma[threadIdx.x] * __fdividef(1.0f, 1.0f + __expf(-zz));
 }
 
 bool fail(std::string& err, const char* what) {
@@ -210,9 +211,7 @@ bool gdn_run(const GdnShape& s, const GdnWeights& w, const GdnState& st, GdnScra
         const int n = std::min(kGdnVerifyMax, N - t0);
         set_keep(sc, n, stream);
         K::gdn_step_norm_multi(st.S, sc.h + (size_t) t0 * C, C, sc.gate + (size_t) t0 * s.hv, sc.beta + (size_t) t0 * s.hv, z + (size_t) t0 * s.val_dim(), w.norm,
-                               kEps, y + (size_t) t0 * s.val_dim(), s.hk, s.hv, n, nullptr, stream);       // outputs, state untouched
-        K::gdn_step_norm_multi(st.S, sc.h + (size_t) t0 * C, C, sc.gate + (size_t) t0 * s.hv, sc.beta + (size_t) t0 * s.hv, z + (size_t) t0 * s.val_dim(), w.norm,
-                               kEps, y + (size_t) t0 * s.val_dim(), s.hk, s.hv, n, sc.keep, stream);       // commit: state advances n tokens
+                               kEps, y + (size_t) t0 * s.val_dim(), s.hk, s.hv, n, sc.keep, stream, 0);    // single pass: outputs y and commits st.S
     }
     return launch_ok(err, "gdn_run(tail)");
 }
@@ -241,7 +240,7 @@ bool gdn_commit_dev(const GdnShape& s, const GdnWeights& w, const GdnState& st, 
     namespace K = strata::kernels;
     const int C = s.conv_dim();
     K::gdn_conv_commit(st.hist, vb.qkv, C, keep_dev, stream);
-    K::gdn_step_norm_multi(st.S, vb.h, C, vb.gate, vb.beta, vb.z, w.norm, kEps, sc.oc, s.hk, s.hv, n, keep_dev, stream);
+    K::gdn_step_norm_multi(st.S, vb.h, C, vb.gate, vb.beta, vb.z, w.norm, kEps, sc.oc, s.hk, s.hv, n, keep_dev, stream, n);
     return launch_ok(err, "gdn_commit_dev");
 }
 
@@ -253,7 +252,7 @@ bool gdn_commit(const GdnShape& s, const GdnWeights& w, const GdnState& st, GdnS
     const int C = s.conv_dim();
     set_keep(sc, n_keep, stream);
     K::gdn_conv_commit(st.hist, vb.qkv, C, sc.keep, stream);
-    K::gdn_step_norm_multi(st.S, vb.h, C, vb.gate, vb.beta, vb.z, w.norm, kEps, sc.oc, s.hk, s.hv, vb.n, sc.keep, stream);
+    K::gdn_step_norm_multi(st.S, vb.h, C, vb.gate, vb.beta, vb.z, w.norm, kEps, sc.oc, s.hk, s.hv, vb.n, sc.keep, stream, vb.n);
     vb.n = 0;
     return launch_ok(err, "gdn_commit");
 }
