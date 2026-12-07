@@ -15,8 +15,9 @@
  */
 import { customLabel } from './local-models.mjs';
 
-/** The families whose model files one of Strata's own engines starts from the person's own folder (a Control local preview names them). */
-export const SHAPE_ENGINE_FAMILIES = Object.freeze(['inkling-2-mini']);
+/** The families whose model files one of Strata's own engines starts from the person's own folder (a Control local preview names them).
+ *  qwen4exp_q4_lite: the fork's Qwen4-35B-A3B shape engine (the GSQ/IQ3 kernel build), named by the dense descriptor for 40- and 41-block files. */
+export const SHAPE_ENGINE_FAMILIES = Object.freeze(['inkling-2-mini', 'qwen4exp_q4_lite']);
 
 /**
  * The family of a Control local-file preview when the files are plausible and one of Strata's own engines runs them,
@@ -44,7 +45,9 @@ export function localShapeInstall(preview, { path, displayName, context = 32768 
     model: selection.model,
     gguf_dir: path,
     context,
-    vision: preview.reads_pictures === true ? 'yes' : 'no',
+    // Qwen4 has no image input on this release (the fork's Windows build): a stray mmproj beside
+    // the weights must not ask setup for pictures it cannot serve.
+    vision: family === 'qwen4exp_q4_lite' ? 'no' : (preview.reads_pictures === true ? 'yes' : 'no'),
     ...(custom && label ? { custom_label: label, drafting: 'auto' } : {}),
   };
 }
