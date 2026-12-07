@@ -248,3 +248,10 @@ cmd /c run-shell-build.cmd                       # UI + tauri build --no-bundle
 - 上流: PR #8544 ([Benchmark] qwen4_split_gguf: sha256_pins 出力) を作成。#8368 のフォローアップコメントの機能を別 PR として分離 (1 PR = 1 問題)。
 - WDDM 対策: 4 config 全てに env.STRATA_VRAM_FREE=device を適用。
 - 並行サブエージェント: host テスト回帰確認、python テスト回帰確認、GSQ ロード監視、GSQ デプロイガイド (docs/GSQ_DEPLOYMENT.md)、エンジン設計推奨パッチ準備、upstream カスタムパックパッチ (41KB、検証済み — 別コミットで適用予定)。
+
+## 追記24: リポジトリ衛生と GSQ デプロイガイド検証 (2026-12-07)
+
+- リポジトリ衛生: headless_prompts/ (Antigravity headless CLI が実行時に吐くプロンプト記録、数千ファイル) を .gitignore に追加し、status 汚染を解消。正当な変更 (docs 2 件 + docs/GSQ_DEPLOYMENT.md + 再生成スキーマ) のみを選択的にコミット (3a5b45f18)。research/engine-phases 配下は別セッションの作業中のため未コミットのまま残す。
+- docs/GSQ_DEPLOYMENT.md 検証: バイナリ名 (strata-gsq-iq3s.exe)、ngram-IQ4_NL パス、言語ガード、expert-profile-40x256、実測セクションの全スポットチェックが正確。コミット済み (3a5b45f18)。
+- ロードシーケンスの現状: ウォッチャーサブエージェントとアプリ自動ロードの循環中。Inkling は ready に到達する見込み (動作するモデル)、GSQ は API 接続 (8080, 登録済み) または serve 経由で即利用可能。循環の恒久停止は、アプリの maybeAutoLoadLastModel が unload 後の再発火をしない挙動確認後に判断。
+- 上流: PR #8544 の OPEN 登録を確認 (benchmark/sha256-pinning → main)。
