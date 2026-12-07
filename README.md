@@ -2,7 +2,41 @@
 
 Hakua is the **Windows-native CUDA edition** of [Strata](https://github.com/Niko1221/Strata): upstream's implementation, kept current, running on Windows without WSL or a container, and built for the NVIDIA cards this platform actually uses. One engine binary carries SASS for both GPU generations on this PC — Ampere (`sm_86`, RTX 3080) and Blackwell (`sm_120`, RTX 5060 Ti). On Blackwell it can use the hardware NVFP4/MXFP4 kernels; Ampere runs its own tuned kernels. Use supported local models for chat, file analysis and agent tasks. The desktop app and the Terminal share the model library, and you control when an agent reads your memory documents.
 
-[Release files](https://github.com/zapabob/Strata/releases/tag/v0.11.9) — [日本語](README.ja.md) — [中文](README.zh-CN.md) — [Deutsch](README.de.md) — [Francais](README.fr.md) — [Espanol](README.es.md) — [Portugues](README.pt-BR.md) — [Polski](README.pl.md)
+[Release files](https://github.com/zapabob/Strata/releases/tag/v0.11.9b) — [日本語](README.ja.md) — [中文](README.zh-CN.md) — [Deutsch](README.de.md) — [Francais](README.fr.md) — [Espanol](README.es.md) — [Portugues](README.pt-BR.md) — [Polski](README.pl.md)
+
+## What changed in 0.11.9b
+
+**The GSQ build is the q4_lite component's entrypoint.** The component's `strata.exe` is now the
+GSQ kernel build (`strata-gsq-iq3s.exe` inside the component): the IQ2/IQ3 expert kernels and the
+language guard in one binary. The generic build had died at start on GSQ-RCO IQ3_S weights
+("no GPU kernels for IQ2_XXS/IQ2_S"); the repacked component is verified file-by-file and the old
+binary is kept beside it as `strata.exe.pre-gsq.bak`.
+
+**A local GGUF file of the Qwen4 family loads through the app.** The local-file load route
+("Other local models") starts the Qwen4 shape engine for a trunk40 split file the way it already
+did for Inkling-2-Mini, and never asks for pictures the Qwen4 engine cannot serve.
+
+**"drafting plan" no longer crashes.** The upstream 0.2.26 intake had brought the calls to
+`drafting.custom_pack` / `custom_tap` without the upstream commit that defines them; the whole
+DFlash2 custom-pack flow (a config-named pack, the `--draft-tap` style) is restored from upstream,
+and the app's Qwen4 checks accept this fork's catalog id (`qwen4exp_q4_lite`) beside upstream's.
+
+**A custom build's engine binary and tokenizer survive a setup re-run.** The person's hand-set
+`--pack` keeps the config's tokenizer pointing at that pack (a half-written chat template in the
+tag pack had killed the serve wrapper in jinja2 after the engine had loaded), the hand-set engine
+binary is pinned, and `chat_template.jinja` is written atomically so an interrupted run cannot
+leave a truncated template behind.
+
+**Hakua memory chat is back, and the chat picker lists both sources.** The Sidebar's Hakua button
+renders again (the capability flag the marker file names was never set), and the chat model picker
+lists the models on the GPUs and the API models side by side (regression-tested).
+
+**The engine's expert cache survives a fragmented WDDM card** (not build-verified yet): the stage
+sizing seeds from the driver's own free report when `STRATA_VRAM_FREE=device`, the retries log the
+NVML free and the commit headroom, they drop to half-steps, and an explicit `--expert-cache 0` is
+respected. Docs: [GSQ_DEPLOYMENT.md](GSQ_DEPLOYMENT.md) and the GSQ-RCO IQ3_S section in
+[MODELS.md](MODELS.md).
+
 
 ## Qwen4-35B-A3B engine: the CUDA 13.5 q4_lite component (0.11.9)
 
