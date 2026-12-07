@@ -292,3 +292,13 @@ cmd /c run-shell-build.cmd                       # UI + tauri build --no-bundle
 - 推定原因: MCP 実行時のみ古い strata_control を解決している、または custom_fields の except Exception が何かを握り潰している。次は strata_mcp.py の custom_fields に警告出力を追加して例外を可視化する。
 - GSQ の実運用 (この表示バグと独立に動く): GSQ-RCO IQ3_S は serve で起動し、アプリの API 接続「GSQ-RCO IQ3_S (local)」(http://127.0.0.1:8080/v1) からピッカーの API 欄で選択できる。
 - 環境の制約 (実測): WDDM の断片化/ドライバ予算により、2-GPU レイヤースプリットの CUDA1 エキスパートキャッシュが反復ロード後は小サイズでも cudaMalloc に失敗する (再起動で一時回復)。単一 GPU 起動を並行検証中。
+
+
+## 追記29: MCP install 戻り値の実形とハング位置の確定 (2026-12-07)
+
+- 保存済みジョブ記録 (native-jobs.json) の実形を直接検査: install 結果は {running, started, model, family, log, step, label, phase, run_id, exit_code, finished, result, last_lines}。
+- ジョブ 53a17bb0 の保存記録は running=False, step='7/7: writing the start script', exit_code=0 だった → install ループは正常終了しており、ハングはその後。
+- ハング位置: native-control.mjs:492 の loadAfter → loadEngine(job, {...}) → control.start(profile, {waitSeconds}) が戻らない。エンジンは起動後に埋め込みバッファ段階で死亡 (pinned memory 枯渇) するが、start 呼び出しの待機が終わらない。
+- アプリのロードは CLI serve と異なり --batch 2 のスロットセッション (0.88 GiB VRAM) や KV テーブル等を追加で確保するため、同じ config でもピン/VRAM 予算を超えやすい。CLI serve (--expert-cache 1024 + STRATA_PIN_RESERVE_MIB=1280) は ready に到達し推論成功 (本日複数回)。
+- 結論: ネイティブ GUI ロードの最終ハングは「エンジン死亡時に control.start が戻らない」こと + アプリ側追加確保の予算超過。必要な作業: loadEngine の start 呼び出しにタイムアウト/エンジン死亡検知を追加し、アプリのスロット/バッチ確保を GSQ のような大モデル向けに縮小可能にする (次回専用作業)。
+- GUI での GSQ 利用は API 接続 (8080) 経由で確定済み。
