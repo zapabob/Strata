@@ -82,6 +82,16 @@ bool nvml_device_free(size_t& out) {
 }  // namespace
 #endif
 
+// The layer split's stage retry asks NVML directly (the seed of its first smaller try, and the free figure its
+// failure log says beside the commit): `device_free_bytes()` itself keeps the whole-card figure behind
+// STRATA_VRAM_FREE=device, but a retry that has already failed once wants the honest figure without an env.
+// False - and silent - wherever NVML cannot answer: every non-Windows build, and Windows without nvml.dll.
+#if defined(STRATA_EC_NVML_FREE)
+bool nvml_device_free_bytes(size_t& out) { return nvml_device_free(out); }
+#else
+bool nvml_device_free_bytes(size_t&) { return false; }
+#endif
+
 namespace {
 // STRATA_EXPERT_NIBBLE: a write into a sealed cache (see ExpertCache::seal).  Says which call and stops: the slots hold
 // 4-bit codes the GGUF bytes would overwrite, or a GGUF expert where a 4-bit one is expected - a wrong reply, not an error.

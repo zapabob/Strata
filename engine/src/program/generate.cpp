@@ -921,6 +921,7 @@ struct Options {
     /// true is that the ADMISSION POLICY gave every slot to the first position, which is why the earlier
     /// measurement found nothing - see `expert_cache_per_layer`.
     int expert_cache = 0;
+    bool expert_cache_given = false; ///< --expert-cache was passed: a 0 is the user's "no cache", not the profile's auto
     std::array<int, 3> expert_cache_remote{}; ///< CUDA1..3 slots; CUDA0 keeps dense/state/MTP
     std::array<bool, 3> expert_cache_remote_auto{};
     bool remote_expert_opt = false; ///< optional optimization of the existing remote-expert decode path
@@ -4119,6 +4120,7 @@ int main(int argc, char** argv) {
         if (a == "--expert-cache") {
             const std::string v = next("--expert-cache");
             o.expert_cache = (v == "auto") ? -1 : std::atoi(v.c_str());
+            o.expert_cache_given = true;
         }
         else if (a == "--expert-cache-device1" || a == "--expert-cache-device2" || a == "--expert-cache-device3") {
             const size_t r = (size_t) (a.back() - '1');
@@ -6923,8 +6925,11 @@ int main(int argc, char** argv) {
         }
         // An explicit number truncates the ranked list ("what would 2,000 slots give" without rebuilding the
         // file).  `--expert-cache 0` used to take the count the profile was built for; the profile now ranks
-        // every pair (issue #46: a card that holds more than the old 8,000 used to stop there), so it means auto.
-        if (o.expert_cache == 0) o.expert_cache = -1;
+        // every pair (issue #46: a card that holds more than the old 8,000 used to stop there), so when the
+        // flag was not passed at all it means auto.  An explicit `--expert-cache 0` stays "no cache": the OOM
+        // review found a profile silently re-opening the cache the user had turned off, and the auto walk then
+        // refilled the very card they asked to keep free.
+        if (o.expert_cache == 0 && !o.expert_cache_given) o.expert_cache = -1;
         // Multi-GPU: STRATA_PEER_HOT=<f> gives the peer card a share f of the HOT pairs, so both cards
         // compute routed experts every layer (the primary alone did ~25 of ~30 per layer-window).  Of the first
         // STRATA_PEER_HOT_AT (default 8700, ~ the primary's slots) ranks, every pair with floor((r+1)f) > floor(rf)
@@ -7063,10 +7068,13 @@ int main(int argc, char** argv) {
     }();
     auto stage_room = [&](int dev, bool later, bool drafter, bool search = false) -> int64_t {
         const strata::core::OnDevice on(dev);
-        size_t fb = 0, tb = 0;
-        if (const cudaError_t e = cudaMemGetInfo(&fb, &tb); e != cudaSuccess)
-            std::fprintf(stderr, "strata generate: layer split: CUDA%d free memory: %s\n", dev < 0 ? 0 : dev,
-                         cudaGetErrorString(e));
+        // The OOM review's honest-ization for the stage path, the rule the auto cache already follows: the raw
+        // cudaMemGetInfo figure this read does not count what other processes hold under WDDM, so a stage's cache
+        // was sized past what the card really had.  device_free_bytes() is the same figure with the failed-query
+        // handling (#5708), the Linux UMA correction and - Windows CUDA only, opt-in with STRATA_VRAM_FREE=device -
+        // NVML's whole-card figure folded in.  A failed query says why once per kind inside device_free_bytes and
+        // counts as none free, as this lambda's own error print did.
+        const size_t fb = strata::core::device_free_bytes();
         const int64_t pf = search && split_own_auto && !place_with_reserve ? 0 : split_pf_mib;
         // what a later stage allocates after its cache and nothing prices (cuBLAS, the modules and the MMQ pool the prompt path warms up, ~250 MiB measured): the single card prices
         // it (kLateAllocMib, #4474); a stage did not, and two 16 GB cards ended a start with 131 MiB free and ran out of memory in the first long prompt.  Not under STRATA_DEFAULTS=026.
@@ -10026,8 +10034,12 @@ int main(int argc, char** argv) {
             sized.push_back((int64_t) nib::slot_bytes(pr.first));
         }
         // #841: a stage's cache can fail to open with the VRAM free (the card's allocation is also charged to the
-        // Windows commit, or the free figure ran high): it is tried again with 90% of the slots, up to 3 times, each
-        // try said.  Nothing changes when the first open works.
+        // Windows commit, or the free figure ran high): it is retried, each try said.  Nothing changes when the first
+        // open works.  The walk is adaptive now: the first try after a failure is seeded from NVML's whole-card free
+        // figure when it can answer (Windows CUDA) - under WDDM the figure the sized list was built from does not
+        // count what other processes hold, so the honest cut is what NVML sees rather than a fixed fraction - and
+        // every retry after that takes a half (the fixed 9/10 could spend all three tries leaving a card another
+        // process holds half of).
         bool stage_open = false;
         st.cache.set_slot_guard(slot_guard);   // STRATA_MMQ_DIRECT: the stages' prompt MMQ reads their own slots
         for (int attempt = 0; !sized.empty(); ++attempt) {
@@ -10035,9 +10047,51 @@ int main(int argc, char** argv) {
                                      : st.cache.open((int64_t) sized.size(), g.n_layers, g.n_expert, (int64_t) lay.max_blob, err);
             if (stage_open || attempt >= 3) break;
             (void) cudaGetLastError();
-            const size_t keep = sized.size() * 9 / 10;
+            // The seed, on the first try after a failure only: the same keep-out stage_room held back from the CUDA
+            // figure, held back again from NVML's figure.  Only when NVML is the smaller of the two - otherwise it
+            // says nothing new, and the failure was the commit or fragmentation, which a smaller arena does answer.
+            const size_t cuda_b = strata::core::device_free_bytes();
+            size_t nvml_b = 0;
+            const bool nvml_ok = strata::core::nvml_device_free_bytes(nvml_b);
+            int64_t seed_budget = room;
+            if (attempt == 0 && nvml_ok && nvml_b < cuda_b)
+                seed_budget = std::max<int64_t>(0, std::min<int64_t>((int64_t) room,
+                                    (int64_t) nvml_b - ((int64_t) cuda_b - (int64_t) room)));
+            size_t keep = sized.size() / 2;   // the step after the first failure (was 9/10, three fixed tries)
+            if (attempt == 0 && used > seed_budget) {
+                int64_t acc = 0;
+                size_t fit = 0;
+                for (const int64_t b : sized) {
+                    const int64_t stride = native_pack
+                        ? strata::core::ExpertCache::slot_stride(b, slot_guard) : (int64_t) lay.max_blob;
+                    if (acc + stride > seed_budget) break;
+                    acc += stride;
+                    ++fit;
+                }
+                if (fit > 0 && fit < sized.size()) keep = fit;   // 0 (nothing fits the seed): fall back to the half
+            }
+            // What was short, said beside the try - the auto cache's note (#60), symmetric: the Windows commit a big
+            // cudaMalloc is also charged to, and NVML's whole-card figure when it can answer.
+            std::string why;
+#if defined(_WIN32)
+            MEMORYSTATUSEX ms{};
+            ms.dwLength = sizeof ms;
+            if (GlobalMemoryStatusEx(&ms)) {
+                char commit[96];
+                std::snprintf(commit, sizeof commit, " (Windows has %.1f GiB of commit left: RAM + page file)",
+                              (double) ms.ullAvailPageFile / 1073741824.0);
+                why += commit;
+            }
+#endif
+            if (nvml_ok) {
+                char nvml_txt[80];
+                std::snprintf(nvml_txt, sizeof nvml_txt, " (NVML reads %.2f GiB free on the whole card)",
+                              (double) nvml_b / 1073741824.0);
+                why += nvml_txt;
+            }
             std::fprintf(stderr, "strata generate: layer split, CUDA%d expert cache: %s; trying %zu of %zu slots "
-                                 "(try %d of 3)\n", st.dev, err.c_str(), keep, sized.size(), attempt + 1);
+                                 "(try %d of 3)%s\n", st.dev, err.c_str(), keep, sized.size(), attempt + 1,
+                         why.c_str());
             if (keep == 0) break;
             st.cache.close();
             sized.resize(keep);

@@ -80,6 +80,11 @@ bool write_expert_profile(const std::string& path, int64_t n_layers, int64_t n_e
 /// cudaMemGetInfo does not count what other processes hold.  It can only make the figure smaller.
 size_t device_free_bytes();
 
+/// The NVML whole-card free figure `device_free_bytes()` can fold in, asked on its own: best-effort, for a
+/// diagnostic line or a retry's seed, never as a sizing rule by itself.  False wherever NVML cannot answer -
+/// every non-Windows build, and Windows without nvml.dll - so a caller needs no #if of its own.
+bool nvml_device_free_bytes(size_t& out);
+
 /// One piece of an expert blob that lives contiguously in a source's own memory: `n` bytes at `p`, to land `at` bytes into the blob.
 struct BlobPart { const uint8_t* p; uint64_t n; uint64_t at; };
 
