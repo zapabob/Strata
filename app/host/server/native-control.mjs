@@ -456,11 +456,18 @@ export function createNativeControl({directory,requests=()=>[],changed=()=>{},sp
   publish(result);
   if(engineStep&&!engineTask)engineTask=engineStep.run();
   try{
+   let stalled=0,lastStep=null;
    for(;;){
     if(job.state!=='running')return;
     await new Promise(resolve=>setTimeout(resolve,1500));
     result=await tool('strata_install');
     publish(result);
+    /* An install that stays "running" on the same step is a stall, not progress: the
+       job ends with the step named instead of waiting forever (the GUI's load hung
+       after "the last install installed" until it was cancelled by hand). */
+    if(result.install?.running){const step=result.install.step??result.summary??'';
+     if(step===lastStep){if(++stalled>800)throw new Error('The model preparation stopped making progress at: '+step);}
+     else{stalled=0;lastStep=step;}}
     if(result.install&&!result.install.running){
      if(result.install.exit_code!==0)throw new Error(result.install.error??result.summary);
      if(engineTask){job.summary='Model files are ready. Finishing the engine for this PC…';emit();await engineTask;publish(result);}
