@@ -7794,6 +7794,13 @@ def carry_over(old: dict, cfg: dict, explicit: list[str] | None = None) -> list[
         if k not in SETUP_KEYS and k not in cfg:
             cfg[k] = v
             kept.append(k)
+    if old.get("custom") is True and isinstance(old.get("exe"), str) and not old["exe"].startswith("component:") \
+            and Path(old["exe"]).is_file() and Path(old["exe"]).is_absolute():
+        # a custom build pinned to its own engine binary keeps it across a setup re-run: the shape
+        # engine's component reference would swap the measured binary out (IQ3_S GPU kernels, the
+        # language-guard build) and put the experts back on the CPU
+        cfg["exe"] = old["exe"]
+        kept.append("exe (this custom build's own engine binary)")
     mine = SETUP_ENV if "-unsloth-" in str(cfg.get("model_name") or "") else SETUP_ENV - SETUP_ENV_UNSLOTH
     env = {k: v for k, v in (old.get("env") or {}).items() if k not in mine and k not in (cfg.get("env") or {})} \
         if isinstance(old.get("env"), dict) else {}
