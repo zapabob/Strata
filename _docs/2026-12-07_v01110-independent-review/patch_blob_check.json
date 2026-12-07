@@ -1,0 +1,308 @@
+[
+  {
+    "path": "README.md",
+    "old_index": "70b87e6",
+    "old_actual": "70b87e6ac0eb2d9dc43362955b5841ac5b80270b",
+    "old_match": true,
+    "new_index": "5c18081",
+    "new_actual": "5c18081ca670792521c9fa2287670418f2a96458",
+    "new_match": true
+  },
+  {
+    "path": "engine/include/strata/core/nv_defaults.hpp",
+    "old_index": "a6eee16",
+    "old_actual": "a6eee169e7f23838aa5adb518ef33308408df016",
+    "old_match": true,
+    "new_index": "70bcdba",
+    "new_actual": "70bcdbadf10de88361df458df1267c8d3c6b42dc",
+    "new_match": true
+  },
+  {
+    "path": "engine/include/strata/kernels/hyper_photon_spacetime.hpp",
+    "old_index": "0000000",
+    "old_actual": null,
+    "old_match": true,
+    "new_index": "639e18d",
+    "new_actual": "639e18db68feb8c5f575bca21dcc65da80a5360e",
+    "new_match": true
+  },
+  {
+    "path": "engine/include/strata/kernels/photon_cstar_nckart.hpp",
+    "old_index": "0000000",
+    "old_actual": null,
+    "old_match": true,
+    "new_index": "de95517",
+    "new_actual": "de95517bc81a3fc71df6ac458551ff317907c437",
+    "new_match": true
+  },
+  {
+    "path": "engine/include/strata/kernels/photon_kv_hierarchy.hpp",
+    "old_index": "0000000",
+    "old_actual": null,
+    "old_match": true,
+    "new_index": "e370f62",
+    "new_actual": "e370f620af563010048bc9b3bc00598ae5696448",
+    "new_match": true
+  },
+  {
+    "path": "engine/include/strata/kernels/photon_retrofit.hpp",
+    "old_index": "0000000",
+    "old_actual": null,
+    "old_match": true,
+    "new_index": "4ee2f1e",
+    "new_actual": "4ee2f1ea37e25891c59d23b760296fb2f42ed9ab",
+    "new_match": true
+  },
+  {
+    "path": "engine/include/strata/kernels/photon_spectral_qmc.hpp",
+    "old_index": "0000000",
+    "old_actual": null,
+    "old_match": true,
+    "new_index": "b79218c",
+    "new_actual": "b79218cdf220c17e391f378c15fe67cee90b6677",
+    "new_match": true
+  },
+  {
+    "path": "engine/include/strata/kernels/qsa_select.hpp",
+    "old_index": "8647bf3",
+    "old_actual": "8647bf34dbdebe24e4f7bdfb5c470e2e648b14c4",
+    "old_match": true,
+    "new_index": "2d3f3c4",
+    "new_actual": "2d3f3c45da9119b36dbb898877cfec83cd70c772",
+    "new_match": true
+  },
+  {
+    "path": "engine/include/strata/mgpu/placement.hpp",
+    "old_index": "18dd60e",
+    "old_actual": "18dd60e68baa62698312c21ab791caa3f06debb2",
+    "old_match": true,
+    "new_index": "7bfa14e",
+    "new_actual": "7bfa14e9306c74e0c5866f3a62fe1621be99969f",
+    "new_match": true
+  },
+  {
+    "path": "engine/include/strata/spec/draft_policy.hpp",
+    "old_index": "26c1ba0",
+    "old_actual": "26c1ba051685bd19b87e9442d22fe8752643a293",
+    "old_match": true,
+    "new_index": "f7e0abe",
+    "new_actual": "f7e0abe420134d77c5bbe1782a853e87e9c66a0e",
+    "new_match": true
+  },
+  {
+    "path": "engine/src/core/expert_cache.cpp",
+    "old_index": "0fe9613",
+    "old_actual": "0fe96137f682d70584e72eff229d3e7e9582803d",
+    "old_match": true,
+    "new_index": "65f1905",
+    "new_actual": "65f1905bed539d65fdd2d2334fd4519e29759266",
+    "new_match": true
+  },
+  {
+    "path": "engine/src/core/mtp.cpp",
+    "old_index": "24129bf",
+    "old_actual": "24129bf5684ea96cef2d920cb8d40219f5b2f32f",
+    "old_match": true,
+    "new_index": "d42088f",
+    "new_actual": "d42088f17068fd57479fc39460209614ed104abd",
+    "new_match": true
+  },
+  {
+    "path": "engine/src/core/nv_defaults.cpp",
+    "old_index": "c3ff61c",
+    "old_actual": "c3ff61cec03f8ef4e61f1c9e6543fe5e731308a6",
+    "old_match": true,
+    "new_index": "7bea7c1",
+    "new_actual": "7bea7c1f7e41e71bff41dba81ab46b5d9a6517dc",
+    "new_match": true
+  },
+  {
+    "path": "engine/src/core/nv_defaults_test.cpp",
+    "old_index": "53d1888",
+    "old_actual": "53d1888c84b754aef54377f68c9907fc51a3c397",
+    "old_match": true,
+    "new_index": "3c2027b",
+    "new_actual": "3c2027b3cc25536b4ac12b5e9528b65d4846d730",
+    "new_match": true
+  },
+  {
+    "path": "engine/src/core/verify.cpp",
+    "old_index": "309004e",
+    "old_actual": "309004e39579437062b87e767fafa01969e52568",
+    "old_match": true,
+    "new_index": "3b905c0",
+    "new_actual": "3b905c053f5ffb4173c11b6268f2732bafbf6e19",
+    "new_match": true
+  },
+  {
+    "path": "engine/src/kernels/cuda/qsa_decode_attn.cu",
+    "old_index": "2b9a314",
+    "old_actual": "2b9a314e902f903c654a8774ac43c28ab27e8e18",
+    "old_match": true,
+    "new_index": "8e72fbd",
+    "new_actual": "8e72fbdbf2a3399a6caccea1e789cd66efb6d96e",
+    "new_match": true
+  },
+  {
+    "path": "engine/src/kernels/cuda/qsa_select.cu",
+    "old_index": "ad0011e",
+    "old_actual": "ad0011e0ae078f4476239ae9e7c972b3c979a815",
+    "old_match": true,
+    "new_index": "34f7a6a",
+    "new_actual": "34f7a6a17fcc000e8f93314a5cebdbadb3ba3d18",
+    "new_match": true
+  },
+  {
+    "path": "engine/src/mgpu/placement.cpp",
+    "old_index": "55a35a0",
+    "old_actual": "55a35a060a81963e0a834382870adac453c1c63a",
+    "old_match": true,
+    "new_index": "9b01678",
+    "new_actual": "9b01678c8cfd8fb833f4fbdc1e71243620eeb67d",
+    "new_match": true
+  },
+  {
+    "path": "engine/src/prefill/dense_fp4_tc.cu",
+    "old_index": "183d1dc",
+    "old_actual": "183d1dc058333714e58c87178d86ccda90b553d9",
+    "old_match": true,
+    "new_index": "7285b76",
+    "new_actual": "7285b7630f5557138a0924abf8616b567a0be50a",
+    "new_match": true
+  },
+  {
+    "path": "engine/src/prefill/gdn_tc.cuh",
+    "old_index": "ee146ba",
+    "old_actual": "ee146ba94fabcfe07ad65c5a4581a82066bdaa70",
+    "old_match": true,
+    "new_index": "1e865dc",
+    "new_actual": "1e865dc5bf062203fbf91cabd9e986da63d15aa0",
+    "new_match": true
+  },
+  {
+    "path": "engine/src/program/generate.cpp",
+    "old_index": "eebb91d",
+    "old_actual": "eebb91d146216bf5c140731c4d6a05a860f10c61",
+    "old_match": true,
+    "new_index": "7fdd9c9",
+    "new_actual": "7fdd9c93a1157eba30d885bf393bc0997f7d3b23",
+    "new_match": true
+  },
+  {
+    "path": "engine/src/q4lite/q4_attn.cu",
+    "old_index": "c3c63a9",
+    "old_actual": "c3c63a95738d7b71d8b9dbb21602c660d4c2ddab",
+    "old_match": true,
+    "new_index": "da0bd14",
+    "new_actual": "da0bd1490ca31d8d3cc3e0b5751af32157ef6603",
+    "new_match": true
+  },
+  {
+    "path": "engine/src/q4lite/q4_attn.hpp",
+    "old_index": "dc84127",
+    "old_actual": "dc84127bf5c12a5a91c1cffca4545dc9161dbad2",
+    "old_match": true,
+    "new_index": "cd1d6e5",
+    "new_actual": "cd1d6e54a649af88a09c2fbf2a8955b03d77ae96",
+    "new_match": true
+  },
+  {
+    "path": "engine/src/q4lite/q4_gdn.cu",
+    "old_index": "1ff9044",
+    "old_actual": "1ff90441ec900745dd6cc5078c80e58f2564a86e",
+    "old_match": true,
+    "new_index": "d8585cd",
+    "new_actual": "d8585cddb37b6e867677fd3dc7ed4c1f6c2c301a",
+    "new_match": true
+  },
+  {
+    "path": "engine/src/q4lite/q4_glue.cu",
+    "old_index": "fbc1ca0",
+    "old_actual": "fbc1ca0a44db66144ee01249ea4ebf179252a934",
+    "old_match": true,
+    "new_index": "8b54530",
+    "new_actual": "8b54530fd8090aec97dd28a0a07ae3a84910dd10",
+    "new_match": true
+  },
+  {
+    "path": "engine/src/q4lite/q4_moe.cu",
+    "old_index": "a99a691",
+    "old_actual": "a99a6912dd6ec42ee76d5a1de99c693445bfc83e",
+    "old_match": true,
+    "new_index": "4228d11",
+    "new_actual": "4228d11dfc433d8c837196df8671ac0ed7a13ee2",
+    "new_match": true
+  },
+  {
+    "path": "engine/src/q4lite/q4_router.cu",
+    "old_index": "561df80",
+    "old_actual": "561df80053fe79330c3b74f505912692ddee12aa",
+    "old_match": true,
+    "new_index": "8f75c0d",
+    "new_actual": "8f75c0d731212a60c3be8d1791b0b5473c03c91b",
+    "new_match": true
+  },
+  {
+    "path": "engine/src/spec/draft_policy.cpp",
+    "old_index": "d4f4c35",
+    "old_actual": "d4f4c3565b2969a51e3ba29be91a37fa1d245b09",
+    "old_match": true,
+    "new_index": "f898f60",
+    "new_actual": "f898f60f9dc84e6cce855393472937def553fe40",
+    "new_match": true
+  },
+  {
+    "path": "engine/src/spec/draft_policy_test.cpp",
+    "old_index": "a270a3f",
+    "old_actual": "a270a3fceec29e36f9b9f8a2f44bf28e90778d43",
+    "old_match": true,
+    "new_index": "5f535a9",
+    "new_actual": "5f535a957c87211ba98c68c91c6cb9b9652207d1",
+    "new_match": true
+  },
+  {
+    "path": "engine/tests/mgpu/placement_test.cpp",
+    "old_index": "0088a12",
+    "old_actual": "0088a1294950bd80b100cd52e4c10610908643cf",
+    "old_match": true,
+    "new_index": "51448ca",
+    "new_actual": "51448cabcd4e0677dda34ca330e30299586d6413",
+    "new_match": true
+  },
+  {
+    "path": "terminal/serve/server.py",
+    "old_index": "a0b27aa",
+    "old_actual": "a0b27aac6dfff213e3cb3b745a59d58151ce9961",
+    "old_match": true,
+    "new_index": "f7472ef",
+    "new_actual": "f7472efef5bd119ba694ad4fcc95ffe1c28cfdef",
+    "new_match": true
+  },
+  {
+    "path": "terminal/serve/server_parts/photon.py",
+    "old_index": "0000000",
+    "old_actual": null,
+    "old_match": true,
+    "new_index": "63a3917",
+    "new_actual": "63a391798769f7d2885f302df0abde104a912708",
+    "new_match": true
+  },
+  {
+    "path": "tools/evolution/photon_mqi_serve.py",
+    "old_index": "0000000",
+    "old_actual": null,
+    "old_match": true,
+    "new_index": "4129c37",
+    "new_actual": "4129c374e63ad613091e2b9dfa9151e5c905060d",
+    "new_match": true
+  },
+  {
+    "path": "tools/evolution/qwen4_serve_evolve.py",
+    "old_index": "f3c9d69",
+    "old_actual": "f3c9d69304dda0bf04b59df873b725ada1ecdb92",
+    "old_match": true,
+    "new_index": "de3e2fb",
+    "new_actual": "de3e2fb0a74b50ec1b6afee4558c5851935bad98",
+    "new_match": true
+  }
+]

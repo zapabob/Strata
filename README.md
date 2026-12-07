@@ -56,8 +56,8 @@ lists the models on the GPUs and the API models side by side (regression-tested)
 **The engine's expert cache survives a fragmented WDDM card** (not build-verified yet): the stage
 sizing seeds from the driver's own free report when `STRATA_VRAM_FREE=device`, the retries log the
 NVML free and the commit headroom, they drop to half-steps, and an explicit `--expert-cache 0` is
-respected. Docs: [GSQ_DEPLOYMENT.md](GSQ_DEPLOYMENT.md) and the GSQ-RCO IQ3_S section in
-[MODELS.md](MODELS.md).
+respected. Docs: [GSQ_DEPLOYMENT.md](docs/GSQ_DEPLOYMENT.md) and the GSQ-RCO IQ3_S section in
+[MODELS.md](docs/MODELS.md).
 
 
 ## Qwen4-35B-A3B engine: the CUDA 13.5 q4_lite component (0.11.9)

@@ -1,0 +1,210 @@
+{
+  "review_date_jst": "2026-12-07",
+  "inputs": [
+    {
+      "path": "strata_v01110_hyper_photon_final_audited.zip",
+      "bytes": 1175757,
+      "sha256": "8dd862d84c992930d5b74a19e5e9feeb49b09f8cf87869b7866bda814622f7b1"
+    },
+    {
+      "path": "strata_pc_math_evolve_opt.patch",
+      "bytes": 263770,
+      "sha256": "7c7e9bf09fe89fa41846f1dc8b2ad50d44b3975514bbc79f48e1e474fcead078"
+    }
+  ],
+  "package_files": [
+    {
+      "path": "README.md",
+      "bytes": 18422,
+      "sha256": "48e0aac69821a81d697eae1d203d5c8d9c7d9b06cbccbd66a0b79b4ba1bf66f9"
+    },
+    {
+      "path": "deploy_strata_v01110.ps1",
+      "bytes": 4890,
+      "sha256": "cc6dade97297ed2f5754071e2ad811ab289ea716462f75f2b9c2a4df5a6ddc69"
+    },
+    {
+      "path": "engine/include/strata/core/nv_defaults.hpp",
+      "bytes": 10693,
+      "sha256": "561c501e1e86f7548b2dd01a5c35125e6c21a0f3ebe2b2574c2dc9075d59b18f"
+    },
+    {
+      "path": "engine/include/strata/kernels/hyper_photon_spacetime.hpp",
+      "bytes": 15951,
+      "sha256": "8a5aeef1921653caad2cc1e849a2f26c276c64364549f2f6442564b3237650db"
+    },
+    {
+      "path": "engine/include/strata/kernels/photon_cstar_nckart.hpp",
+      "bytes": 14907,
+      "sha256": "0fad4642e3fe83da955ab9f004bd290cce5d994e6f11123c22c7bfa5c28df2e1"
+    },
+    {
+      "path": "engine/include/strata/kernels/photon_kv_hierarchy.hpp",
+      "bytes": 16511,
+      "sha256": "f13d22c750c7d8cecc6991ec5c6d3f126e7e76a783dba916c3f0db3d74f39baf"
+    },
+    {
+      "path": "engine/include/strata/kernels/photon_retrofit.hpp",
+      "bytes": 9828,
+      "sha256": "0c08438989d65fb4f2deb3b4ef67e6a9fc4111114c02c93fc25f25419e1996fb"
+    },
+    {
+      "path": "engine/include/strata/kernels/photon_spectral_qmc.hpp",
+      "bytes": 8786,
+      "sha256": "f6dc5d29f97ce1fd6a670c25d7d35bf41b39a3d3e60296efe3f763aa3dc51b78"
+    },
+    {
+      "path": "engine/include/strata/kernels/qsa_select.hpp",
+      "bytes": 14321,
+      "sha256": "a641e8fc36855b9cac30785b4a8bbdb1535dfab93371fadebc4ab0cb116b5ca4"
+    },
+    {
+      "path": "engine/include/strata/mgpu/placement.hpp",
+      "bytes": 9237,
+      "sha256": "8eb36a5731a80acff705e0dc1a734ee4574cf18bef99f77b2f22496380ea92a4"
+    },
+    {
+      "path": "engine/include/strata/spec/draft_policy.hpp",
+      "bytes": 32866,
+      "sha256": "669ae23db36a4f053c3b72fe62d0c0b64bcf66d15e58d79e75cf0bc1f718fb88"
+    },
+    {
+      "path": "engine/src/core/expert_cache.cpp",
+      "bytes": 51255,
+      "sha256": "7a0dd2667db62d6d728d32b2a1ca564171cb5230741e1803a3a2d5a382b2b021"
+    },
+    {
+      "path": "engine/src/core/mtp.cpp",
+      "bytes": 153844,
+      "sha256": "a4f0dd191183124df4859bdf77d6fd46be3cfdb1a00a8137bcd834464d1b4e1f"
+    },
+    {
+      "path": "engine/src/core/nv_defaults.cpp",
+      "bytes": 25866,
+      "sha256": "ed336933b2ae850566e97f045ffa72dc51ff77af532767b33b5451df65422881"
+    },
+    {
+      "path": "engine/src/core/nv_defaults_test.cpp",
+      "bytes": 25076,
+      "sha256": "2bc71cb2d3367dfea8994fe094e5589ee040377f6da967d0eb13500315b26560"
+    },
+    {
+      "path": "engine/src/core/verify.cpp",
+      "bytes": 404984,
+      "sha256": "d44a3e4e1358020672e8aacee6176b4f7bc8e0f8764468d0c4c74d9794e727fa"
+    },
+    {
+      "path": "engine/src/kernels/cuda/qsa_decode_attn.cu",
+      "bytes": 78800,
+      "sha256": "7ad09c992153b1d3ec548d7de3429fe4a43aa25261c47fdbe75ed8cea0c582a3"
+    },
+    {
+      "path": "engine/src/kernels/cuda/qsa_select.cu",
+      "bytes": 263239,
+      "sha256": "aed08915c3bcd090f8fe93937f216671bcadd125821ba77ed30684c71fc722ab"
+    },
+    {
+      "path": "engine/src/mgpu/placement.cpp",
+      "bytes": 31241,
+      "sha256": "f83220c7d0db38f2f32213b698862f88ffde628131fba431d758d896db5369b5"
+    },
+    {
+      "path": "engine/src/prefill/dense_fp4_tc.cu",
+      "bytes": 24730,
+      "sha256": "4b0ebe81fda8855bdeded9ddd81539ca7fcea1e50b56ae941c30071bebe7ed87"
+    },
+    {
+      "path": "engine/src/prefill/gdn_tc.cuh",
+      "bytes": 45361,
+      "sha256": "bd9a1262a79511dfa08a66c5e682521343678a4a6916b52e98cebc936a3c4a5b"
+    },
+    {
+      "path": "engine/src/program/generate.cpp",
+      "bytes": 1781121,
+      "sha256": "0c1a341c133c1f12f8176cd4a1a93eb07265a702364703bd2683fef152acf3ce"
+    },
+    {
+      "path": "engine/src/q4lite/q4_attn.cu",
+      "bytes": 38924,
+      "sha256": "1d2a5c26a1ec9ecc17d201c40b2f365069ec3eb19cc68303839788dfd63f6641"
+    },
+    {
+      "path": "engine/src/q4lite/q4_attn.hpp",
+      "bytes": 12272,
+      "sha256": "e4af80acff646fcd73abaaa1d9f38bffc59102fcdcbf20c1bb78557746fe02ef"
+    },
+    {
+      "path": "engine/src/q4lite/q4_gdn.cu",
+      "bytes": 13795,
+      "sha256": "af75978a5158775367566431a44451e42fbc495394615fb3de5fb4363dc9e843"
+    },
+    {
+      "path": "engine/src/q4lite/q4_glue.cu",
+      "bytes": 11940,
+      "sha256": "83da8e64b2a4f6b301af770e79b4522894766adee940779dd78a46f1e8ddfd9c"
+    },
+    {
+      "path": "engine/src/q4lite/q4_moe.cu",
+      "bytes": 75559,
+      "sha256": "46dd523fe25c9846870404445a29cae3ee8f1957b45d5004958d2b7a3f503a21"
+    },
+    {
+      "path": "engine/src/q4lite/q4_router.cu",
+      "bytes": 7648,
+      "sha256": "7a30415ac3b4d46185e4a314e4565e4f3e776ecf26c5f730b38a2d7f59e3e465"
+    },
+    {
+      "path": "engine/src/spec/draft_policy.cpp",
+      "bytes": 52057,
+      "sha256": "e77559de955ffbc252e2fa02de72dd8809397f5a3a6e360bc926de0ac8db4be9"
+    },
+    {
+      "path": "engine/src/spec/draft_policy_test.cpp",
+      "bytes": 67270,
+      "sha256": "af24dd7788ae7847c1930ca93e4c56fed45e9c3dcc164c7fff4ac6bde4048e07"
+    },
+    {
+      "path": "engine/tests/mgpu/placement_test.cpp",
+      "bytes": 30729,
+      "sha256": "fdc331be1554c5862f76c7c1e778e68418a0914f5fe5d97b3fdd1bbe875da87b"
+    },
+    {
+      "path": "strata_pc_math_evolve_opt.patch",
+      "bytes": 263770,
+      "sha256": "7c7e9bf09fe89fa41846f1dc8b2ad50d44b3975514bbc79f48e1e474fcead078"
+    },
+    {
+      "path": "terminal/serve/server.py",
+      "bytes": 834118,
+      "sha256": "5f3be24cc28e95fe908d9102c4912f9dea83cba8c06d00b418f246746eca601b"
+    },
+    {
+      "path": "terminal/serve/server_parts/photon.py",
+      "bytes": 18304,
+      "sha256": "05ca40e0e81fcb0731d25dd0bef1d0fb47ee1da2a5cf2e63f8e6215c37ecda87"
+    },
+    {
+      "path": "tools/evolution/photon_mqi_serve.py",
+      "bytes": 8033,
+      "sha256": "a5ff569cd06d51861347ef1a0c638e9f1f8e578b411861748ca8f99f2cd0f74e"
+    },
+    {
+      "path": "tools/evolution/qwen4_serve_evolve.py",
+      "bytes": 32996,
+      "sha256": "f0211b06ad22faf231f5ae4b559bd70007c54d712e531a9704d47ec429a75bd4"
+    }
+  ],
+  "verification_scope": {
+    "provided_fix_count": 7,
+    "patch_file_count": 34,
+    "preimage_blob_matches": 34,
+    "postimage_blob_matches": 34,
+    "reverse_apply_check_exit": 0,
+    "reconstructed_preimage_forward_apply_check_exit": 0,
+    "cpu_formula_counterexample_reproduced": true,
+    "cpu_header_counterexamples_reproduced": true,
+    "cuda_build_performed": false,
+    "gpu_execution_performed": false,
+    "deployment_performed": false
+  }
+}
