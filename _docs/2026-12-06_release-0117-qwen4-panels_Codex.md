@@ -349,3 +349,17 @@ cmd /c run-shell-build.cmd                       # UI + tauri build --no-bundle
 - 検証: `ruff check terminal tools tests` = 0 findings (全グリーン)、`python tools/check --only ruff` = passed exit 0。ruff 0.15.10。
 - コミット: 7491779bf (fork main push 済み)。
 - 上流公式 issues 提案: Niko1221/Strata #8674 ([Other] Adopt ruff as a Python lint gate...) — King's English、既存 issues 検索済み (重複なし)、Problem→Result→Approach→Validation→Limits 構成。
+
+## 追記34: 目標達成 — GSQ を GUI から起動し ready + アプリ経由チャット成功 (2026-12-08)
+
+- **GUI (アプリのネイティブロード) 発の GSQ 起動が史上初で ready 到達 + チャット成功**:
+  - インスタンス: `qwen4-35b-a3b-custom-qwen4-35b-a3b-gsq-rco-iq3-s-trunk40 = ready @18501`、VRAM 5348 MiB / 7944 MiB 常駐
+  - チャット: ポート 18501 宛の `/v1/chat/completions` が **200 OK**「こんにちは!」(usage 96 tok) — 鍵は `.strata\data\native-instances\<id>.json` の api_key
+- 到達までの鎖 (8 回の試行で段階的解決):
+  1. install マーカー停滞の正体: アプリの **strata_mcp.py MCP サブプロセス (PID 26580) のウェッジ** — これを kill して接続を作り直すと縫い目が通過 (Inkling のロード成功も同じく MCP 経由)
+  2. startGuard (startWait+120 秒 + Control status 死亡検知) が初めて実戦動作: エンジン死亡を「the engine stopped while starting」で理由付き終端 (ハングではなくなった)
+  3. server_stop_failed / 409 (操作残置) はアプリ再起動 + operations cancel で一掃
+  4. trunk40 recipe (arch=qwen4exp, --mmap-experts, --gpu 0,1) で CLI と同じ VRAM 予算を実現
+  5. WDDM 残留 (前モデル unload 直後の VRAM 未返却) が expert-cache 縮小ループ死の一因 — クリーン状態での再試行で解消
+- 検証コマンド: `POST /api/models/local-4353db4ff77840cc514847cc/load` (409 は既存操作の cancel 後に再試行)、`GET /api/native` で status=ready 確認、`curl :18501/v1/chat/completions` で 200 OK
+- 残課題: 初回デコード 3.6 tok/s (ウォームアップ含む短計測 — 定常 20-30 tok/s は CLI 実測)。リリース (インストーラー・タグ v0.11.10) と 0.2.29 intake は別途継続。
