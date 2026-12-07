@@ -214,3 +214,12 @@ cmd /c run-shell-build.cmd                       # UI + tauri build --no-bundle
 - GUI 統合 (ユーザー操作ゼロで完了): POST /api/model-providers/discover → save により、アプリに接続「GSQ-RCO IQ3_S (local)」(baseUrl http://127.0.0.1:8080/v1, protocol openai-chat) を登録。ピッカーの API 欄に表示される (E2E 回帰済みの併記)。
 - 502 の正体: fqoir Inkling 2 Mini 接続 (ポート 18512) のサーバーがダウンしていたため。GSQ とは無関係。
 - 残留課題: (1) GUI ネイティブロード経路の start 未発行 (カスタム版クリックが models import + drafting plan で止まる) — 直接 serve 経路で運用。(2) --pack と tokenizer の不整合は setup_config が別々に書くため発生、pack から導出すべき。
+
+## 追記20: GUI ローカルロード経路の開通 (2026-12-07)
+
+- ユーザー指示「GSQ専用エンジン含めた再ビルド」: q4_lite shape コンポーネント (0.11.9-windows-x86_64-cuda-cuda13) を再パック。strata.exe と strata-q4-lite.exe を strata-gsq-iq3s.exe (95.6MB, IQ2/IQ3 カーネル + 言語ガード, 12/07 08:52 ビルド) で置換し、manifest の bytes/sha256 を更新 (build_id hakua-0119-q4lite-gsq-20261207-sm86-sm120、9 ファイル全検証 OK)。旧バイナリは strata.exe.pre-gsq.bak に保存。
+- GUI ローカルロードの阻止点を 2 つ修正: (1) local-shape.mjs の SHAPE_ENGINE_FAMILIES に qwen4exp_q4_lite を追加 (Inkling のみで qwen4 が 409 "choose a verified llama-server adapter" に落ちる)。(2) 同ファイルの localShapeInstall で qwen4 ファミリーは vision=no を強制 (trunk40 横の mmproj が preview を reads_pictures=true にし、setup が "use vision=no" で死んでいた)。
+- 運用上の教訓: strata-desktop の重複起動が発覚 (古いプロセスが 47831 を握り、修正済みホストに API が届いていなかった)。再起動時はプロセス数を確認する。
+- 自動ロード: アプリ起動時の maybeAutoLoadLastModel が前回ロードしたモデル (Inkling) を復元するため、GSQ ロード前には /api/models/unload が必要。
+- ローカルバリアント: local-4353db4ff77840cc514847cc (trunk40, 登録済み)。/api/models/<id>/load が shape install + loadAfter を発火する正規経路。
+- 残留: GSQ load ジョブ (0a403557) の完了待ち。
