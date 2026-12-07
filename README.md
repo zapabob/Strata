@@ -1,14 +1,13 @@
-# Hakua / Strata — v0.11.10 HYPER-PHOTON correction r1
+# Hakua / Strata 0.11.10
 
-This is a source correction package for the previously supplied v0.11.10
-audited patch. It is not a complete repository, a published product release,
-or a CUDA-validated binary. See [HYPER_PHOTON_CORRECTIONS.md](HYPER_PHOTON_CORRECTIONS.md)
-for the numerical contract, regression results, patch baselines, and remaining
-GPU/Windows checks. The deployment script now creates a review build and never
-commits, pushes, tags, or publishes. Installation is a separate explicit option.
-
-The product history and measurements below were retained from the supplied
-README; they are not measurements of correction r1.
+The 0.11.10 release carries the HYPER-PHOTON corrected r2v5 kernel set for this PC's two
+cards, the fork-side fixes the upstream intake had dropped, and the desktop-load hardening
+the GSQ work needed. The kernels' numerical contract, regression results, patch baselines and
+the remaining GPU/Windows checks are documented in [HYPER_PHOTON_CORRECTIONS.md](HYPER_PHOTON_CORRECTIONS.md);
+the CUDA device harness has since passed on both real GPUs (sm_86 RTX 3080 and sm_120 RTX 5060 Ti,
+Exact=OK, 1.63x/1.34x), while general model quality, full-window
+inference and GPU concurrency remain unqualified (`releaseQualified=false`) and Windows
+Authenticode signing is absent - the same honest footing as every release of this fork.
 
 Hakua is the **Windows-native CUDA edition** of [Strata](https://github.com/Niko1221/Strata): upstream's implementation, kept current, running on Windows without WSL or a container, and built for the NVIDIA cards this platform actually uses. One engine binary carries SASS for both GPU generations on this PC — Ampere (`sm_86`, RTX 3080) and Blackwell (`sm_120`, RTX 5060 Ti). On Blackwell it can use the hardware NVFP4/MXFP4 kernels; Ampere runs its own tuned kernels. Use supported local models for chat, file analysis and agent tasks. The desktop app and the Terminal share the model library, and you control when an agent reads your memory documents.
 
@@ -34,6 +33,24 @@ Thompson/UCB, a physics-informed residual surrogate) live in `tools/evolution/`.
 **The serve-side ships the PHOTON hierarchy** (`terminal/serve/server_parts/photon.py`) and the
 engine carries the audited kernel changes; the GSQ kernel binary (`strata-gsq-iq3s.exe`) stays
 untouched beside the optimized build, so the GSQ-RCO IQ3_S recipe is unchanged.
+
+**The fork features the upstream 0.2.26 intake had dropped are restored** (verbatim from the
+fork's own history): `settings.check_qwen4` with the Qwen4 effort/loop/PLE launch fields (the
+config snapshot's 77 failures go green), the serve's `loop_think_id_args` and the Loop
+per-request controls, and the `qwen4_family` engine gate (`ENGINE_FEATURE_MIN`, the parallel
+fit block and friends) that `test_qwen4_parallel` still needs a third wiring round for.
+
+**The desktop load is hardened for the big GSQ model**: a start whose owner runtime never
+answers now ends with a plain reason (the startGuard cap at startWait+two minutes plus a
+Control-status death check that only reads after this run's start stage began), a load whose
+preparation never answers ends after thirty minutes, a GSQ-shaped engine counts as Qwen4-family
+(no `--batch 2` / prompt-cache spread / RAM-arena path on arch-less custom configs), and the
+trunk40 run config takes the proven CLI recipe (`--mmap-experts`, both cards, `--prefill 4096`).
+
+**ruff is now a fork gate** (`tools/check`'s `ruff` step, the curated green ruleset in
+`ruff.toml`); it caught a repeated dict key in the MCP model plan, a stale process-count entry
+and an invalid escape sequence. The version is synced to 0.11.10 across every source, and the
+inkling2 photon companions (Patch A/B, opt-in, default off) land with their CPU suites.
 
 
 ## What changed in 0.11.9b
