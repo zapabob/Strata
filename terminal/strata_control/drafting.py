@@ -836,6 +836,62 @@ def pack_ready(data_dir: str | Path | None) -> bool:
         return False
 
 
+#: ``"dflash2": {"pack": "<path>", "family": "<name>"}``.  The pinned incoai/Flash-Next packs are the default; a named pack is a file
+#: tools/dflash2_pack.py made from another checkpoint (or one copied in), and the config that names it is the person's word that it is the
+#: drafter for this model.  ``family`` is a word for the record (``qwen4``, ``qwen3``...): the geometry the engine reads is in the pack's
+#: own ``cfg`` lines, so a family here gates nothing.
+def custom_pack(cfg: dict[str, Any] | None) -> Path | None:
+    """The DFlash2 pack this run config names itself, or None: ``"draft_model": "<path>"``, or ``"dflash2": {"pack": "<path>"}`` (the block wins when
+    both are written; ``"dflash2": "<path>"`` is taken as its short form).  ``~`` is expanded; a relative path is relative to the folder the server is
+    started in, as every other path in a run config is.  None for anything else (no key, an empty value, a block without ``pack``)."""
+    if not isinstance(cfg, dict):
+        return None
+    block = cfg.get("dflash2")
+    raw: Any = None
+    if isinstance(block, dict):
+        raw = block.get("pack")
+    elif isinstance(block, str):
+        raw = block
+    if not raw:
+        raw = cfg.get("draft_model")
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    try:
+        return Path(text).expanduser()
+    except (OSError, ValueError):
+        return None
+
+
+def custom_family(cfg: dict[str, Any] | None) -> str | None:
+    """The family word a config gives beside its own pack (``"dflash2": {"family": "qwen4"}``), or None.  For the record and the log only: naming the
+    pack is what bypasses the model-family gate (supported_model), and what the engine can read is decided by the pack's own ``cfg`` lines."""
+    block = cfg.get("dflash2") if isinstance(cfg, dict) else None
+    text = str((block or {}).get("family") or "").strip() if isinstance(block, dict) else ""
+    return text or None
+
+
+#: Which tensor of each target layer a drafter pack reads (the engine's --draft-tap; the pack's ``cfg taps`` are the target layer ids either way):
+#:   output       the layer's completed output (the mean over the hyper-connection streams): the incoai/Flash-Next pack, every pinned set, the default
+#:   block-input  the input of the NEXT layer, after its hyper-connection mix and per-stream norm, just before attention: the RadixArk/Qwen4-DFlash2
+#:                checkpoint and SGLang's DFLASH taps (vLLM captures it at layer+1, shape [tokens, hidden])
+TAP_STYLES = ("output", "block-input")
+
+
+def custom_tap(cfg: dict[str, Any] | None) -> str | None:
+    """The tap style a config gives for its own pack (``"dflash2": {"tap": "block-input"}``, or ``"draft_tap"`` beside ``"draft_model"``), or None for the
+    default (output).  A word this module does not know is None too: the default tap runs, so a typo cannot end a start (the engine's ``--draft-tap``
+    refuses a word it does not know when the flag is written by hand in ``user_args``)."""
+    if not isinstance(cfg, dict):
+        return None
+    block = cfg.get("dflash2")
+    raw = block.get("tap") if isinstance(block, dict) else None
+    if not raw:
+        raw = cfg.get("draft_tap")
+    text = str(raw or "").strip().lower()
+    return text if text in TAP_STYLES else None
+
+
 #: AMD chips that share the system memory (serve/server.py HIP_IGPU_ARCHS: the same list): no card memory to read.
 IGPU_ARCHS = ("gfx1035", "gfx1036", "gfx1037", "gfx1103", "gfx1150", "gfx1151", "gfx1152", "gfx90c")
 
@@ -1597,7 +1653,7 @@ def choice_of(mode: Any, *, model_name: str | None = None, family: str | None = 
 def decide(mode: Any, *, klass: str = "other", model_name: str | None = None, family: str | None = None, data_dir: str | Path | None = None,
            backend: str | None = None, archs: Any = None, mtp_here: bool | None = None, blocked: bool = False, vocab_here: bool = True,
            args: list[Any] | None = None, vram_mib: float | None = None, slots_none: bool = False, pack: str | Path | None = None,
-           mtp_dropped: bool = False) -> Decision:
+           mtp_dropped: bool = False, tap: str | None = None) -> Decision:
     """The drafter a start uses. Never raises. ``slots_none`` (slots_draft_nothing of the start's arguments and request count; False when the caller cannot know it): the reason for a
     DFlash2 that is not available here is NONE_IN_SLOTS instead of NOT_HERE, so the plan says what the server says. One drafter, never two. A choice that cannot be applied becomes the other drafter when that one is on this computer,
     else none, with a note in plain words. ``mtp_here`` says whether the MTP layer is on disk (None: not known, taken as there), ``blocked`` that this start is a layer
@@ -1622,7 +1678,7 @@ def decide(mode: Any, *, klass: str = "other", model_name: str | None = None, fa
         if reason == NOT_HERE and (slots_none or mtp_dropped):
             reason = NONE_IN_SLOTS
         if not reason:
-            return Decision(asked, "dflash2", flags=engine_flags(pack if pack is not None else pack_path(data_dir)))
+            return Decision(asked, "dflash2", flags=engine_flags(pack if pack is not None else pack_path(data_dir), tap=tap))
         return Decision(asked, "mtp", reason) if have_mtp else Decision(asked, "off", NONE_HERE)
     # the MTP: asked for, or all there is where DFlash2 cannot run
     if have_mtp:
@@ -1634,7 +1690,7 @@ def decide(mode: Any, *, klass: str = "other", model_name: str | None = None, fa
         return Decision(asked, "mtp", why)
     # the layer is not on this computer: DFlash2 instead when it can run and its pack is here (said), else none (said)
     if runnable and not blocked and vocab_here and (_here(Path(pack)) if pack is not None else drafter_ready(data_dir, model_name, backend)):
-        return Decision(asked, "dflash2", NO_MTP, engine_flags(pack if pack is not None else pack_path(data_dir)))
+        return Decision(asked, "dflash2", NO_MTP, engine_flags(pack if pack is not None else pack_path(data_dir), tap=tap))
     return Decision(asked, "off", NONE_HERE)
 
 

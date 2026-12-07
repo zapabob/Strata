@@ -151,7 +151,9 @@ export const QWEN4_READY_S = 900;
 /** How long the engine may take to end when it is stopped (seconds, the run's --shutdown-timeout): the PLE table is released with it. */
 export const QWEN4_DRAIN_S = 45;
 export const isQwen4 = config => config?.arch === QWEN4_ARCH || String(config?.exe ?? '').split('/')[0] === `component:${QWEN4_COMPONENT}` || /(^|[\\/:])strata-q4-lite(\.exe)?$/i.test(String(config?.exe ?? ''));
-export const isQwen4Family = family => family === QWEN4_FAMILY;
+/* This fork's catalog ids the family by its engine arch (qwen4exp_q4_lite), and the app sends that id to /api/native/plan
+   and /api/native/operations; upstream's display id stays accepted so an upstream-shaped caller keeps working. */
+export const isQwen4Family = family => family === QWEN4_FAMILY || family === QWEN4_ARCH;
 /** A loaded instance (or a model id / API model id): Qwen4-35B-A3B. */
 export const isQwen4Instance = instance => instance?.arch === QWEN4_ARCH || /^qwen4-35b-a3b/i.test(String(instance?.model ?? instance?.apiModelId ?? ''));
 /** Return the `--vision <shard.strata>` path from a Qwen4 run config's args, or null if absent. */
