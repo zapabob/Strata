@@ -7819,6 +7819,7 @@ def carry_over(old: dict, cfg: dict, explicit: list[str] | None = None) -> list[
             kept.append("vision mmproj")
     kept += carry_profile_args(old, cfg)
     kept += carry_user_args(old, cfg, explicit)
+    kept += tokenizer_follows_pack(cfg)     # the pack the config actually starts with also names the tokenizer
     off = draft_layer.apply(cfg)                       # "mtp": false was the user's (a key setup does not write): the new args honour it
     if off:
         kept.append("mtp off (" + " ".join(off) + " left out of args)")
@@ -7879,6 +7880,24 @@ def carry_user_args(old: dict, cfg: dict, explicit: list[str] | None = None) -> 
     cfg["args"] = user_args.merge(nargs, mine)
     user_args.stamp(cfg, mine)
     return ["args " + f for f in dict.fromkeys(g[0] for g in user_args.groups(mine) if g[0].startswith("--"))]
+
+
+def tokenizer_follows_pack(cfg: dict) -> list[str]:
+    """A hand-set --pack (the person's measured pack) also decides the tokenizer serve reads: the chat template comes
+    from the config's "tokenizer" (serve/server.py), never from --pack, so a setup run again that keeps the hand-set
+    --pack while rewriting the tag pack's own tokenizer starts a template that pack never had (a custom build whose tag
+    pack was never finished: jinja2 refuses its half-written chat_template.jinja after the engine has loaded).  The
+    chosen pack's tokenizer wins when it is whole; otherwise what setup wrote stays."""
+    if not isinstance(cfg.get("args"), list):
+        return []
+    want = flag_value(cfg["args"], "--pack")
+    if not want:
+        return []
+    tok = Path(want) / "tokenizer"
+    if not (tok / "vocab.json").is_file() or str(tok) == str(cfg.get("tokenizer") or ""):
+        return []
+    cfg["tokenizer"] = str(tok)
+    return ["tokenizer (of the pack --pack names)"]
 
 
 def flag_value(args: list, flag: str):

@@ -659,7 +659,11 @@ def extract(gguf_path, out_dir) -> dict:
     from gguf_reader import GGUFFile
     tpl = GGUFFile(pathlib.Path(gguf_path)).metadata.get("tokenizer.chat_template")
     if tpl:
-        (out / "chat_template.jinja").write_text(tpl, encoding="utf-8", newline="\n")
+        # write .part then replace: an interrupted run must not leave a half-written chat_template.jinja behind
+        # (iq_pack re-exports only when a file is MISSING, so a truncated one would never be repaired)
+        part = (out / "chat_template.jinja").with_suffix(".jinja.part")
+        part.write_text(tpl, encoding="utf-8", newline="\n")
+        part.replace(out / "chat_template.jinja")
     return cfg
 
 
