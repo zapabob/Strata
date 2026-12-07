@@ -302,3 +302,15 @@ cmd /c run-shell-build.cmd                       # UI + tauri build --no-bundle
 - アプリのロードは CLI serve と異なり --batch 2 のスロットセッション (0.88 GiB VRAM) や KV テーブル等を追加で確保するため、同じ config でもピン/VRAM 予算を超えやすい。CLI serve (--expert-cache 1024 + STRATA_PIN_RESERVE_MIB=1280) は ready に到達し推論成功 (本日複数回)。
 - 結論: ネイティブ GUI ロードの最終ハングは「エンジン死亡時に control.start が戻らない」こと + アプリ側追加確保の予算超過。必要な作業: loadEngine の start 呼び出しにタイムアウト/エンジン死亡検知を追加し、アプリのスロット/バッチ確保を GSQ のような大モデル向けに縮小可能にする (次回専用作業)。
 - GUI での GSQ 利用は API 接続 (8080) 経由で確定済み。
+
+## 追記30: ENOTDIR 根因除去 + startGuard 実装・配備 (2026-12-08)
+
+- `session/create` の ENOTDIR 根因: `C:\Users\downl\Documents\ChatGPT` が不存在ターゲット (`H:\Evac-2026-11-28\Users\downl\Documents\ChatGPT`) への壊れた Junction だった。`cmd /c rmdir` でリンクのみ削除し、実ディレクトリ `ChatGPT\Strata` を再作成 (Test-Path 両方 True)。ターゲット側は既に存在しないためデータ喪失なし。
+- primary checkout 復元: サブエージェントが `C:\Users\downl\Documents\ChatGPT\Strata` へ fork をクローン中 (検証結果は追記31 で記録)。
+- 8080 GSQ (cache 4096) 再検証: ready、`/v1/models` 200、chat completion 200 OK「こんにちは!お会いできてうれしいです。今日は」(48 tokens, 7.3 tok/s)。Invoke-WebRequest は System.OutOfMemoryException を投げたが curl.exe は正常 (クライアント側問題)。
+- loadEngine に startGuard 実装 (packaged ブロック): control.start をガードしハングを readable エラーに変換
+  - 上限: startWait+120 秒で reject (サーバー側エンジン待ち startWait+60 でエンジンを終了させる設計と整合、それを超える待機は勝てない)
+  - 死亡検知: start 30 秒後から 10 秒間隔で control.status(profile) をポーリング、failed/stopped/stale で即 reject (既存 897 行目の終端語リストと同一、プロセス構築期間の誤検知を 30 秒の猶予で回避)
+  - 適用箇所: 第一試行 (`await started`) と第二試行 (startWith(retryConfig,false))
+- node --check 合格 (exit 0)、`C:\Users\downl\AppData\Local\Programs\Strata\host\server\native-control.mjs` へ配備 (SHA256 一致、.bak-0119 退避)。反映にはアプリ再起動が必要。
+- 残留: restartStopped (1189 行付近) の control.start は未ガード。WDDM VRAM 残留は PC 再起動でのみ回復 (実証済み)。

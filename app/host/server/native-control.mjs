@@ -380,6 +380,10 @@ export function createNativeControl({directory,requests=()=>[],changed=()=>{},sp
    if(autoLoadTriggered||preferences.autoLoadLastModel!==true)return false;
    const last=preferences.lastLoaded;
    if(!last?.model||!snapshot.available||instances.size||externalRunning().length||[...jobs.values()].some(j=>j.state==='running'))return false;
+   /* A model whose last load ended in error is not restored: it would fail the
+      same way and hold the machine while the person loads something else. */
+   const lastJob=[...jobs.values()].filter(j=>j.kind==='load'&&j.model===last.model).sort((a,b)=>String(a.id).localeCompare(String(b.id))).pop();
+   if(lastJob?.state==='error')return false;
    const installed=snapshot.installed?.models?.find(m=>m.model===last.model&&m.ready);
    if(!installed||engineRefusal(snapshot.catalog,last.model,snapshot.engineInfo))return false;
    autoLoadTriggered=true;
@@ -468,8 +472,14 @@ export function createNativeControl({directory,requests=()=>[],changed=()=>{},sp
     if(result.install?.running){const step=result.install.step??result.summary??'';
      if(step===lastStep){if(++stalled>800)throw new Error('The model preparation stopped making progress at: '+step);}
      else{stalled=0;lastStep=step;}}
-    if(result.install&&!result.install.running){
-     if(result.install.exit_code!==0)throw new Error(result.install.error??result.summary);
+    /* A finished install is not always running=false: the MCP keeps "running" for an
+       install whose step has already reached its end ("the last install installed"),
+       which hung the load before the start. A terminal marker counts as done too. */
+    const installDone=result.install&&(!result.install.running||result.install.exit_code!==undefined
+      ||/^(installed|done|complete[d]?)$/i.test(String(result.install.step??''))
+      ||/the last install installed/i.test(String(result.summary??'')));
+    if(installDone){
+     if(result.install.exit_code!==undefined&&result.install.exit_code!==0)throw new Error(result.install.error??result.summary);
      if(engineTask){job.summary='Model files are ready. Finishing the engine for this PC…';emit();await engineTask;publish(result);}
      await refresh(true);
      /* A custom build has its own run config id (Control names it in the install result as run_id; else the installed row that carries the person's label): the load and the saved choices go to it, never to the official model of the same size. */
@@ -851,9 +861,17 @@ return {summary:result.summary??(customRow?'Removed from Strata. Your model file
    const startWith=async(value,split=true)=>{const run=split?await splitStart(value):value;writeFileSync(configPath,JSON.stringify(run,null,2),{mode:0o600});return control.stop(instance.profile).catch(()=>{}).then(()=>control.saveProfile(instance.profile,configPath)).then(()=>control.start(instance.profile,{waitSeconds:startWait,...(isLing32(run)?{drainSeconds:LING32_DRAIN_S}:instance.arch===QWEN4_ARCH?{drainSeconds:QWEN4_DRAIN_S}:{})}));};
    /* A Control whose wait ran out has NOT stopped the engine: `runtime start` answers "startup_wait_expired" (exit 8), or "runtime operation wait expired" when the owner was too busy to answer in time, while the engine is still loading (#5177 #4293). That is not a failure: Control is asked, and a start it still reports as starting (or ready) is kept and watched below instead of being stopped and marked failed. */
    const stillLoading=async e=>{if(!/startup_wait_expired|runtime operation wait expired/i.test(String(e?.message??'')+JSON.stringify(e?.output??'')))return false;if(!instance.profile||typeof control.status!=='function'||job.state!=='running')return false;try{const st=await control.status(instance.profile);return st?.state==='starting'||st?.state==='ready';}catch{return false;}};
+   /* A start whose owner runtime wedges (a memory stop can leave Control's owner without an answer: the engine never appears, or died and nobody reports it) used to wait forever inside `control.start`, and the load job hung at "Starting…" for good. The server ends an engine whose own engine wait ran out, a minute after this start's wait, so a start that never answers is over at startWait+two minutes; a Control that reports the engine failed or stopped (asked from thirty seconds in, so a start still building its process is left alone) ends it sooner. Both end the load with the plain reason instead of a silent hang. */
+   const startGuard=(promise,note)=>new Promise((resolve,reject)=>{
+    const began=Date.now(),cap=(((startWait??600)+120))*1000;
+    let done=false;const finish=(fn,value)=>{if(done)return;done=true;clearTimeout(timer);clearInterval(poll);fn(value);};
+    const timer=setTimeout(()=>finish(reject,new Error(`The engine start gave no answer for ${Math.round(cap/60000)} minutes. The owner runtime may be wedged after a memory stop: restart the PC, then load again${note?` (${note})`:''}.`)),cap);
+    const poll=setInterval(()=>{if(done||Date.now()-began<30000)return;Promise.resolve(control.status?.(instance.profile)).catch(()=>null).then(st=>{if(!done&&st&&['failed','stopped','stale'].includes(st.state))finish(reject,humanStartError({message:st.error||'the engine stopped while starting',output:st}));});},10000);
+    promise.then(value=>finish(resolve,value),error=>finish(reject,error));
+   });
    started=startWith(cfg);
    started.then(()=>append(id,'Strata Control reports the engine is ready.'),error=>{append(id,error.message);});
-   try{await started;}catch(firstError){let error=firstError;
+   try{await startGuard(started,'first try');}catch(firstError){let error=firstError;
     /* A settings, profile or run file an elevated run made can be closed to this user: repair the access in Strata's own folders and start again (this is not the memory try below). */
     const isAccess=e=>/PermissionError|access is denied|EACCES/i.test(String(e?.message??'')+JSON.stringify(e?.output??''));
     if(isAccess(error)&&typeof control.repairAccess==='function'&&job.state==='running'){await control.repairAccess();append(id,'Strata repaired access to its own files; starting again.');try{await startWith(cfg);started=Promise.resolve();error=null;}catch(again){error=again;}}
@@ -873,7 +891,7 @@ return {summary:result.summary??(customRow?'Removed from Strata. Your model file
     retried={words,detail};if(dropParallel){instance.parallel=1;if(!safer)parallelNote=FALLBACK_NOTE;}
     append(id,`The first start stopped (${said}). Starting once more: ${detail}`);job.summary=words;job.details=[said,`Second try: ${detail}`];instance.notice=words;emit();
     delete instance.splitNote;
-    try{await startWith(retryConfig,false);append(id,'Strata Control reports the engine is ready (second try).');}
+    try{await startGuard(startWith(retryConfig,false),'second try');append(id,'Strata Control reports the engine is ready (second try).');}
     catch(second){if(await stillLoading(second))adopted=true;else{const said2=humanStartError(second);instance.status='error';instance.error=said2;/* the first stop and the second try stay in job.details; the pop-up shows the last stop once */emit();throw new Error(instance.error);}}}}
   } else {
   proc=spawnProcess(py,[join(repo(),'serve/server.py'),'--engine','strata','--config',configPath,'--port',String(cfg.port),'--host','127.0.0.1'],{cwd:repo(),detached:process.platform!=='win32',stdio:['ignore','pipe','pipe'],env:sourceServerEnvironment()});
