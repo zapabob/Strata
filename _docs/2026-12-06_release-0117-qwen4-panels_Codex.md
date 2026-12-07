@@ -196,3 +196,12 @@ cmd /c run-shell-build.cmd                       # UI + tauri build --no-bundle
 - 処置: (1) 手書きされていた新 config に実測 config の exe + args 41 項 + gpuRoles を適用。(2) carry_over にカスタムビルドの具体 exe パス保持を追加 (setup.py、4 箇所に配備)。(3) 実測 config から strata.py serve で直接起動し、GSQ 専用ビルド + layer split [0,1] + --mmap-experts の正しい起動シーケンスを確認 (エキスパートキャッシュ 6,144 個 / 7.10 GiB を GPU0 へ充填中)。
 - 帰結待ち: ロード完了後の VRAM 常駐率とデコード速度の確認。
 - 残留リスク: GUI ロード経路は setup 再実行のため、exe 保持修正が効くのは次回ロードから。drafting plan exit 1 の原因は未調査。
+
+## 追記18: GSQ IQ3_S 起動死の第二原因 (jinja2 tokenizer) と修正 (2026-12-07)
+
+- 経緯: GUI ロード経路は二段構え (install → start) で、install は成功 (exit 0) するが start が発行されない構造的問題が残存。並行して strata.py serve による直接起動を実施。
+- 第一死因 (10:42): 汎用 strata.exe に GSQ-RCO IQ2/IQ3 expert の GPU カーネルがなく即死。exe ピン留め (5209495f9) で解消済み。
+- 第二死因 (serve2): エンジン本体は 2-GPU レイヤースプリットで完全ロード成功 (layers 0-22 CUDA0 / 23-39 CUDA1, VRAM free 4462 MiB + 1537 MiB) した直後、strata.py serve wrapper が jinja2.TemplateSyntaxError (unexpected char at 5452) で死亡。原因は custom config の tokenizer フィールドがカスタムパックの壊れた chat template を指していたこと (--pack は実測パックを指すのに不整合)。
+- 修正: tokenizer フィールドを実測パックの H:\Strata\packs\qwen4-gsq-iq3s\tokenizer に変更し serve3 を起動 (ready 待ち)。
+- 補足: --pack と tokenizer の不整合は setup_config が pack 引数と tokenizer フィールドを別々に書くために発生。将来的には pack から tokenizer を導出すべき (残留課題)。
+- 残留リスク: GUI ロード経路の start 未発行問題 (カスタム版が models import + drafting plan で止まる) は未修正。drafting plan exit 1 は catch されており致命傷ではない。
