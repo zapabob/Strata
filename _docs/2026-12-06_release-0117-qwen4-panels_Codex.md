@@ -314,3 +314,15 @@ cmd /c run-shell-build.cmd                       # UI + tauri build --no-bundle
   - 適用箇所: 第一試行 (`await started`) と第二試行 (startWith(retryConfig,false))
 - node --check 合格 (exit 0)、`C:\Users\downl\AppData\Local\Programs\Strata\host\server\native-control.mjs` へ配備 (SHA256 一致、.bak-0119 退避)。反映にはアプリ再起動が必要。
 - 残留: restartStopped (1189 行付近) の control.start は未ガード。WDDM VRAM 残留は PC 再起動でのみ回復 (実証済み)。
+
+## 追記31: レビュー修正 + loadEngine 準備段デッドライン + checkout 復元確定 (2026-12-08)
+
+- レビュー (サブエージェント、node --check EXIT=0、runtime.py の状態遷移照合) の結果を反映:
+  - Finding 1 (中低): startWith 前置段 (残留エンジンの slow drain、saveProfile、owner host 起動) 中に poll が旧 run の状態ファイルの failed/stopped を読み、正常ロードを誤 kill しうる 30 秒以降の窓 → startWith が start ステージ開始時に startBegan を記録し、死亡検知 poll は startBegan+30 秒後からのみ読むよう位相ゲート化。
+  - Finding 2 (低): access-repair 再試行の startWith が未ガード → startGuard でカバー (3 経路目)。
+  - Finding 3 (info): poll の status 呼び出しに同期スロー保護なし → Promise.resolve().then() で遅延化し catch で吸収。
+  - cap >= 420s (startWait 最小 300)、既存 L905/L933 と終端語リスト完全一致、TDZ/二重決着/unhandled rejection なしを確認済み。
+- 53a17bb0 のハング位置の訂正: 10 分監視で instance 未登録・エンジンなし → instances.set (847 行) より前、すなわち loadEngine 準備段 (refresh/draftPlan/beforeLoad/unload 等の Control 呼び出し) のハングが実体。startGuard (control.start 段) に加え、loadEngine 全体を 30 分デッドラインの Promise.race で包む loadEngineNow 分離を実装 (bulk ダウンロードは install 段の stall 期限 20 分が担当済みのため、準備段 30 分は合理的)。期限切れは「Control 呼び出しが答えない、アプリを開き直して再ロード」の readable エラーで終端。
+- 再配備: node --check exit 0、SHA256 一致 (3D5F7501D956F25A)、.bak-0119 更新。反映にはアプリ再起動 (PC 再起動で兼ねる)。
+- primary checkout 復元確定: Documents\ChatGPT は宙吊り Junction (H:\Evac-2026-11-28 は H: に不存在、データ喪失なし) → リンクのみ削除し実ディレクトリ再作成、fork フルクローン (14589 files) HEAD 7ba7e7f、main...origin/main クリーン。session/create の ENOTDIR は解消。
+- 環境メモ: セッション中 pwsh が ERROR_COMMITMENT_LIMIT (0x800705AF) で起動失敗、Invoke-WebRequest も System.OutOfMemoryException — コミット制限逼迫 (H:\pagefile.sys 12.8GB)。PC 再起動で解消見込み。

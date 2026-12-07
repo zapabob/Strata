@@ -792,6 +792,14 @@ return {summary:result.summary??(customRow?'Removed from Strata. Your model file
   return {summary:'The picture files are ready.'};
  }
  async function loadEngine(job,args){
+  /* A Control call in the load's own preparation (the refresh, the drafter plan, the unload before the start) never answering used to hang the load job for good before any instance was even registered (job 53a17bb0: ten minutes at the install marker, no instance and no engine on the card). Thirty minutes sits above every legitimate wait here — the start itself is capped at startWait+two minutes and the server ends its own engine a minute earlier; the bulk downloads belong to the install phase, which has its own stall deadline — so only a never-answering call reaches this. */
+  let cap=null;
+  try{
+   const work=loadEngineNow(job,args);work.catch(()=>{});
+   return await Promise.race([work,new Promise((_,reject)=>{cap=setTimeout(()=>reject(new Error('The load did not finish in thirty minutes; a Control call never answered. Close and reopen the app, then load again.')),30*60*1000);})]);
+  }finally{clearTimeout(cap);}
+ }
+ async function loadEngineNow(job,args){
   repairAllControlPaths();await refresh(true);if(job.state!=='running')return;const {entry,path:configFile}=recordFile(args.model);if(entry.retired)throw new Error(entry.retired.refusal);let config=checkedSettingsConfig(readFileSync(configFile,'utf8'));if(packaged&&!isNativeStrata(config)){const engine=await control.engine();if(!engine.usable)throw new Error(ENGINE_NOT_RECOGNISED+(engine.notice?` ${engine.notice}`:''));}if(!entry.ready){const error=missingFilesError(args.model,entry.missing);append(args.model,error.details[0]);throw error;}
   if(externalRunning().length)throw new Error('A Strata server is already running outside this UI. Stop it before loading here, or connect its API in Settings → Models.');
   if(args.multiple&&instances.size>=8)throw new Error('Unload an instance before adding another. Up to eight native instances can run here.');
@@ -858,15 +866,17 @@ return {summary:result.summary??(customRow?'Removed from Strata. Your model file
     finally{for(const f of [input,output]){try{rmSync(f,{force:true});}catch{/* best effort */}}}
     return value;
    };
-   const startWith=async(value,split=true)=>{const run=split?await splitStart(value):value;writeFileSync(configPath,JSON.stringify(run,null,2),{mode:0o600});return control.stop(instance.profile).catch(()=>{}).then(()=>control.saveProfile(instance.profile,configPath)).then(()=>control.start(instance.profile,{waitSeconds:startWait,...(isLing32(run)?{drainSeconds:LING32_DRAIN_S}:instance.arch===QWEN4_ARCH?{drainSeconds:QWEN4_DRAIN_S}:{})}));};
+   let startBegan=null;   /* when this run's start stage begins: the preamble before it (stopping a leftover engine, saving the profile, the owner host) reports another run's state file, so the guard's death check only reads Control after it */
+   const startWith=async(value,split=true)=>{const run=split?await splitStart(value):value;writeFileSync(configPath,JSON.stringify(run,null,2),{mode:0o600});return control.stop(instance.profile).catch(()=>{}).then(()=>control.saveProfile(instance.profile,configPath)).then(()=>{startBegan=Date.now();return control.start(instance.profile,{waitSeconds:startWait,...(isLing32(run)?{drainSeconds:LING32_DRAIN_S}:instance.arch===QWEN4_ARCH?{drainSeconds:QWEN4_DRAIN_S}:{})});});};
    /* A Control whose wait ran out has NOT stopped the engine: `runtime start` answers "startup_wait_expired" (exit 8), or "runtime operation wait expired" when the owner was too busy to answer in time, while the engine is still loading (#5177 #4293). That is not a failure: Control is asked, and a start it still reports as starting (or ready) is kept and watched below instead of being stopped and marked failed. */
    const stillLoading=async e=>{if(!/startup_wait_expired|runtime operation wait expired/i.test(String(e?.message??'')+JSON.stringify(e?.output??'')))return false;if(!instance.profile||typeof control.status!=='function'||job.state!=='running')return false;try{const st=await control.status(instance.profile);return st?.state==='starting'||st?.state==='ready';}catch{return false;}};
    /* A start whose owner runtime wedges (a memory stop can leave Control's owner without an answer: the engine never appears, or died and nobody reports it) used to wait forever inside `control.start`, and the load job hung at "Starting…" for good. The server ends an engine whose own engine wait ran out, a minute after this start's wait, so a start that never answers is over at startWait+two minutes; a Control that reports the engine failed or stopped (asked from thirty seconds in, so a start still building its process is left alone) ends it sooner. Both end the load with the plain reason instead of a silent hang. */
    const startGuard=(promise,note)=>new Promise((resolve,reject)=>{
-    const began=Date.now(),cap=(((startWait??600)+120))*1000;
+    const cap=(((startWait??600)+120))*1000;
     let done=false;const finish=(fn,value)=>{if(done)return;done=true;clearTimeout(timer);clearInterval(poll);fn(value);};
     const timer=setTimeout(()=>finish(reject,new Error(`The engine start gave no answer for ${Math.round(cap/60000)} minutes. The owner runtime may be wedged after a memory stop: restart the PC, then load again${note?` (${note})`:''}.`)),cap);
-    const poll=setInterval(()=>{if(done||Date.now()-began<30000)return;Promise.resolve(control.status?.(instance.profile)).catch(()=>null).then(st=>{if(!done&&st&&['failed','stopped','stale'].includes(st.state))finish(reject,humanStartError({message:st.error||'the engine stopped while starting',output:st}));});},10000);
+    /* The death check reads Control only from thirty seconds after THIS run's start stage began (startBegan is set inside startWith): the preamble before it reports the leftover run's state file, and reading it there killed healthy loads (the review of this guard, finding 1). */
+    const poll=setInterval(()=>{if(done||!startBegan||Date.now()-startBegan<30000)return;Promise.resolve().then(()=>control.status?.(instance.profile)).catch(()=>null).then(st=>{if(!done&&st&&['failed','stopped','stale'].includes(st.state))finish(reject,humanStartError({message:st.error||'the engine stopped while starting',output:st}));});},10000);
     promise.then(value=>finish(resolve,value),error=>finish(reject,error));
    });
    started=startWith(cfg);
@@ -874,7 +884,7 @@ return {summary:result.summary??(customRow?'Removed from Strata. Your model file
    try{await startGuard(started,'first try');}catch(firstError){let error=firstError;
     /* A settings, profile or run file an elevated run made can be closed to this user: repair the access in Strata's own folders and start again (this is not the memory try below). */
     const isAccess=e=>/PermissionError|access is denied|EACCES/i.test(String(e?.message??'')+JSON.stringify(e?.output??''));
-    if(isAccess(error)&&typeof control.repairAccess==='function'&&job.state==='running'){await control.repairAccess();append(id,'Strata repaired access to its own files; starting again.');try{await startWith(cfg);started=Promise.resolve();error=null;}catch(again){error=again;}}
+    if(isAccess(error)&&typeof control.repairAccess==='function'&&job.state==='running'){await control.repairAccess();append(id,'Strata repaired access to its own files; starting again.');try{await startGuard(startWith(cfg),'access-repair try');started=Promise.resolve();error=null;}catch(again){error=again;}}
     if(error&&await stillLoading(error)){adopted=true;error=null;}
     if(error&&sharedSentence&&!isAccess(error)){instance.status='error';instance.error=sharedSentence;emit();throw new Error(sharedSentence);}
     if(error){const said=humanStartError(error);
