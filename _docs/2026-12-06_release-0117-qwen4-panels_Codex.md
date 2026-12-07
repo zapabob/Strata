@@ -205,3 +205,12 @@ cmd /c run-shell-build.cmd                       # UI + tauri build --no-bundle
 - 修正: tokenizer フィールドを実測パックの H:\Strata\packs\qwen4-gsq-iq3s\tokenizer に変更し serve3 を起動 (ready 待ち)。
 - 補足: --pack と tokenizer の不整合は setup_config が pack 引数と tokenizer フィールドを別々に書くために発生。将来的には pack から tokenizer を導出すべき (残留課題)。
 - 残留リスク: GUI ロード経路の start 未発行問題 (カスタム版が models import + drafting plan で止まる) は未修正。drafting plan exit 1 は catch されており致命傷ではない。
+
+## 追記19: GSQ IQ3_S 完全稼働と GUI 統合 (2026-12-07)
+
+- 最終死因 (第三): custom config の tokenizer フィールドがカスタムパックの壊れた chat template を指し、strata.py serve の jinja2 コンパイルで死亡。--pack は実測パックを指していたため不整合。tokenizer を H:\Strata\packs\qwen4-gsq-iq3s\tokenizer に変更で解消。
+- モデル実機確認: strata-gsq-iq3s.exe が 2-GPU レイヤースプリット (0-22 CUDA0 / 23-39 CUDA1) で常駐、VRAM 12.4 GB + 7.8 GB、131072 コンテキスト。/v1/chat/completions 200 OK、自然な日本語出力 (reasoning_content 分離、DFlash2 draft 19 中 5 採用、デコード 44.6 tok/s 初回実測)。
+- API キー: ユーザー環境変数 STRATA_API_KEY (64 文字) がエンジンに継承されていた。設定ファイルには未記録のため config に残す価値あり。
+- GUI 統合 (ユーザー操作ゼロで完了): POST /api/model-providers/discover → save により、アプリに接続「GSQ-RCO IQ3_S (local)」(baseUrl http://127.0.0.1:8080/v1, protocol openai-chat) を登録。ピッカーの API 欄に表示される (E2E 回帰済みの併記)。
+- 502 の正体: fqoir Inkling 2 Mini 接続 (ポート 18512) のサーバーがダウンしていたため。GSQ とは無関係。
+- 残留課題: (1) GUI ネイティブロード経路の start 未発行 (カスタム版クリックが models import + drafting plan で止まる) — 直接 serve 経路で運用。(2) --pack と tokenizer の不整合は setup_config が別々に書くため発生、pack から導出すべき。
