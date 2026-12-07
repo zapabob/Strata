@@ -14578,7 +14578,19 @@ def main() -> int:
     else:
         ple = next((s for s in shards if any(t.name == "per_layer_token_embd.weight" for t in GGUFFile(s).tensors)), None)
         if ple is None:
-            fail("the model has no per_layer_token_embd tensor (is this a Qwen3.8-Flash-Next GGUF?)")
+            # A pre-split trunk40 file carries no PLE table: the original full GGUF beside
+            # this file still has it.  Prefer the exact sibling (the stem without "-trunk40"),
+            # then any larger non-trunk40 GGUF in the same folder.
+            ple = None
+            sib = shards[0].parent / shards[0].name.replace("-trunk40.gguf", ".gguf")
+            if sib != shards[0] and sib.is_file():
+                ple = sib
+            if ple is None:
+                ple = next((s2 for s2 in shards[0].parent.glob("*.gguf")
+                            if s2 != shards[0] and "-trunk40" not in s2.stem
+                            and s2.stat().st_size > shards[0].stat().st_size), None)
+            if ple is None:
+                fail("the model has no per_layer_token_embd tensor and no original GGUF beside it to take the PLE table from")
         # (a 4-shard file: the engine finds the PLE table's shard itself from shard 1, the measured setup)
         model_args = ["--pack", str(pack), "--native", str(shards[0]),
                       *(["--ple-gguf", str(ple)] if len(shards) <= 2 else [])]
