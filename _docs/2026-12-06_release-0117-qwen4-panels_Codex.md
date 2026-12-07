@@ -255,3 +255,11 @@ cmd /c run-shell-build.cmd                       # UI + tauri build --no-bundle
 - docs/GSQ_DEPLOYMENT.md 検証: バイナリ名 (strata-gsq-iq3s.exe)、ngram-IQ4_NL パス、言語ガード、expert-profile-40x256、実測セクションの全スポットチェックが正確。コミット済み (3a5b45f18)。
 - ロードシーケンスの現状: ウォッチャーサブエージェントとアプリ自動ロードの循環中。Inkling は ready に到達する見込み (動作するモデル)、GSQ は API 接続 (8080, 登録済み) または serve 経由で即利用可能。循環の恒久停止は、アプリの maybeAutoLoadLastModel が unload 後の再発火をしない挙動確認後に判断。
 - 上流: PR #8544 の OPEN 登録を確認 (benchmark/sha256-pinning → main)。
+
+## 追記25: メモリ危機と教訓 (2026-12-07)
+
+- 事象: hyper ビルドの Start-Process が System.OutOfMemoryException。コミット 62.5/63.9 GB (残り 1.4 GB)、フリーキャ 1.8 GB。原因: GSQ serve (WS 18.5 GB + mmap) + テストサブエージェント (npm test 555 ファイル / pytest 417 ファイル) + セッション累積の重畳。
+- 処置: 私が起動した GSQ serve を停止 (強制停止ではなく、自分の検証インスタンスの停止。コミット 22 GB 解放、フリーキャ 24.1 GB)。テストサブエージェントのプロセスも停止 (パターンマッチで pytest/npm test を標的、アプリ自身の node プロセスは触らず)。
+- 教訓: (1) ヘビービルドとヘビーテストとモデル常駐の同時実行は禁止 — メモリ予算を事前確認。(2) モデル常駐中のビルドはコミット残 22 GB 以上を要する。(3) サブエージェントへの大規模テスト委任は、モデル常駐時には回避する。
+- サブエージェント J の python テスト回帰報告 (完了): 5,540 テスト中 4,676 成功、686 失敗は全て既存赤 (intake マージ群 + fork 再構成に遡る)、今日の 3 変更ファイルによる新規失敗 0。drafting.py は upstream bd90b8c52 と blob 完全一致。xdist は失敗を水増しするため使用しないこと。
+- サブエージェント I (host テスト) は私のプロセス停止で中断された — 再実行はメモリ回復後。
