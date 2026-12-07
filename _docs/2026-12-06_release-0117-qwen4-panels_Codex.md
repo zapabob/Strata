@@ -239,3 +239,12 @@ cmd /c run-shell-build.cmd                       # UI + tauri build --no-bundle
 - 実証済みの回避 (今日の前半): ドライバ状態が健全だった時間帯には serve1/serve3 が ready まで到達 (実測 PP 1,003.9 / DEC 117.21 tok/s / 44.6 tok/s 初回)。断片化は反復ロードの結果として蓄積したもので、再起動で解消する。
 - 恒久設計推奨 (サブエージェント分析より、次回エンジン作業で): stage_room を device_free_bytes() 経由に、ステージ失敗ログに NVML フリー + コミット追加、縮小刻みの適応化 (1/2)、--expert-cache 0 の尊重。
 - 残る 1 ステップ (ユーザー操作): PC の再起動 (または管理者権限での GPU リセット)。再起動後は、アプリのモデル一覧の GSQ エントリ (Qwen4 35B A3B GSQ-RCO) をクリックするだけで、修正済み config (GSQ バイナリ + layer split + 言語ガード) で立ち上がる。または API 接続「GSQ-RCO IQ3_S (local)」(8080) がそのまま使える。
+
+## 追記23: 再起動後の復旧と並行サブエージェント編成 (2026-12-07)
+
+- 再起動 (13:58) 後: Control が Inkling インスタンスを自動復元 (strata-inkling.exe)。GSQ ロード前には /api/models/unload が必要なことを確認。
+- 運用教訓の確定: 複数ローダー (手動 serve + アプリ load POST + 自動ロード) の併走が OOM カスケードの直接原因。単一ローダー原則 (1 POST 発行後は完了まで他操作なし) を運用規定として明記。
+- 修正: tools/evolution/qwen4_split_fast.py の NEON_TOOLS をワークツリー絶対パスから __file__ 相対解決に変更 (b35be43ec、テスト 3 passed)。別チェックアウトから実行時の誤 import を防止。
+- 上流: PR #8544 ([Benchmark] qwen4_split_gguf: sha256_pins 出力) を作成。#8368 のフォローアップコメントの機能を別 PR として分離 (1 PR = 1 問題)。
+- WDDM 対策: 4 config 全てに env.STRATA_VRAM_FREE=device を適用。
+- 並行サブエージェント: host テスト回帰確認、python テスト回帰確認、GSQ ロード監視、GSQ デプロイガイド (docs/GSQ_DEPLOYMENT.md)、エンジン設計推奨パッチ準備、upstream カスタムパックパッチ (41KB、検証済み — 別コミットで適用予定)。
