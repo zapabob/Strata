@@ -117,3 +117,6 @@ Microsoft/
 **/.venv/
 # scratch folder of local audit scripts (never committed)
 _tmp_audit/
+
+# the Antigravity headless CLI dumps its prompt records here at runtime
+headless_prompts/
