@@ -29,9 +29,10 @@ ORDER = ("Compact", "Balanced", "Ultra")          # smallest first: the builds t
 #: the fourth build, Unsloth's UD-Q4_K_XL GGUF (owner, 2026-12-04): NEVER recommended by the rule, offered next to the three; ESTIMATE until Q4-GGUF sends the real sizes.  Its trunk is read
 #: from the card like a build; shard 2 holds the PLE table (11.5 GB IQ4_NL), which the engine reads with --ple-gguf, so no separate PLE file is downloaded for it.
 GGUF_BUILD = "UD-Q4_K_XL"
-GGUF_QUANT_NAMES = ("UD-Q4_K_XL", "UD-IQ4_XS", "UD-IQ3_XXS")      # the same three as qwen4_family.GGUF_BUILDS (a test pins it); the per-quant numbers are qwen4_family.GGUF_QUANTS
+GGUF_QUANT_NAMES = ("UD-Q4_K_XL", "UD-IQ4_XS", "UD-IQ3_XXS", "UD-Q5_K_XL", "UD-Q6_K_XL", "UD-Q8_K_XL")      # the same as qwen4_family.GGUF_BUILDS (a test pins it); the per-quant numbers are qwen4_family.GGUF_QUANTS
 GGUF_TRUNK_BYTES = 24_719_106_144          # shard 1 of the DEFAULT build (the model without the PLE table), the real size; gguf_trunk_bytes(build) for each quant
 GGUF_PLE_BYTES = 11_520_258_240            # shard 2: the per_layer_token_embd (IQ4_NL), the real size
+GGUF_PLE_BYTES_BY_KIND = {"IQ4_NL": GGUF_PLE_BYTES, "Q5_1": 15_360_344_256, "Q8_0": 21_760_487_616}      # the PLE table of each type (qwen4_family.GGUF_PLE_SHARDS pins the same numbers)
 GGUF_MMPROJ_BYTES = 902_822_144            # mmproj-BF16.gguf, the real size
 GGUF_MTP_BYTES = 923 * 2 ** 20            # the BF16-route drafter runtime (#7779, built at install): 923 MiB on the card (the Unsloth Q8_0 sidecar's 1.95 GB is no longer used)
 GGUF_MTP_FETCH_BYTES = 5_200_000_000       # ESTIMATE: the BF16 `mtp.*` tensors of the Qwen repo that the install reads by range requests (the fused experts dominate); temporary, deleted once the runtime is built
@@ -54,9 +55,14 @@ CONTEXTS_STRATA = [c for c in CONTEXTS if c <= 524288]
 MAX_CONTEXT_STRATA = CONTEXTS_STRATA[-1]
 
 
+def _strata_contexts() -> list:
+    from strata_control import qwen4_family
+    return list(CONTEXTS) if qwen4_family.engine_has("context_1m") else list(CONTEXTS_STRATA)
+
+
 def contexts_for(build: str | None) -> list[int]:
-    """The context menu of this build: 8K to 1M for an Unsloth GGUF build, 8K to 512K for a .strata build (an unknown build gets the smaller one)."""
-    return list(CONTEXTS) if build in GGUF_QUANT_NAMES else list(CONTEXTS_STRATA)
+    """The context menu of this build (8K to 1M for every build today; a source with a smaller maximum only has to say so in CONTEXTS_STRATA)."""
+    return list(CONTEXTS) if build in GGUF_QUANT_NAMES else _strata_contexts()
 
 
 def max_context_for(build: str | None) -> int:
@@ -113,6 +119,39 @@ def weights_gib(build: str, vision: bool = False, mtp: bool = False, loop: bool 
 def vram_need_gib(build: str, ctx: int | None = None, vision: bool = False, mtp: bool = False, loop: bool = False, kv: str | None = None) -> float:
     """The video memory to keep the whole build on the card."""
     return weights_gib(build, vision, mtp, loop) + kv_gib(ctx, kv=kv) + WORK_GIB
+
+
+# ---- parallel requests (the .strata builds on strata-q4-lite --parallel N): what one more slot costs, ESTIMATES until Q4-CORE sends the measured slots at 32K per tier ----
+#: A slot keeps its own recurrent state (the 30 GDN layers: GDN_STATE_BYTES, about 60 MiB, to be confirmed) and its own K/V (kv_bytes_per_token, elastic pages that grow with that slot's context).
+PARALLEL_SLOT_GDN_BYTES = GDN_STATE_BYTES
+_MODE_RANK = {"resident": 0, "unified": 0, "hybrid": 1, "drive": 2}
+
+
+def parallel_slot_gib(ctx: int | None = None, kv: str | None = None) -> float:
+    """The memory one extra request slot takes at `ctx` tokens (GiB)."""
+    return kv_gib(ctx, 1, kv)
+
+
+def parallel_fits(build: str, vram_gib: float | None, ram_gib: float, ctx: int | None = None, n: int = 1, *, kv: str | None = None, unified: bool = False, backend: str | None = None, **kw) -> bool:
+    """Do `n` slots keep the build where one slot keeps it?  The extra slots' memory comes out of the card (the elastic engine takes it from the coldest experts): true while the plan does not fall to a slower
+    place than with one slot (resident < hybrid < drive).  Warn-only: nothing is refused for a no (the engine runs fewer slots, `batch_slots=K` in its INFO line, and says so)."""
+    n = max(1, int(n))
+    base = mode_of(build, vram_gib, ram_gib, unified=unified, ctx=ctx, kv=kv, backend=backend, **kw)
+    if n == 1:
+        return True
+    extra = (n - 1) * parallel_slot_gib(ctx, kv)
+    less = max(0.0, float(vram_gib or ram_gib or 0.0) - extra)
+    more = mode_of(build, less, ram_gib, unified=unified, ctx=ctx, kv=kv, backend=backend, **kw)
+    return _MODE_RANK.get(more, 2) <= _MODE_RANK.get(base, 2)
+
+
+def max_parallel(build: str, vram_gib: float | None, ram_gib: float, ctx: int | None = None, *, choices=(1, 2, 4, 8), kv: str | None = None, unified: bool = False, backend: str | None = None, **kw) -> int:
+    """The largest of `choices` that parallel_fits (at least 1)."""
+    best = 1
+    for n in sorted(int(c) for c in choices):
+        if parallel_fits(build, vram_gib, ram_gib, ctx, n, kv=kv, unified=unified, backend=backend, **kw):
+            best = max(best, n)
+    return best
 
 
 def ple_gib(ple: str) -> float:
@@ -261,6 +300,13 @@ def gguf_trunk_bytes(build: str | None = None) -> int:
     """Shard 1 of a quant (the model without the PLE table): its pinned size; the default build's is GGUF_TRUNK_BYTES."""
     q = gguf_quant(build)
     return int(q["shard1"][1]) if q["shard1"][1] else GGUF_TRUNK_BYTES
+
+
+def gguf_ple_bytes(build: str | None = None) -> int:
+    """Shard 2 of a quant (the PLE table, which the engine holds in RAM): IQ4_NL 11.5 GB, Q5_1 15.4 GB (UD-Q5_K_XL) or Q8_0 21.8 GB (UD-Q6_K_XL, UD-Q8_K_XL); GGUF_PLE_BYTES is the IQ4_NL one."""
+    from strata_control import qwen4_family
+    kind = qwen4_family.gguf_ple_kind(build)
+    return int(qwen4_family.GGUF_PLE_SHARDS[kind][1] or GGUF_PLE_BYTES_BY_KIND[kind])        # an unpinned size (a test fixture) takes the real one
 
 
 def gguf_vram_min_gib(build: str | None = None) -> float:
@@ -491,6 +537,20 @@ MTP_AUTO_MIN_VRAM_GIB = 6.0        # the owner's rule (>= 6 GB); Q4-SMALL measur
 #: THE per-card fallback: a card whose name contains one of these words (lower case) has the draft layer OFF under Auto because it MEASURED slower there; {name word: why}.  Empty until Q4-SMALL's rows
 #: name a card (2080 Ti, 3060 with the big drafter; a card may go back to on when the smaller drafter wins there).  An explicit `--mtp on` still forces it.
 MTP_AUTO_OFF_CARDS: dict = {}
+#: `--vision-reserve-mib 0` where a .strata tier does not fully fit a discrete CUDA card WITH the picture reader (MEASURED 2026-12-05, Windows, RTX 5070 12 GB, CUDA 13.0, engine 0.1.75: the reader keeps 1137 MiB free of experts at
+#: the start by default, Balanced decodes 21.6 tok/s against 28.8 with pictures off and 27.3 on the released 0.1.74, Compact 93.9 against 111.5).  With 0 the engine keeps nothing back: at the first picture the reader's
+#: weights go to the card if they fit, else the CPU encoder reads it.  {build: why}; the cards are the ones below vram_need_gib(build, ctx, vision=True): the whole build and the reader do not fit.
+VISION_RESERVE_ZERO_BUILDS: dict = {b: "its experts do not all fit this card with the picture reader" for b in ("Compact", "Balanced", "Ultra")}
+
+
+def vision_reserve_zero_why(build, vram_gib, backend=None, ctx=None, kv=None, mtp=True) -> str | None:
+    """Why this start passes `--vision-reserve-mib 0` (a .strata tier on a discrete CUDA card that holds less than the Control's own vram_need_gib of the build WITH the picture reader), or None."""
+    why = VISION_RESERVE_ZERO_BUILDS.get(build or "")
+    if not why or str(backend or "").lower() != "cuda" or not vram_gib:
+        return None
+    if float(vram_gib) >= vram_need_gib(build, ctx or DEFAULT_CONTEXT, vision=True, mtp=bool(mtp), kv=kv or "int8"):
+        return None
+    return why
 
 
 def mtp_auto_off_card(card_name) -> str | None:

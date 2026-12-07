@@ -29,12 +29,13 @@ WRITTEN_KEY = "args_written"
 USER_KEPT_FLAGS = frozenset({"--control-vector", "--control-vector-scaled", "--control-vector-layer-range", "--cvec-mode",
                              "--cvec-dir", "--cache-type-k", "--cache-type-v", "--spin8-mode",
                              "--spin8-native-config", "--spin8-native-sha256",
-                             "--loop-adapter", "--loop-passes", "--loop-cd-omega"})
+                             "--loop-adapter", "--loop-passes", "--loop-coda", "--loop-cd-omega",
+                             "--loop-cd-thinking", "--loop-cd-think-ids"})
 
 
 #: options that take more than one value, and how many (``--control-vector-layer-range 4 44``): written as separate argv
 #: entries, never as one ``4,44``, and removed with all of their values (#3504)
-MULTI_VALUE_FLAGS = {"--control-vector-layer-range": 2}
+MULTI_VALUE_FLAGS = {"--control-vector-layer-range": 2, "--loop-cd-think-ids": 2}
 
 
 def value_tokens(flag: str, value: Any) -> list[str]:
