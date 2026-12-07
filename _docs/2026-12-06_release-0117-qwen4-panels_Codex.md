@@ -231,3 +231,11 @@ cmd /c run-shell-build.cmd                       # UI + tauri build --no-bundle
 - 新たな死因 (GSQ trunk40 ロード, 専用バイナリ起動後): エキスパートキャッシュの cudaMalloc が CUDA1 で 6.03/5.42/4.89/4.41 GiB 全滅 (12.63 GiB free があるのに)。CUDA0 も 2.45 GiB に縮小 (通常 7.10 GiB)。本日 4-5 回の --mmap-experts 反復ロードによる WDDM 断片化/ドライバプール未回収が疑われる。OOM 分析サブエージェント起動。
 - 予防: 新パック (trunk40 タグ) の tokenizer も切れていたため実測 11670B テンプレートに置換 (.truncated.bak 保存)。
 - 残留: OOM 状態からの回復手順 (リトライ/環境変数/再起動) はサブエージェントの分析待ち。ロードリトライは別系統で実施中。
+
+## 追記22: WDDM 断片化の確定と残る 1 ステップ (2026-12-07)
+
+- 確定: GSQ (strata-gsq-iq3s.exe) と Inkling (strata-inkling.exe) の両エンジンが、クリーンな VRAM (1.7 GB) でも ~2.7-4.4 GiB の cudaMalloc に失敗する。本日 6 回のヘビーロード + クラッシュを経た WDDM ドライバのメモリ状態がユーザーモードから回復不可能な断片化。nvidia-smi --gpu-reset は権限不足 (exit 4)。
+- OOM サブエージェントの分析 (確定事項): WDDM の cudaMemGetInfo は他プロセス分を引かない (リポジトリ実測コメント expert_cache.cpp:43-46 / vram_guard.cpp:67-68)、ステージパスの縮小は 9/10×3 固定、STRATA_VRAM_FREE=device は NVML 正直化 (CUDA のみ)、--expert-cache 0 はプロファイル併用時 auto 化される、失敗ロードの VRAM はプロセス終了で OS 回収 (リークではない)。
+- 実証済みの回避 (今日の前半): ドライバ状態が健全だった時間帯には serve1/serve3 が ready まで到達 (実測 PP 1,003.9 / DEC 117.21 tok/s / 44.6 tok/s 初回)。断片化は反復ロードの結果として蓄積したもので、再起動で解消する。
+- 恒久設計推奨 (サブエージェント分析より、次回エンジン作業で): stage_room を device_free_bytes() 経由に、ステージ失敗ログに NVML フリー + コミット追加、縮小刻みの適応化 (1/2)、--expert-cache 0 の尊重。
+- 残る 1 ステップ (ユーザー操作): PC の再起動 (または管理者権限での GPU リセット)。再起動後は、アプリのモデル一覧の GSQ エントリ (Qwen4 35B A3B GSQ-RCO) をクリックするだけで、修正済み config (GSQ バイナリ + layer split + 言語ガード) で立ち上がる。または API 接続「GSQ-RCO IQ3_S (local)」(8080) がそのまま使える。
