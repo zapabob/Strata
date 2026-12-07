@@ -164,3 +164,11 @@ cmd /c run-shell-build.cmd                       # UI + tauri build --no-bundle
 - 最終報告: H:\Strata\shinka\shinka-rope-run-20261207-FINAL.md。エンジンへの取り込みはゼロ (シードが唯一の正解プログラム)。
 - 帰結: 9 世代の挑戦でシードを超えるパッチが出なかったこと自体を、RoPE シードが強い局所最適である証跡として記録。
 - クォータはエンジン 3 相キャンペーン (4 世代, medium) に全振り。
+
+## 追記14: RoPE 停止の完了確認と根本原因 (2026-12-07)
+
+- 孤児 agy.exe (PID 11236, ドライバー停止後に残存した in-flight xhigh RoPE クエリ) を停止し、RoPE 関連プロセスはゼロを確認。残存 agy (11084) は engine-phases 用。
+- 根本原因 (サブエージェント最終報告): 候補 8 件すべてが同一シグネチャで BIT-EXACT 失敗 (43977 mismatch, 1 ulp)。powf キャッシュは bit-safe だが、sincosf() への置換が nvcc 13.3 -O3 で約 17% の角度で 1 ulp 発散。却下候補の速度向上も 0.87-1.06 に留まり、bit-safe なレバーは数% 程度が上限。
+- シードの再現値: 6 shape x GPU すべて bit-exact TRUE、5060 Ti 1.166/0.925/0.963、RTX 3080 1.042/1.048/0.936。
+- ガードレール確認: engine/ と research/rope-mixed/ への変更ゼロ (最終 git status で実証)。
+- 週次 Antigravity クォータは残り 4% (2026-12-13 リセット)。engine-phases キャンペーンも同じ枠を共有するため、継続には注意。
