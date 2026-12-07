@@ -134,3 +134,12 @@ cmd /c run-shell-build.cmd                       # UI + tauri build --no-bundle
 - 上流 Niko1221/Strata へ **PR #8368**（[Benchmark] プレフィル準拠）を送付: docs/bench-results/2026-12-06-community-qwen4-trunk40-split-2gpu/（README.md・results.json・スプリッタ同梱）＋ COMMUNITY_BENCHMARKS.md の報告行。実測値（フルファイル mmap 1.54/1.10 → 分割＋2GPU 100% 常駐 **1,162.4 PP / 173.91 DEC**、131K+kv-resident 821.1/39.39）と限界（標準スイート未実施・単一リクエストのみ・ローカル無署名ビルド）を正直に記載。
 - 最初の試み（#8366）はフォーク履歴から分岐させたためフォーク全体の差分を含んでしまい、クローズして upstream/main 直基点のクリーンブランチで作り直し（4 ファイルのみの差分を git diff upstream/main.. で確認済み）。
 - 同時に取り込み済み: 上流 main の ngine_component.app_offers（形状エンジンの更新提案がアプリのエンジンカードに届く）＋ Antigravity パイプラインの 4 ツール（	ools/evolution/qwen4_*.py）＋ ローカル GGUF 検査の q4_lite Dense 認識（models.py + gguf_preflight.py、実機 36 GB ファイルで block_count=41/nextn=1/experts=256 を検証）。commit 2eec3932e。
+
+## 追記11: trunk40 GGUF の GUI インポート修正 (2026-12-07)
+
+- 症状: GUI で trunk40.gguf を選ぶと "The model has no per_layer_token_embd tensor (is this a Qwen3.8-Flash-Next GGUF?)" で setup が停止 (setup.py:14581)。
+- 修正: PLE テーブル検索をフォールバック対応。まず ステムから "-trunk40" を除いた完全一致の兄弟ファイルを探し、無ければ同フォルダのより大きい非 trunk40 GGUF を --ple-gguf 源とする。どちらも無ければ明確なメッセージで失敗。
+- 実機検証: H:\Strata\models\Qwen4-35B-A3B-Uncensored-Q4_K_M-trunk40.gguf (20 GB) → 兄弟 Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf (33.6 GB) を正しく特定。
+- 配備: terminal/setup.py + resources/control + target/release/control + インストール済み control の 4 箇所。
+- 関連コミット: 7dc07a1fb (40 ブロック認識), 5f7303c2d (setup.py PLE フォールバック)。
+- 残留リスク: 汎用名 (trunk40.gguf) の場合は大きい兄弟のヒューリスティックで誤ペアの可能性。名前一致が取れない場合は PLE 源を明示指定するのが安全。
