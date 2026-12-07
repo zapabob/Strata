@@ -49,7 +49,7 @@ def _validate_public(public: dict, names: set[str]) -> None:
     if not re.fullmatch(r"[0-9a-f]{40}", public["source_commit"]):
         raise ValueError("source_commit must be a full commit SHA")
     folder = _generic_name(public["generic_folder"])
-    if not f"generic-gguf/{folder}/llama-server.exe" in names:
+    if f"generic-gguf/{folder}/llama-server.exe" not in names:
         raise ValueError("generic backend executable missing")
     pre = public["preimages"]
     required = {n for n in names if _install_name(n)} | {POINTER}

@@ -1,4 +1,14 @@
-# Hakua / Strata 0.11.9
+# Hakua / Strata — v0.11.10 HYPER-PHOTON correction r1
+
+This is a source correction package for the previously supplied v0.11.10
+audited patch. It is not a complete repository, a published product release,
+or a CUDA-validated binary. See [HYPER_PHOTON_CORRECTIONS.md](HYPER_PHOTON_CORRECTIONS.md)
+for the numerical contract, regression results, patch baselines, and remaining
+GPU/Windows checks. The deployment script now creates a review build and never
+commits, pushes, tags, or publishes. Installation is a separate explicit option.
+
+The product history and measurements below were retained from the supplied
+README; they are not measurements of correction r1.
 
 Hakua is the **Windows-native CUDA edition** of [Strata](https://github.com/Niko1221/Strata): upstream's implementation, kept current, running on Windows without WSL or a container, and built for the NVIDIA cards this platform actually uses. One engine binary carries SASS for both GPU generations on this PC — Ampere (`sm_86`, RTX 3080) and Blackwell (`sm_120`, RTX 5060 Ti). On Blackwell it can use the hardware NVFP4/MXFP4 kernels; Ampere runs its own tuned kernels. Use supported local models for chat, file analysis and agent tasks. The desktop app and the Terminal share the model library, and you control when an agent reads your memory documents.
 
