@@ -35,9 +35,7 @@ from tqdm import tqdm
 
 LOGGER = logging.getLogger("qwen4_split_fast")
 
-NEON_TOOLS = Path(
-    r"C:\Users\downl\.local\share\opencode\worktree\6ac03e\neon-orchid\terminal\tools"
-)
+NEON_TOOLS = Path(__file__).resolve().parents[2] / "terminal" / "tools"
 if str(NEON_TOOLS) not in sys.path:
     sys.path.insert(0, str(NEON_TOOLS))
 
