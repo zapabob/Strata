@@ -270,3 +270,12 @@ cmd /c run-shell-build.cmd                       # UI + tauri build --no-bundle
 - hyper ビルド 2 はインクリメンタル (失敗した 1 ファイルと依存のみ再コンパイル)。
 - 並行サブエージェントの状態: J (python テスト) 完了 — 今日の変更による新規失敗 0 (5,540 中 4,676 成功、686 失敗は全て既存赤)。I (host テスト) はメモリ危機対応のプロセス停止で中断 — 再実行はメモリ回復後。
 - 注: hyper ビルドには L の OOM 対策 4 項目 (5281470b2) も含まれる (コミット済み状態からのパッチ適用のため)。
+
+
+## 追記27: v0.11.10 リリース完了 (2026-12-07)
+
+- ビルド: final audited パッチ (257.6KB) が exit 0 (strata.exe 76.4MB)。数学+photon+監査修正の最適化エンジン。
+- コンポーネント: strata.exe/strata-q4-lite.exe を最適化ビルドで更新、manifest 検証 ALL OK (9 ファイル、build_id hakua-01110-q4lite-math-photon-audited)。GSQ バイナリ (strata-gsq-iq3s.exe) は維持 — GSQ-RCO IQ3_S レシピは不変。
+- リリース: タグ v0.11.10、全 5 アセット一発添付 (shell 7.5MB + math-photon tarball 553MB + flash-next 487MB + feed + sig)、--latest。
+- README: What changed in 0.11.10 + リリースリンク更新 (e352cdaf1)。
+- deploy スクリプトの修正: Version 直後のコロンの PowerShell パース問題 (波括弧での名前区切りに修正)、ビルド失敗時の継続バグ (checkout main 失敗で作業ブランチにコミット、ビルド失敗でも続行して古い成果物をインストール) に注意 — 本チェーンでは各ステップを手動検証しながら実行。
