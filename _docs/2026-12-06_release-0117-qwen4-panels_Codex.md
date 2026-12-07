@@ -279,3 +279,16 @@ cmd /c run-shell-build.cmd                       # UI + tauri build --no-bundle
 - リリース: タグ v0.11.10、全 5 アセット一発添付 (shell 7.5MB + math-photon tarball 553MB + flash-next 487MB + feed + sig)、--latest。
 - README: What changed in 0.11.10 + リリースリンク更新 (e352cdaf1)。
 - deploy スクリプトの修正: Version 直後のコロンの PowerShell パース問題 (波括弧での名前区切りに修正)、ビルド失敗時の継続バグ (checkout main 失敗で作業ブランチにコミット、ビルド失敗でも続行して古い成果物をインストール) に注意 — 本チェーンでは各ステップを手動検証しながら実行。
+
+
+## 追記28: モデルピッカーのカスタム版非表示 (残課題) と GSQ の実運用手順 (2026-12-07)
+
+- 症状: モデル画面のバージョンドロップダウンに、インストール済みの Qwen4 カスタム 4 件 (Q4_K_M / 131K / v2-AD / GSQ IQ3_S) が出ない。
+- 調査結果:
+  - run config は custom/base_family/display_name を持つ (直接検証済み)。
+  - インストール済み Control の custom_models.summary_fields を直接呼ぶと全 4 件が正しい dict (custom True, display_family Qwen4-35B-A3B) を返す。
+  - しかし実行中の MCP (/api/native の installed.models) の行には custom フィールドが一切載らず、model_name が表示名に化けている (旧コードの形)。MCP を再生成しても同じ。
+  - terminal から control へ全同期済み (qwen4exp_q4_lite は 3 コピー全てに PRESENT)。
+- 推定原因: MCP 実行時のみ古い strata_control を解決している、または custom_fields の except Exception が何かを握り潰している。次は strata_mcp.py の custom_fields に警告出力を追加して例外を可視化する。
+- GSQ の実運用 (この表示バグと独立に動く): GSQ-RCO IQ3_S は serve で起動し、アプリの API 接続「GSQ-RCO IQ3_S (local)」(http://127.0.0.1:8080/v1) からピッカーの API 欄で選択できる。
+- 環境の制約 (実測): WDDM の断片化/ドライバ予算により、2-GPU レイヤースプリットの CUDA1 エキスパートキャッシュが反復ロード後は小サイズでも cudaMalloc に失敗する (再起動で一時回復)。単一 GPU 起動を並行検証中。
