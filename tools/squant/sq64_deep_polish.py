@@ -681,7 +681,7 @@ def run_polish(
     def eval_dev_fast() -> Tuple[float, float]:
         kls, t1s = [], []
         for si, arr in enumerate(dev_seqs):
-            l_cand = mod.forward_seq(arr, dev_eng[si], use_ckpt=False).cpu()
+            l_cand = mod.forward_seq(arr, dev_eng[si], use_ckpt=False).cpu()  # noqa: F821 - closure over run_polish's local; python symtable: free var, valid
             km, _, t1 = kl_divergence(dev_refs[si].float(), l_cand)
             kls.append(km)
             t1s.append(t1)

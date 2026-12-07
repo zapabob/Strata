@@ -129,7 +129,6 @@ class MetalPerSet(Base):
         path = self.data / "dflash2" / drafting.TUNED_NAME
         before = path.stat()
         self.put_tuned(b"y" * len(TUNED_BYTES))
-        import os
         path = drafting.tuned_path(self.data)
         previous = json.loads(path.with_name(path.name + '.ok').read_text())['mtime_ns']
         os.utime(path, ns=(path.stat().st_atime_ns, previous + 1_000_000_000))
@@ -387,7 +386,6 @@ class Fetch(Base):
         self.assertFalse((self.data / "dflash2" / drafting_fetch.MISS_MARK).exists(), "and the mark is gone")
         old = self.data / "dflash2" / drafting_fetch.MISS_MARK
         old.write_text("x")
-        import os
         os.utime(old, (1, 1))
         self.assertFalse(drafting_fetch._recent_miss(self.data), "a mark older than the interval is ignored")
 

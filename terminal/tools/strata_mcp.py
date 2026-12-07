@@ -3338,11 +3338,10 @@ class Tools:
             except Exception:                           # noqa: BLE001 - a hint for the page: never break the plan
                 here = None
         plan = {"title": f"{families[family]['title']} {model}", "family": family, "model": model,
-                "context": context, "images": vision or "no", "download_gb": md["download_gb"],
+                "context": context, "images": vision or "no",
+                "download_gb": 0 if gguf_dir else md["download_gb"],
                 "partly_downloaded": partly, "files_complete": here["complete"] if here else None,
                 "download_left_gb": here["left_gb"] if here else None, "ram": fit, "data_folder": str(target), "model_folder": str(have_dir),
-                "context": context, "images": vision or "no", "download_gb": 0 if gguf_dir else md["download_gb"],
-                "partly_downloaded": partly, "ram": fit, "data_folder": str(target), "model_folder": str(have_dir),
                 "disk_free_gb": free,
                 "disk_needed_gb": round(need), "disk_short": short, "already_installed": installed,
                 "setup_command": ("START-HERE.bat " if WIN else "./setup.sh ") + " ".join(args),

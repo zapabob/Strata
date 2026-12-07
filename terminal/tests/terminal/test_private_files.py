@@ -218,7 +218,7 @@ finally:
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_only_the_users_own_folders_are_ever_repaired(self):
-        self.assertFalse(pf.repair_access(os.environ.get("SystemRoot", "C:\Windows") + "\System32\drivers"))
+      self.assertFalse(pf.repair_access(os.environ.get("SystemRoot", r"C:\Windows") + r"\System32\drivers"))
 
     def test_a_profile_that_was_locked_loads(self):
         from strata_control import profiles

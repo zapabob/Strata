@@ -362,7 +362,7 @@ def decode_sk(raw: bytes | np.ndarray, code_name: str) -> np.ndarray:
 _TORCH_TABLES: Dict[str, Tuple] = {}
 
 
-def decode_sk_torch(raw: bytes | np.ndarray, code_name: str, device: str | "torch.device") -> "torch.Tensor":
+def decode_sk_torch(raw: bytes | np.ndarray, code_name: str, device: str | "torch.device") -> "torch.Tensor":  # noqa: F821 - torch is an optional GPU extra; imported lazily by the caller
     """GPU-accelerated bit-exact .strata v1.0 S_K decoder -> float32 tensor [n_sb * 256] on `device`.
     ~100x faster than NumPy CPU decode_sk for MACaQ-R, Scale-QAT, and full 42-layer eval.
     """

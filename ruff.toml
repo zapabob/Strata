@@ -1,0 +1,24 @@
+# ruff.toml - the fork's Python lint gate (run by `python tools/check` as the `ruff` step).
+#
+# Curated ruleset: the correctness rules that hold over the whole tree today.  The minified house style
+# (E501, E701, E702, E731, E741, E401, E402, ...) and the mass F401 re-export idiom of the file splits are
+# deliberately out of scope; new correctness rules join the select list only when the tree is green under them.
+line-length = 240
+target-version = "py312"
+
+[lint]
+select = [
+    "E9",    # syntax errors (the interpreter's own)
+    "W605",  # invalid escape sequences (silent str corruption)
+    "E713", "E714",  # `not x in y` / `not is` tests
+    "F501", "F502", "F503", "F504", "F505", "F506", "F507", "F508", "F509",  # f-string correctness
+    "F521", "F522", "F523", "F524", "F525",                                  # .format correctness
+    "F601", "F602",  # repeated dict/set keys (a later key silently wins)
+    "F632", "F701", "F702", "F704", "F706", "F707",  # control-flow correctness
+    "F811", "F821", "F823",  # shadowed / undefined / rebind-while-used names
+]
+
+[lint.per-file-ignores]
+# serve/server.py re-exports the server_parts helpers after the file split (a same-named reader method is the
+# reader's own limit); ruff cannot see the cross-module use.
+"terminal/serve/server.py" = ["F811"]

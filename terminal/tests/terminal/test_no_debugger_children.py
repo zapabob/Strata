@@ -173,7 +173,6 @@ class EntryPointsSetItForEveryChild(unittest.TestCase):
 # listed here (and, when it starts a Strata program - the engine, the picture reader, sd-cli, setup, a worker - it builds its environment with
 # quiet_crash_env or inherits the one an entry point set).
 STRATA_PROGRAMS = {
-    "serve/server.py": 6,              # the engine, the picture reader (env from child_env / vision_env), the strata-device probe, before_load commands, --export-tokenizer (quiet_crash_env)
     "serve/server_parts/engines.py": 2,   # (moved out of serve/server.py unchanged, file split)
     "serve/server.py": 8,              # the engine, the picture reader (env from child_env / vision_env), the strata-device and bounded Q36 capability probes, before_load commands
     "serve/images.py": 1,              # sd-cli (image_env)
@@ -199,7 +198,6 @@ STRATA_PROGRAMS = {
     "strata_control/dsv41_engine.py": 1,  # --version (inherits)
     "strata_control/dsv41_flags.py": 1,   # --help (inherits)
     "strata_control/dsv41_paths.py": 1,   # --version (inherits)
-    "strata_control/updater.py": 3,       # --version probes (inherit)
     "strata_cli/bench_standard.py": 2,    # `strata.py serve` (inherits: cli.main sets it) + taskkill
     "strata_cli/topo_cmd.py": 1,          # `strata topo`: the engine package's strata-topo probe (quiet_crash_env on its environment)
     "strata_cli/launch/runner.py": 2,     # setup.py and the other children (_env)

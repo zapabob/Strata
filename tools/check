@@ -13,6 +13,7 @@ Runs, each in its own step with its own timeout, in a scratch folder (build tree
   host-build      app/host: npm run build
   snapshot        pytest terminal/tests/snapshot (the config snapshot of the four entry points; needs Node 24)
   docs            local links in the current pages (tools/check_links.py), the release manifest, the capability table and the bench results index (--check)
+  ruff            ruff check over the Python tree (the curated ruleset in ruff.toml); skipped (not run) when ruff is not installed
 
 Prints one table: passed / failed / skipped / not run, per step, with the reason for every skip and every "not run".
 A step that cannot run because a tool is missing (Node, cmake, a compiler, pytest, torch) is "not run" and says which tool;
@@ -47,7 +48,7 @@ NODE_MIN = (24, 12)
 
 # step name -> default timeout in seconds (explicit, per step; --timeout-scale multiplies them)
 TIMEOUTS = {"cmake-cpu": 1800, "py-tests": 3600, "py-serve": 1800, "py-tools": 1200, "py-optional": 900,
-            "host-typecheck": 600, "host-test": 1800, "host-build": 600, "snapshot": 900, "docs": 300}
+            "host-typecheck": 600, "host-test": 1800, "host-build": 600, "snapshot": 900, "docs": 300, "ruff": 300}
 STEPS = list(TIMEOUTS)
 
 
@@ -345,6 +346,25 @@ def step_optional(ctx):
     return step_pytest("py-optional", ["terminal/tools/dflash2", "terminal/tools/trellis"], cwd=TERMINAL)(ctx)
 
 
+def step_ruff(ctx):
+    r = Result("ruff")
+    exe = shutil.which("ruff") or shutil.which("ruff.exe")
+    if not exe:
+        r.reason = "ruff is not installed (pip install ruff); the ruleset lives in ruff.toml"
+        return r
+    cmd = [exe, "check", "terminal", "tools", "tests", "--output-format", "concise"]
+    t0 = time.time()
+    rc, out = run_cmd(cmd, ROOT, ctx.scratch.env(), ctx.timeout("ruff"), ctx.scratch.path("ruff.log"), shell=False)
+    r.seconds = time.time() - t0
+    if rc == 0:
+        r.status = "passed"
+    else:
+        r.status = "failed"
+        lines = [l for l in (out or "").splitlines() if l.strip()]
+        r.failures = lines[:40] if lines else ["ruff exited %s" % rc]
+    return r
+
+
 def npm_cmd():
     return shutil.which("npm.cmd" if WIN else "npm") or shutil.which("npm")
 
@@ -446,6 +466,7 @@ STEP_FUNCS = {
     "host-build": step_npm("host-build", "build"),
     "snapshot": step_pytest("snapshot", ["terminal/tests/snapshot"], need_node=True, cwd=TERMINAL),
     "docs": step_docs,
+    "ruff": step_ruff,
 }
 
 
