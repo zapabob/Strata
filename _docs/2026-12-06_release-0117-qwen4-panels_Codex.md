@@ -155,3 +155,12 @@ cmd /c run-shell-build.cmd                       # UI + tauri build --no-bundle
   - 出力は繁体字・簡体字・英語混入なしの自然な日本語。
 - 配備: install/strata-qwen4-gsq-rco-iq3s-uncensored.json + run .bat + cli .ps1。
 - 残留リスク: 131K フル構成時のコミット残 ~2.4 GiB。メモリ逼迫時は --max-context 65536 へ低減かページファイル拡張。
+
+## 追記13: RoPE キャンペーン停止判断 (2026-12-07)
+
+- ユーザー判断により RoPE ShinkaEvolve キャンペーンを gen 9 で打ち切り。
+- 根拠: gen 1-9 全てがパリティゲート不通、ベストはシード 1.0239 のまま。Antigravity クォータ枯渇 3 回、ENAMETOOLONG バックエンドエラー。
+- 処置: ドライバー (33424/34616) と復帰タイマー (21624) を停止、孤児 eval プロセスなし、rope-mixed-run-20261206 に INCOMPLETE_GEN9.marker。
+- 最終報告: H:\Strata\shinka\shinka-rope-run-20261207-FINAL.md。エンジンへの取り込みはゼロ (シードが唯一の正解プログラム)。
+- 帰結: 9 世代の挑戦でシードを超えるパッチが出なかったこと自体を、RoPE シードが強い局所最適である証跡として記録。
+- クォータはエンジン 3 相キャンペーン (4 世代, medium) に全振り。
