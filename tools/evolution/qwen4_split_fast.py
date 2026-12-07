@@ -3,6 +3,18 @@
 Avoids full-file memmap thrashing and disables NTFS transparent compression on the
 newly created output file before streaming tensor payloads in 32 MiB chunks.
 Produces byte-identical trunk40 layout to terminal/tools/qwen4_split_gguf.py.
+
+On success the splitter pins both files with a SHA-256 (a run config can verify the
+pins before the engine starts).  It prints one JSON line on stdout (stderr is only
+logging):
+
+  {"sha256_pins": {"native_trunk40": "<hex>", "ple_source": "<hex>"}}
+
+The output pin is taken on the write path (the file object is wrapped, so every byte
+that reaches the file - header, KV, tensor info, payloads, padding - is hashed in
+flight; no second pass over the written file).  The source pin is one sequential
+1 MiB-chunk read of the input, done before any output byte is written so a bad or
+truncated source fails fast.
 """
 
 from __future__ import annotations
@@ -10,12 +22,14 @@ from __future__ import annotations
 import argparse
 import ctypes
 from ctypes import wintypes
+import hashlib
+import json
 import logging
 from pathlib import Path
 import struct
 import sys
 import time
-from typing import Any
+from typing import Any, BinaryIO
 
 from tqdm import tqdm
 
@@ -27,11 +41,12 @@ NEON_TOOLS = Path(
 if str(NEON_TOOLS) not in sys.path:
     sys.path.insert(0, str(NEON_TOOLS))
 
-import strata_gguf as gguf  # type: ignore[import-not-found]
+import strata_gguf as gguf  # noqa: E402  # type: ignore[import-not-found]
 
 FSCTL_SET_COMPRESSION = 0x0009C040
 COMPRESSION_FORMAT_NONE = 0
 CHUNK_BYTES = 32 * 1024 * 1024
+HASH_CHUNK_BYTES = 1024 * 1024
 
 
 def disable_ntfs_compression(path: Path) -> bool:
@@ -121,8 +136,71 @@ def pad_to(offset: int, align: int) -> int:
     return offset if rem == 0 else offset + (align - rem)
 
 
+def sha256_file(path: Path, chunk_bytes: int = HASH_CHUNK_BYTES, desc: str | None = None) -> str:
+    """Streaming SHA-256 of a whole file, read in chunk_bytes pieces (never the whole file in memory).
+
+    desc shows a tqdm byte bar for the pass, matching the copy bar's style; None hashes
+    quietly, for the run-config verification reuse.
+    """
+    h = hashlib.sha256()
+    bar = None if desc is None else tqdm(total=path.stat().st_size, unit="B", unit_scale=True, desc=desc)
+    try:
+        with open(path, "rb") as fin:
+            while True:
+                chunk = fin.read(chunk_bytes)
+                if not chunk:
+                    break
+                h.update(chunk)
+                if bar is not None:
+                    bar.update(len(chunk))
+    finally:
+        if bar is not None:
+            bar.close()
+    return h.hexdigest()
+
+
+class _HashingWriter:
+    """File-object wrapper that hashes every byte it passes to the inner file.
+
+    The splitter writes header, KV data, the tensor-info table, payloads and padding
+    straight to `writer.fout`; wrapping that object pins the whole written file in the
+    same pass, with no re-read.  GGUFWriter touches only write/tell/flush/close on
+    `fout`; anything else (name, mode, ...) is forwarded so the wrapper stays
+    transparent to later call sites.
+    """
+
+    def __init__(self, inner: BinaryIO, hasher: "hashlib._Hash") -> None:
+        self._inner = inner
+        self._hasher = hasher
+
+    def write(self, data: bytes | bytearray | memoryview) -> int:
+        n = self._inner.write(data)
+        # a short write must not pin bytes that never reached the file; memoryview keeps the common case copy-free
+        self._hasher.update(memoryview(data)[:n])
+        return n
+
+    def tell(self) -> int:
+        return self._inner.tell()
+
+    def flush(self) -> None:
+        self._inner.flush()
+
+    def close(self) -> None:
+        self._inner.close()
+
+    def __getattr__(self, name: str) -> Any:
+        if name.startswith("_"):
+            # never forward internals; this also stops the lookup loop if _inner itself is missing
+            raise AttributeError(name)
+        return getattr(self._inner, name)
+
+
 def split_gguf_streaming(src_path: Path, out_path: Path) -> int:
-    """Stream-copy src_path into a trunk40 GGUF at out_path with zero re-quantization."""
+    """Stream-copy src_path into a trunk40 GGUF at out_path with zero re-quantization.
+
+    Returns 0 and prints the sha256_pins JSON line on success; a nonzero return or a
+    raised error means no pins were produced.
+    """
     t0 = time.perf_counter()
     LOGGER.info("Reading header: %s", src_path)
     reader = gguf.GGUFReader(str(src_path))
@@ -173,6 +251,13 @@ def split_gguf_streaming(src_path: Path, out_path: Path) -> int:
         align,
     )
 
+    # The copy below seeks over the payload ranges and never reads the source's header
+    # region or the dropped ones (the MTP block, the PLE table), so the source pin needs
+    # its own sequential pass.  Doing it before any output byte is written fails fast on
+    # a bad or truncated source, instead of after a full write.
+    LOGGER.info("Hashing the source for the ple_source pin: %s", src_path)
+    ple_pin = sha256_file(src_path, desc=f"sha256 {src_path.name}")
+
     # Pre-create empty file and clear NTFS compression before writing bytes.
     out_path.parent.mkdir(parents=True, exist_ok=True)
     if out_path.exists():
@@ -195,7 +280,10 @@ def split_gguf_streaming(src_path: Path, out_path: Path) -> int:
         writer.add_key_value(key, val, vtype, subtype)
 
     # Write header + KV section via GGUFWriter, then stream TI + tensor data directly.
-    writer.fout = open(out_path, "wb", buffering=CHUNK_BYTES)
+    # The hashing wrapper pins the output in flight: every byte reaching the file (header,
+    # KV, tensor info, payloads, padding) feeds the same digest, so no second pass is needed.
+    out_hasher = hashlib.sha256()
+    writer.fout = _HashingWriter(open(out_path, "wb", buffering=CHUNK_BYTES), out_hasher)
     writer.fout.write(struct.pack("<4sIQQ", b"GGUF", 3, len(plan), len(writer.kv_data)))
     writer.state = "header"
     writer.write_kv_data_to_file()
@@ -237,9 +325,15 @@ def split_gguf_streaming(src_path: Path, out_path: Path) -> int:
                     writer.fout.write(bytes(tpad))
 
     writer.close()
+    pins = {"native_trunk40": out_hasher.hexdigest(), "ple_source": ple_pin}
     elapsed = time.perf_counter() - t0
     rate = (total_bytes / (1024**2)) / max(elapsed, 0.001)
     LOGGER.info("Finished %s in %.1fs (%.1f MiB/s)", out_path, elapsed, rate)
+    LOGGER.info(
+        "Pinned: native_trunk40=%s ple_source=%s", pins["native_trunk40"], pins["ple_source"]
+    )
+    # stdout is the data channel for callers (the run config's integrity check); logging goes to stderr
+    print(json.dumps({"sha256_pins": pins}))
     return 0
 
 
