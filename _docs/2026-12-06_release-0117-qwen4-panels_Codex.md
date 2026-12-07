@@ -172,3 +172,10 @@ cmd /c run-shell-build.cmd                       # UI + tauri build --no-bundle
 - シードの再現値: 6 shape x GPU すべて bit-exact TRUE、5060 Ti 1.166/0.925/0.963、RTX 3080 1.042/1.048/0.936。
 - ガードレール確認: engine/ と research/rope-mixed/ への変更ゼロ (最終 git status で実証)。
 - 週次 Antigravity クォータは残り 4% (2026-12-13 リセット)。engine-phases キャンペーンも同じ枠を共有するため、継続には注意。
+
+## 追記15: engine-phases キャンペーンのサスペンド (2026-12-07)
+
+- ユーザー判断: 週次 Antigravity クォータ残り 4% を温存し、2026-12-13 のリセット後に残り世代を完走する。
+- 処置: campaign py 28636 + python 32320 を NtSuspendProcess で suspend (reversible, rc=0)。in-flight の agy クエリ 4 件 (11084/36492/18228/12940) と headless ラッパー 3 件、ウォッチャー 2 件を停止。最終スイープで agy/node ラッパー残存なし。
+- resume 手順を H:\Strata\shinka\engine-phases-run-notes.log に記録: suspend-resume.ps1 -Action resume -TargetPid 28636 → watch-campaign.ps1 再起動 → クォータ新鮮確認。resume 時は殺した in-flight クエリがエラーとして表面化し、キャンペーンが fresh クォータでリトライする (評価済み世代は DB 保持)。
+- 残留リスク: サスペンド期间中の Windows 再起動で suspend 状態が消える (プロセス消滅)。その場合は campaign.py の DB 継続機能で再起動すれば評価済み世代は保持される。
