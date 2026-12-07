@@ -334,3 +334,18 @@ cmd /c run-shell-build.cmd                       # UI + tauri build --no-bundle
 - 修正 1 (config のみ): trunk40 config を実証レシピに揃えた — arch=qwen4exp (chooseParallel/--batch 2/prompt-cache-spread 停止 + Qwen4 待ち 900s)、--prefill auto→4096、--gpu 0→0,1、--layer-split auto、--mmap-experts、--ple-io mmap 追加、env に STRATA_HC_Q8=1 / STRATA_PREFILL_CPU_SHARE=0 / STRATA_ARENA_RAM_WAIT_S=0 追加 (PIN_RESERVE 1280 と VRAM_FREE=device は既存)。
 - 修正 2 (コード 1 行): qwen4.mjs L153 の isQwen4 に GSQ 形状 exe 正規表現 strata-gsq-[a-z0-9_-]+ を追加 — arch キーを持たない今後の GSQ custom config も自動保護。node --check exit 0、配備済み (SHA 299F3417C9B0E59A 上位16桁 299F3417C9B0E59E、.bak-0119 退避)。
 - これで GUI ロード経路 (local-4353db4ff → trunk40) が CLI 実証状態と等価になる。残留: NVML 無応答の根因はコミット枯渇の二次症状の可能性が高いが未切り分け。PC 再起動後に GUI ロード 1 回で検証。
+
+## 追記33: ruff を fork のゲートに導入 + 上流 issues 提案 (#8674) (2026-12-08)
+
+- ユーザー指示「ruff は fork のゲートにする　公式issuesにもruffcheck提案」に対応。
+- ruff.toml (新規, リポルート): 厳選ルールセット (E9/W605/E713/E714/F5xx f-string/F601,F602/F632/F701,F702,F704,F706,F707/F811,F821,F823) — 家風 minified スタイル (E501/E701/E702/E731/E741/E401/E402) と F401 再エクスポート惯習はスコープ外。target-version=py312 (PEP-701 f-string 対応), per-file-ignores: serve/server.py F811 (ファイル分割の再エクスポート)。
+- tools/check に `ruff` ステップ追加 (TIMEOUTS 300s, step_ruff, STEP_FUNCS, docstring): ruff 未インストール時は not run (pass と決して報告しない慣例順守)。
+- ゲートが実際に捕まえた実バグ (全修正済み):
+  1. terminal/tools/strata_mcp.py: MCP モデル計画 dict の重複キー 6 件 — 2 番目の定義が download_gb を静かに置換 (gguf_dir あり 0GB の新しい意図が勝っていたため挙動は保持、重複のみ除去 = 挙動同一)
+  2. test_no_debugger_children.py: STRATA_PROGRAMS の server.py 重複キー (6 vs 8) と updater.py 重複キー (4 vs 3) — 実測 4 サイト (subprocess.run を実数え) により 4 を正として古い方を削除
+  3. test_private_files.py: 無効エスケープ "\System32\drivers" → raw 文字列 (W605)
+  4. engines.py: 死んだ import platform (同名パラメータに影) を削除
+  5. codecs.py torch F821 / sq64 F821 は noqa と根拠付き (torch はオプション GPU extra、sq64 は closure — Python symtable で free 変数正当を確認 = ruff 誤検知の証拠)
+- 検証: `ruff check terminal tools tests` = 0 findings (全グリーン)、`python tools/check --only ruff` = passed exit 0。ruff 0.15.10。
+- コミット: 7491779bf (fork main push 済み)。
+- 上流公式 issues 提案: Niko1221/Strata #8674 ([Other] Adopt ruff as a Python lint gate...) — King's English、既存 issues 検索済み (重複なし)、Problem→Result→Approach→Validation→Limits 構成。
