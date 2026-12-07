@@ -2,7 +2,29 @@
 
 Hakua is the **Windows-native CUDA edition** of [Strata](https://github.com/Niko1221/Strata): upstream's implementation, kept current, running on Windows without WSL or a container, and built for the NVIDIA cards this platform actually uses. One engine binary carries SASS for both GPU generations on this PC — Ampere (`sm_86`, RTX 3080) and Blackwell (`sm_120`, RTX 5060 Ti). On Blackwell it can use the hardware NVFP4/MXFP4 kernels; Ampere runs its own tuned kernels. Use supported local models for chat, file analysis and agent tasks. The desktop app and the Terminal share the model library, and you control when an agent reads your memory documents.
 
-[Release files](https://github.com/zapabob/Strata/releases/tag/v0.11.9b) — [日本語](README.ja.md) — [中文](README.zh-CN.md) — [Deutsch](README.de.md) — [Francais](README.fr.md) — [Espanol](README.es.md) — [Portugues](README.pt-BR.md) — [Polski](README.pl.md)
+[Release files](https://github.com/zapabob/Strata/releases/tag/v0.11.10) — [日本語](README.ja.md) — [中文](README.zh-CN.md) — [Deutsch](README.de.md) — [Francais](README.fr.md) — [Espanol](README.es.md) — [Portugues](README.pt-BR.md) — [Polski](README.pl.md)
+
+## What changed in 0.11.10
+
+**The engine gains Phase 1-3 mathematical, PHOTON and Specter optimizations for this PC's two cards**
+(RTX 5060 Ti 16 GB sm_120 + RTX 3080 10 GB sm_86). The highlights: mixed-architecture multi-GPU
+defaults restore the shared bit-exact switches on heterogeneous cards; the expert cache recovers from
+a fragmented WDDM card by segmented contiguous-VA allocation (256 -> 128 -> 64 MiB) on cudaMalloc OOM;
+the multi-GPU placement packs experts by value density (a Dantzig knapsack) with roofline bandwidth
+weights; and the q4lite kernels are math-tuned (single-pass tail recurrence in the GDN, a Gram
+quadrant skip in the tensor-core prefill, affine factoring and log-space Top-K in the MoE path,
+float4 vectorized injections, row-level MMA for the FP4 dense prefill on sm_120).
+
+**Two 2026 SOTA papers are integrated:** PHOTON (arXiv:2512.20687), a training-free two-level
+centroid-and-ball KV pruner (Cauchy-Schwarz exact, 92.9% of KV pruned at a 7.47x bandwidth
+reduction), and Specter (arXiv:2511.14102v3), expert-explosion-aware speculative depth control
+with an MTP two-step burst launch. The evolve-side integrations (steady-state MAP-Elites,
+Thompson/UCB, a physics-informed residual surrogate) live in `tools/evolution/`.
+
+**The serve-side ships the PHOTON hierarchy** (`terminal/serve/server_parts/photon.py`) and the
+engine carries the audited kernel changes; the GSQ kernel binary (`strata-gsq-iq3s.exe`) stays
+untouched beside the optimized build, so the GSQ-RCO IQ3_S recipe is unchanged.
+
 
 ## What changed in 0.11.9b
 
