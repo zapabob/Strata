@@ -140,11 +140,13 @@ void qsa_two_pass_check(const float* scores, const int32_t* ids, const float* re
 bool qsa_two_pass_stats(unsigned long long* out, bool reset, void* stream);
 
 
-/// PHOTON-inspired (arXiv:2512.20687, ACL 2026) Training-Free 3-Level Hierarchical KV Indexer (STRATA_PHOTON_KV=1).
-/// Maintains L2 (256-block = 1024-tok) -> L1 (16-block = 64-tok) -> L0 bounding-ball hierarchy and uses exact
-/// Cauchy-Schwarz upper bounds:
-///   max_{b in g} sum_h ReLU(q_h . k_b) <= sum_h ReLU(q_h . c_g + ||q_h||_2 * r_g)
-/// with 4-pass radix-select provable Top-K cutoffs over full nodes. Zero host sync; state+work API is 100% CUDA-Graph native.
+/// Optional hierarchical QSA scorer (STRATA_PHOTON_KV=1).
+/// L2 (256 blocks) -> L1 (16 blocks) -> L0 uses outward geometric bounds plus
+/// an absolute-product error enclosure for the existing FP32 warp scorer.
+/// Uncertifiable arithmetic disables pruning; equal-score candidates are retained.
+/// Exact mode requires STRATA_PHOTON_ROUTER_EPS=0 (the default). Positive router
+/// epsilon opts into approximate midpoint scoring and is outside that contract.
+/// The state/work API uses preallocated buffers and asynchronous launches.
 bool qsa_photon_on();
 uint64_t qsa_photon_scratch_bytes(int64_t nq_cap, int64_t max_blocks);
 uint64_t qsa_photon_state_bytes(int64_t max_blocks);
@@ -158,12 +160,19 @@ bool qsa_block_scores_photon(const float* pooled, const float* dead, const float
                              int64_t nq, int64_t nq_cap, int64_t max_blocks, int64_t cap, const QsaShapes& s,
                              float* scores, void* scratch, uint64_t scratch_bytes, void* stream,
                              int64_t active_blocks = -1);
-/// CUDA-Graph-native 3-level PHOTON scorer using per-layer persistent state_buf (c1/r1/c2/r2) and pre-allocated work_buf.
+/// Three-level scorer with caller-owned persistent state and preallocated work.
+/// State must describe all keys referenced by steps; update it after key changes.
+/// Work buffers must not overlap across simultaneously executing streams. State
+/// may be shared for reads only when no build/update overlaps those reads.
+/// active_blocks is a performance hint, not a limit on which steps are evaluated;
+/// the corrected implementation scans the allocated reach to avoid stale bounds.
 bool qsa_block_scores_photon_state(const float* pooled, const float* dead, const float* q_idx, const int32_t* steps,
                                    int64_t nq, int64_t nq_cap, int64_t max_blocks, int64_t cap, const QsaShapes& s,
                                    float* scores, const void* state_buf, uint64_t state_bytes,
                                    void* work_buf, uint64_t work_bytes, void* stream, int64_t active_blocks = -1);
-/// Self-managed PHOTON auto-dispatch (eager-only safe fallback during CUDA Graph capture; returns false if STRATA_PHOTON_KV=0).
+/// Compatibility entry point: returns false so the caller uses its baseline.
+/// The former device-global scratch allocation was unsafe across streams. Use
+/// qsa_block_scores_photon_state with independently owned buffers for pruning.
 bool qsa_block_scores_photon_auto(const float* pooled, const float* dead, const float* q_idx, const int32_t* steps,
                                   int64_t nq, int64_t max_blocks, int64_t cap, const QsaShapes& s, float* scores,
                                   void* stream);

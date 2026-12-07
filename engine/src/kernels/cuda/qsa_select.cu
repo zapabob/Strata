@@ -4092,45 +4092,197 @@ PhotonLayout photon_layout(int64_t nq_cap, int64_t max_blocks) {
     return L;
 }
 
-// Exact Chebyshev Box-∩-Ball builder for an L1 group (128 threads = 1 thread per dim).
+// PHOTON_SCALAR_HELPERS_BEGIN
+// Bounds enclose the *baseline FP32 scorer*, not just its real-arithmetic formula.
+// Explicit FP64 directed intrinsics also keep this arithmetic independent of
+// --use_fast_math / --ftz for FP32. Subnormal input operands are not certified:
+// hardware may flush them before multiplication, so their group gets [0,+inf].
+__device__ __forceinline__ bool photon_finite(float x) {
+    return (__float_as_uint(x) & 0x7f800000u) != 0x7f800000u;
+}
+__device__ __forceinline__ bool photon_finite_double(double x) {
+    return (static_cast<unsigned>(__double2hiint(x)) & 0x7ff00000u) != 0x7ff00000u;
+}
+__device__ __forceinline__ bool photon_input_certifiable(float x) {
+    const unsigned b = __float_as_uint(x) & 0x7fffffffu;
+    return b == 0u || (b >= 0x00800000u && b < 0x7f800000u);
+}
+__device__ __forceinline__ float photon_inf() { return __uint_as_float(0x7f800000u); }
+
+// Avoid FTZ-sensitive subnormal outputs when storing nonnegative envelopes.
+__device__ __forceinline__ float photon_positive_up(double x) {
+    if (!(x >= 0.0) || !photon_finite_double(x) || x > (double) FLT_MAX) return photon_inf();
+    if (x == 0.0) return 0.0f;
+    if (x < (double) FLT_MIN) return FLT_MIN;
+    return __double2float_ru(x);
+}
+__device__ __forceinline__ float photon_positive_down(double x) {
+    if (!(x >= (double) FLT_MIN) || !photon_finite_double(x) || x > (double) FLT_MAX) return 0.0f;
+    return __double2float_rd(x);
+}
+__device__ __forceinline__ bool photon_threshold_valid(float tau) {
+    return photon_finite(tau) && tau > 0.0f;
+}
+__device__ __forceinline__ uint32_t photon_lower_order_key(float lower) {
+    // Unknown lower bounds provide no positive cutoff witness.
+    const float v = photon_finite(lower) && lower > 0.0f ? lower : 0.0f;
+    return __float_as_uint(v) | 0x80000000u;
+}
+__device__ __forceinline__ float photon_threshold_merge(float a, float b) {
+    if (!photon_finite(a) || !photon_finite(b)) return -1.0f;
+    return a > b ? a : b;
+}
+__device__ __forceinline__ bool photon_can_prune(float upper, float tau) {
+    // Strict comparison preserves exact ties; unknown/NaN/Inf bounds retain work.
+    return photon_threshold_valid(tau) && photon_finite(upper) && upper >= 0.0f && upper < tau;
+}
+__device__ __forceinline__ bool photon_keep_group(float upper, float tau, bool protected_group) {
+    if (protected_group || !photon_threshold_valid(tau)) return true;
+    // -1 is an explicit, already-proved L2 rejection, never a numerical bound.
+    return upper != -1.0f && !photon_can_prune(upper, tau);
+}
+
+struct PhotonInterval { double lo, hi; };
+struct PhotonLinear {
+    double lo = 0.0, hi = 0.0, box = 0.0, norm2 = 0.0, abs_products = 0.0;
+};
+__device__ __forceinline__ PhotonInterval photon_add_interval(PhotonInterval a, float b) {
+    return {__dadd_rd(a.lo, (double) b), __dadd_ru(a.hi, (double) b)};
+}
+__device__ __forceinline__ void photon_linear_component(PhotonLinear& a, PhotonInterval q,
+                                                        float c, float e) {
+    const double qc_lo = c >= 0.0f ? q.lo : q.hi;
+    const double qc_hi = c >= 0.0f ? q.hi : q.lo;
+    const double aq = fmax(fabs(q.lo), fabs(q.hi));
+    a.lo = __dadd_rd(a.lo, __dmul_rd(qc_lo, (double) c));
+    a.hi = __dadd_ru(a.hi, __dmul_ru(qc_hi, (double) c));
+    a.box = __dadd_ru(a.box, __dmul_ru(aq, (double) e));
+    a.norm2 = __dadd_ru(a.norm2, __dmul_ru(aq, aq));
+    const double ak = __dadd_ru(fabs((double) c), (double) e);
+    a.abs_products = __dadd_ru(a.abs_products, __dmul_ru(aq, ak));
+}
+__device__ __forceinline__ PhotonInterval photon_linear_finish(const PhotonLinear& a, float radius) {
+    const double ball = __dmul_ru(__dsqrt_ru(a.norm2), (double) radius);
+    const double span = fmin(a.box, ball);
+    return {__dsub_rd(a.lo, span), __dadd_ru(a.hi, span)};
+}
+
+__device__ __forceinline__ double photon_score_error(double abs_products) {
+    // A head's path: product + <=3 local adds + 5 XOR-warp adds = <=9.
+    // Four sequential head sums give <=13; <=4*(128+127)+4=1024
+    // arithmetic nodes can contribute absolute underflow/FTZ error. With
+    // u=2^-24, gamma_13=13u/(1-13u), and (1+u)^13 < 2, the additive
+    // 2048*FLT_MIN encloses even flushed *results*. FMA contraction only
+    // decreases these counts. Subnormal *operands* are rejected separately.
+    const double nu = 13.0 * 0x1p-24;
+    const double gamma = __ddiv_ru(nu, __dsub_rd(1.0, nu));
+    return __dadd_ru(__dmul_ru(gamma, abs_products), 2048.0 * (double) FLT_MIN);
+}
+__device__ __forceinline__ bool photon_score_certifiable(double abs_products) {
+    // Keeps every possible FP32 product, partial dot and head sum far from
+    // overflow. Finite original operands alone do not establish that.
+    return photon_finite_double(abs_products) && abs_products >= 0.0 &&
+           abs_products <= 0.5 * (double) FLT_MAX;
+}
+__device__ __forceinline__ void photon_finish_bounds(double real_lo, double real_hi, double abs_products,
+                                                     float& ub, float& lb) {
+    ub = photon_inf(); lb = 0.0f;
+    if (!photon_score_certifiable(abs_products) || !photon_finite_double(real_lo) ||
+        !photon_finite_double(real_hi) || real_lo > real_hi) return;
+    const double error = photon_score_error(abs_products);
+    ub = photon_positive_up(__dadd_ru(fmax(0.0, real_hi), error));
+    lb = photon_positive_down(fmax(0.0, __dsub_rd(real_lo, error)));
+}
+__device__ __forceinline__ double photon_distance2_up(float a, float b) {
+    const double d = fmax(__dsub_ru((double) a, (double) b),
+                          __dsub_ru((double) b, (double) a));
+    return __dmul_ru(d, d);
+}
+__device__ __forceinline__ void photon_center_extent(double lo, double hi, bool valid, float& c, float& e) {
+    c = 0.0f; e = photon_inf();
+    if (!valid || !photon_finite_double(lo) || !photon_finite_double(hi) || lo > hi) return;
+    const double mid = __dmul_rn(__dadd_rn(lo, hi), 0.5);
+    if (fabs(mid) > (double) FLT_MAX) return;
+    c = __double2float_rn(mid);
+    // The center need not be exact: extents below are measured from the
+    // actual stored center. Normalize a tiny center explicitly for FTZ.
+    if (!photon_input_certifiable(c)) c = 0.0f;
+    e = photon_positive_up(fmax(__dsub_ru(hi, (double) c), __dsub_ru((double) c, lo)));
+}
+__device__ __forceinline__ bool photon_dosa_prunable(float partial, double remaining,
+                                                    double abs_products, float tau) {
+    if (!photon_threshold_valid(tau) || !photon_finite(partial) || partial < 0.0f ||
+        !photon_finite_double(remaining) || !photon_score_certifiable(abs_products)) return false;
+    // The current prefix and complete baseline score each differ from their
+    // real-arithmetic counterpart by at most E(A). Thus prefix + remaining
+    // real Cauchy bound + 2E(A) bounds the eventual baseline score.
+    const double upper = __dadd_ru(__dadd_ru((double) partial, remaining),
+                                   __dmul_ru(2.0, photon_score_error(abs_products)));
+    return upper < (double) tau;
+}
+// PHOTON_SCALAR_HELPERS_END
+
+__device__ __forceinline__ double photon_warp_sum_up(double v) {
+#pragma unroll
+    for (int o = 16; o > 0; o >>= 1) v = __dadd_ru(v, __shfl_xor_sync(0xffffffffu, v, o));
+    return v;
+}
+__device__ __forceinline__ double photon_warp_sum_down(double v) {
+#pragma unroll
+    for (int o = 16; o > 0; o >>= 1) v = __dadd_rd(v, __shfl_xor_sync(0xffffffffu, v, o));
+    return v;
+}
+__device__ __forceinline__ double photon_norm4_up(const float4& v) {
+    double n = __dmul_ru((double) v.x, (double) v.x);
+    n = __dadd_ru(n, __dmul_ru((double) v.y, (double) v.y));
+    n = __dadd_ru(n, __dmul_ru((double) v.z, (double) v.z));
+    n = __dadd_ru(n, __dmul_ru((double) v.w, (double) v.w));
+    return __dsqrt_ru(photon_warp_sum_up(n));
+}
+__device__ __forceinline__ bool photon_input4_certifiable(const float4& v) {
+    return photon_input_certifiable(v.x) && photon_input_certifiable(v.y) &&
+           photon_input_certifiable(v.z) && photon_input_certifiable(v.w);
+}
+
+// Outward AABB plus an outward radius (128 threads = one coordinate each).
 __device__ __forceinline__ void photon_chebyshev_box_ball_l1(const float* __restrict__ pooled,
                                                              int64_t b0, int cnt, int64_t g,
                                                              float* __restrict__ c1,
                                                              float* __restrict__ e1,
                                                              float* __restrict__ r1) {
-    const int d = threadIdx.x;
-    const int warp = d >> 5, lane = d & 31;
-    __shared__ float s_w[4];
-    float lo = pooled[b0 * IDX_DIM + d];
-    float hi = lo;
+    const int d = threadIdx.x, warp = d >> 5, lane = d & 31;
+    __shared__ double s_w[4];
+    float lo = pooled[b0 * IDX_DIM + d], hi = lo;
+    bool valid = photon_input_certifiable(lo);
     for (int i = 1; i < cnt; ++i) {
         const float v = pooled[(b0 + i) * IDX_DIM + d];
+        valid = valid && photon_input_certifiable(v);
         if (v < lo) lo = v;
         if (v > hi) hi = v;
     }
-    const float c = 0.5f * (lo + hi);
-    const float e = fmaxf(__fsub_ru(hi, c), __fsub_ru(c, lo));
+    float c, e;
+    photon_center_extent((double) lo, (double) hi, valid, c, e);
     c1[g * IDX_DIM + d] = c;
     e1[g * IDX_DIM + d] = e;
 
-    float max_r2 = 0.0f;
+    double max_r2 = 0.0;
     for (int i = 0; i < cnt; ++i) {
-        const float df = pooled[(b0 + i) * IDX_DIM + d] - c;
-        float r2 = df * df;
-#pragma unroll
-        for (int o = 16; o > 0; o >>= 1) r2 += __shfl_xor_sync(0xffffffffu, r2, o);
-        if (lane == 0) s_w[warp] = r2;
+        const double v2 = valid ? photon_distance2_up(pooled[(b0 + i) * IDX_DIM + d], c)
+                                : (double) photon_inf();
+        const double sum = photon_warp_sum_up(v2);
+        if (lane == 0) s_w[warp] = sum;
         __syncthreads();
         if (d == 0) {
-            const float tot = (s_w[0] + s_w[1]) + (s_w[2] + s_w[3]);
+            const double tot = __dadd_ru(__dadd_ru(s_w[0], s_w[1]), __dadd_ru(s_w[2], s_w[3]));
             if (tot > max_r2) max_r2 = tot;
         }
         __syncthreads();
     }
-    if (d == 0) r1[g] = sqrtf(max_r2);
+    if (d == 0) r1[g] = photon_positive_up(__dsqrt_ru(max_r2));
 }
 
-// Exact AABB merge + triangle-inequality ball builder for an L2 super-node (zero L0 re-read).
+// Merge outward child boxes; triangle-inequality ball uses directed square,
+// reduction, sqrt and radius addition. Any unprovable child propagates +inf.
 __device__ __forceinline__ void photon_chebyshev_box_ball_l2(const float* __restrict__ c1,
                                                              const float* __restrict__ e1,
                                                              const float* __restrict__ r1,
@@ -4138,41 +4290,40 @@ __device__ __forceinline__ void photon_chebyshev_box_ball_l2(const float* __rest
                                                              float* __restrict__ c2,
                                                              float* __restrict__ e2,
                                                              float* __restrict__ r2) {
-    const int d = threadIdx.x;
-    const int warp = d >> 5, lane = d & 31;
-    __shared__ float s_w[4];
-    const float c0 = c1[l0 * IDX_DIM + d];
-    const float e0 = e1[l0 * IDX_DIM + d];
-    float lo = __fsub_rd(c0, e0);
-    float hi = __fadd_ru(c0, e0);
-    for (int i = 1; i < cnt; ++i) {
-        const float ci = c1[(l0 + i) * IDX_DIM + d];
-        const float ei = e1[(l0 + i) * IDX_DIM + d];
-        const float li = __fsub_rd(ci, ei);
-        const float hi_i = __fadd_ru(ci, ei);
+    const int d = threadIdx.x, warp = d >> 5, lane = d & 31;
+    __shared__ double s_w[4];
+    double lo = DBL_MAX, hi = -DBL_MAX;
+    bool valid = true;
+    for (int i = 0; i < cnt; ++i) {
+        const float ci = c1[(l0 + i) * IDX_DIM + d], ei = e1[(l0 + i) * IDX_DIM + d];
+        valid = valid && photon_finite(ci) && photon_finite(ei) && ei >= 0.0f;
+        const double li = __dsub_rd((double) ci, (double) ei);
+        const double ui = __dadd_ru((double) ci, (double) ei);
         if (li < lo) lo = li;
-        if (hi_i > hi) hi = hi_i;
+        if (ui > hi) hi = ui;
     }
-    const float c = 0.5f * (lo + hi);
-    const float e = fmaxf(__fsub_ru(hi, c), __fsub_ru(c, lo));
+    float c, e;
+    photon_center_extent(lo, hi, valid, c, e);
     c2[s * IDX_DIM + d] = c;
     e2[s * IDX_DIM + d] = e;
 
-    float max_rad = 0.0f;
+    double max_rad = 0.0;
     for (int i = 0; i < cnt; ++i) {
-        const float df = c1[(l0 + i) * IDX_DIM + d] - c;
-        float d2 = df * df;
-#pragma unroll
-        for (int o = 16; o > 0; o >>= 1) d2 += __shfl_xor_sync(0xffffffffu, d2, o);
-        if (lane == 0) s_w[warp] = d2;
+        const double v2 = valid ? photon_distance2_up(c1[(l0 + i) * IDX_DIM + d], c)
+                                : (double) photon_inf();
+        const double sum = photon_warp_sum_up(v2);
+        if (lane == 0) s_w[warp] = sum;
         __syncthreads();
         if (d == 0) {
-            const float rad = sqrtf((s_w[0] + s_w[1]) + (s_w[2] + s_w[3])) + r1[l0 + i];
+            const double tot = __dadd_ru(__dadd_ru(s_w[0], s_w[1]), __dadd_ru(s_w[2], s_w[3]));
+            const float child_radius = r1[l0 + i];
+            const double rad = photon_finite(child_radius) && child_radius >= 0.0f
+                ? __dadd_ru(__dsqrt_ru(tot), (double) child_radius) : (double) photon_inf();
             if (rad > max_rad) max_rad = rad;
         }
         __syncthreads();
     }
-    if (d == 0) r2[s] = max_rad;
+    if (d == 0) r2[s] = photon_positive_up(max_rad);
 }
 
 __global__ void __launch_bounds__(128) photon_build_l1_kernel(const float* __restrict__ pooled,
@@ -4273,73 +4424,70 @@ __global__ void __launch_bounds__(128) photon_update_tail_l2_kernel(const float*
     photon_chebyshev_box_ball_l2(c1, e1, r1, l0, cnt, s, c2, e2, r2);
 }
 
-// PHOTON v9: Joint Multi-Head Subset-Sum Exact Box-∩-Ball Bounds (zero extra memory).
-// Uses the exact ReLU identity: sum_h ReLU(q_h . k) = max_{S <= {0..H-1}} (sum_{h in S} q_h) . k
-// Evaluating joint vectors q_S eliminates cross-head subadditivity slack while remaining 100% Exact.
+// Each subset coefficient is a directed FP64 interval containing the exact
+// sum of the original FP32 heads. Using a rounded FP32 qs would lose, e.g.,
+// 2^-23 times a 2^20 key before the final dot-product error is even considered.
+__device__ __forceinline__ PhotonInterval photon_linear_warp(PhotonLinear a, float radius) {
+    a.lo = photon_warp_sum_down(a.lo);
+    a.hi = photon_warp_sum_up(a.hi);
+    a.box = photon_warp_sum_up(a.box);
+    a.norm2 = photon_warp_sum_up(a.norm2);
+    return photon_linear_finish(a, radius);
+}
 __device__ __forceinline__ void photon_joint_box_ball_bounds(const float4& c4, const float4& e4, float rad,
                                                              const float* __restrict__ q,
                                                              float& out_ub, float& out_lb) {
-    float4 q4_arr[IDX_HEADS];
-    float ind_ub = 0.0f, ind_lb = 0.0f;
+    out_ub = photon_inf(); out_lb = 0.0f;
+    const float c[4] = {c4.x, c4.y, c4.z, c4.w};
+    const float e[4] = {e4.x, e4.y, e4.z, e4.w};
+    float qv[IDX_HEADS][4];
+    bool valid = photon_finite(rad) && rad >= 0.0f;
+#pragma unroll
+    for (int d = 0; d < 4; ++d) valid = valid && photon_finite(c[d]) && photon_finite(e[d]) && e[d] >= 0.0f;
 #pragma unroll
     for (int h = 0; h < IDX_HEADS; ++h) {
-        const float4 q4 = *reinterpret_cast<const float4*>(q + h * IDX_DIM);
-        q4_arr[h] = q4;
-        float dot = c4.x * q4.x + c4.y * q4.y + c4.z * q4.z + c4.w * q4.w;
-        float qn2 = q4.x * q4.x + q4.y * q4.y + q4.z * q4.z + q4.w * q4.w;
-        float berr = fabsf(q4.x) * e4.x + fabsf(q4.y) * e4.y + fabsf(q4.z) * e4.z + fabsf(q4.w) * e4.w;
-#pragma unroll
-        for (int o = 16; o > 0; o >>= 1) {
-            dot  += __shfl_xor_sync(0xffffffffu, dot, o);
-            qn2  += __shfl_xor_sync(0xffffffffu, qn2, o);
-            berr += __shfl_xor_sync(0xffffffffu, berr, o);
-        }
-        // Conservative FP32 outward margin (covers 128-dim dot/norm/extent rounding error)
-        const float err_raw = fminf(sqrtf(qn2) * rad, berr);
-        const float err = __fadd_ru(err_raw * (1.0f + 1e-5f), 1e-5f * (fabsf(dot) + 1.0f));
-        const float uh = __fadd_ru(dot, err);
-        const float lh = __fsub_rd(dot, err);
-        if (uh > 0.0f) ind_ub = __fadd_ru(ind_ub, uh);
-        if (lh > 0.0f) ind_lb = __fadd_rd(ind_lb, lh);
+        const float4 v = *reinterpret_cast<const float4*>(q + h * IDX_DIM);
+        qv[h][0] = v.x; qv[h][1] = v.y; qv[h][2] = v.z; qv[h][3] = v.w;
+        valid = valid && photon_input4_certifiable(v);
     }
+    // Uniform per-warp return is required before any following shuffle.
+    if (!__all_sync(0xffffffffu, valid)) return;
 
-    if constexpr (IDX_HEADS == 4) {
-        // Empty subset A = {} contributes 0.0f (required so U_joint >= 0 = S(k) when all q_A . k < 0)
-        float joint_ub = 0.0f;
-        float joint_lb = ind_lb;
-        for (int mask = 1; mask < 16; ++mask) {
-            float4 qs{0.0f, 0.0f, 0.0f, 0.0f};
+    double ind_lo = 0.0, ind_hi = 0.0, abs_products = 0.0;
 #pragma unroll
-            for (int h = 0; h < 4; ++h) {
-                if (mask & (1 << h)) {
-                    qs.x += q4_arr[h].x;
-                    qs.y += q4_arr[h].y;
-                    qs.z += q4_arr[h].z;
-                    qs.w += q4_arr[h].w;
-                }
-            }
-            float dot = c4.x * qs.x + c4.y * qs.y + c4.z * qs.z + c4.w * qs.w;
-            float qn2 = qs.x * qs.x + qs.y * qs.y + qs.z * qs.z + qs.w * qs.w;
-            float berr = fabsf(qs.x) * e4.x + fabsf(qs.y) * e4.y + fabsf(qs.z) * e4.z + fabsf(qs.w) * e4.w;
+    for (int h = 0; h < IDX_HEADS; ++h) {
+        PhotonLinear a;
 #pragma unroll
-            for (int o = 16; o > 0; o >>= 1) {
-                dot  += __shfl_xor_sync(0xffffffffu, dot, o);
-                qn2  += __shfl_xor_sync(0xffffffffu, qn2, o);
-                berr += __shfl_xor_sync(0xffffffffu, berr, o);
-            }
-            const float err_raw = fminf(sqrtf(qn2) * rad, berr);
-            const float err = __fadd_ru(err_raw * (1.0f + 1e-5f), 1e-5f * (fabsf(dot) + 1.0f));
-            const float u = __fadd_ru(dot, err);
-            const float l = __fsub_rd(dot, err);
-            if (u > joint_ub) joint_ub = u;
-            if (l > joint_lb) joint_lb = l;
+        for (int d = 0; d < 4; ++d) {
+            const double qd = (double) qv[h][d];
+            photon_linear_component(a, {qd, qd}, c[d], e[d]);
         }
-        out_ub = fminf(ind_ub, joint_ub);
-        out_lb = joint_lb;
-    } else {
-        out_ub = ind_ub;
-        out_lb = ind_lb;
+        abs_products = __dadd_ru(abs_products, photon_warp_sum_up(a.abs_products));
+        const PhotonInterval bound = photon_linear_warp(a, rad);
+        ind_lo = __dadd_rd(ind_lo, fmax(0.0, bound.lo));
+        ind_hi = __dadd_ru(ind_hi, fmax(0.0, bound.hi));
     }
+    if (!photon_score_certifiable(abs_products)) return;
+
+    double joint_hi = 0.0, joint_lo = ind_lo;  // empty subset contributes zero
+    for (int mask = 1; mask < (1 << IDX_HEADS); ++mask) {
+        PhotonLinear a;
+#pragma unroll
+        for (int d = 0; d < 4; ++d) {
+            PhotonInterval qs{0.0, 0.0};
+#pragma unroll
+            for (int h = 0; h < IDX_HEADS; ++h) {
+                if (mask & (1 << h)) qs = photon_add_interval(qs, qv[h][d]);
+            }
+            photon_linear_component(a, qs, c[d], e[d]);
+        }
+        const PhotonInterval bound = photon_linear_warp(a, rad);
+        joint_hi = fmax(joint_hi, bound.hi);
+        joint_lo = fmax(joint_lo, bound.lo);
+    }
+    // The subset identity concerns real dots. Both independent and joint
+    // envelopes must then include the *same original-head* FP32 score error.
+    photon_finish_bounds(joint_lo, fmin(ind_hi, joint_hi), abs_products, out_ub, out_lb);
 }
 
 // Level-2 super-node scan
@@ -4393,7 +4541,7 @@ __global__ void __launch_bounds__(256) photon_threshold_kernel(const float* __re
         __syncthreads();
         const uint32_t hi_mask = (shift == 24) ? 0u : (0xffffffffu << (shift + 8));
         for (int64_t g = tid; g < n_full; g += 256) {
-            const uint32_t k = order_key(lb[g]);
+            const uint32_t k = photon_lower_order_key(lb[g]);
             if ((k & hi_mask) == (prefix & hi_mask)) atomicAdd(&hist[(k >> shift) & 255], 1);
         }
         __syncthreads();
@@ -4414,7 +4562,7 @@ __global__ void __launch_bounds__(256) photon_threshold_kernel(const float* __re
     if (tid == 0) {
         const uint32_t b = (prefix & 0x80000000u) ? (prefix & ~0x80000000u) : ~prefix;
         const float kth = __uint_as_float(b);
-        tau_out[qi] = (prefix > 0x80000000u && kth > 0.0f) ? kth : -1.0f;
+        tau_out[qi] = photon_threshold_valid(kth) ? kth : -1.0f;
     }
 }
 
@@ -4437,8 +4585,9 @@ __global__ void __launch_bounds__(SCORE_WARPS * 32) photon_l1_score_kernel(const
     const int lane = threadIdx.x & 31;
 
     const float tau2 = tau2_in[qi];
-    const float tol2 = fmaxf(1e-5f, 1e-5f * fabsf(tau2));
-    if (tau2 > 0.0f && ub2_in[qi * max_l2 + (g / kPhotonL2)] < tau2 - tol2) {
+    const int64_t local_g0 = n_bid > 16 ? (n_bid - 16) / kPhotonL1 : 0;
+    const bool protected_group = g == 0 || g >= local_g0 || g >= n_bid / kPhotonL1;
+    if (!protected_group && photon_can_prune(ub2_in[qi * max_l2 + (g / kPhotonL2)], tau2)) {
         if (lane == 0) {
             ub1_out[qi * max_l1 + g] = -1.0f;
             lb1_out[qi * max_l1 + g] = -1.0f;
@@ -4490,7 +4639,7 @@ __global__ void __launch_bounds__(256) photon_l1_thresh_compact_kernel(const flo
             __syncthreads();
             const uint32_t hi_mask = (shift == 24) ? 0u : (0xffffffffu << (shift + 8));
             for (int64_t g = tid; g < n_full; g += 256) {
-                const uint32_t k = order_key(lb[g]);
+                const uint32_t k = photon_lower_order_key(lb[g]);
                 if ((k & hi_mask) == (prefix & hi_mask)) atomicAdd(&hist[(k >> shift) & 255], 1);
             }
             __syncthreads();
@@ -4511,7 +4660,7 @@ __global__ void __launch_bounds__(256) photon_l1_thresh_compact_kernel(const flo
         if (tid == 0) {
             const uint32_t b = (prefix & 0x80000000u) ? (prefix & ~0x80000000u) : ~prefix;
             const float kth = __uint_as_float(b);
-            const float t1 = (prefix > 0x80000000u && kth > 0.0f) ? kth : -1.0f;
+            const float t1 = photon_threshold_valid(kth) ? kth : -1.0f;
             s_tau1 = t1;
             tau1_out[qi] = t1;
         }
@@ -4519,8 +4668,7 @@ __global__ void __launch_bounds__(256) photon_l1_thresh_compact_kernel(const flo
     if (tid == 0) s_surv_cnt = 0;
     __syncthreads();
 
-    const float tau = fmaxf(s_tau1, tau2_in[qi]);
-    const float tol = fmaxf(1e-5f, 1e-5f * fabsf(tau));
+    const float tau = photon_threshold_merge(s_tau1, tau2_in[qi]);
     const float* ub1 = ub1_in + qi * max_l1;
     const int64_t local_g0 = (n_bid > 16) ? ((n_bid - 16) / kPhotonL1) : 0;
     int32_t* dst = surv_l1_out + qi * max_l1;
@@ -4528,7 +4676,7 @@ __global__ void __launch_bounds__(256) photon_l1_thresh_compact_kernel(const flo
     for (int64_t g = tid; g < n_l1 && g < max_l1; g += 256) {
         const bool prot = (g == 0) || (g >= local_g0) || (g >= n_full);
         const float u = ub1[g];
-        const bool keep = prot || (u >= 0.0f && (tau <= 0.0f || u >= tau - tol));
+        const bool keep = photon_keep_group(u, tau, prot);
         if (keep) {
             const int pos = atomicAdd(&s_surv_cnt, 1);
             dst[pos] = (int32_t) g;
@@ -4575,7 +4723,8 @@ __global__ void __launch_bounds__(SCORE_WARPS * 32) photon_fine_score_kernel(con
 
     // Cache query heads [4][128] and per-head L2 norms in SMEM once per CTA (zero global Q reads in loop!)
     __shared__ float s_q[IDX_HEADS][IDX_DIM];
-    __shared__ float s_qn[IDX_HEADS];
+    __shared__ double s_qn[IDX_HEADS];
+    __shared__ int s_q_certifiable[IDX_HEADS];
     const float* q_base = q_idx + qi * IDX_HEADS * IDX_DIM;
     for (int i = tid; i < IDX_HEADS * IDX_DIM; i += SCORE_WARPS * 32) {
         s_q[i / IDX_DIM][i % IDX_DIM] = q_base[i];
@@ -4584,19 +4733,21 @@ __global__ void __launch_bounds__(SCORE_WARPS * 32) photon_fine_score_kernel(con
 
     if (warp < IDX_HEADS) {
         const float4 q4 = *reinterpret_cast<const float4*>(&s_q[warp][lane * 4]);
-        float n2 = q4.x * q4.x + q4.y * q4.y + q4.z * q4.z + q4.w * q4.w;
-#pragma unroll
-        for (int o = 16; o > 0; o >>= 1) n2 += __shfl_xor_sync(0xffffffffu, n2, o);
-        if (lane == 0) s_qn[warp] = sqrtf(n2);
+        const bool valid = __all_sync(0xffffffffu, photon_input4_certifiable(q4));
+        const double q_norm = valid ? photon_norm4_up(q4) : (double) photon_inf();
+        if (lane == 0) { s_qn[warp] = q_norm; s_q_certifiable[warp] = valid ? 1 : 0; }
     }
     __syncthreads();
 
-    const float tau = fmaxf(tau1_in[qi], tau2_in[qi]);
-    const float tol_dosa = fmaxf(1e-5f, 1e-4f * fabsf(tau));
-    float qn_suffix[IDX_HEADS + 1];
-    qn_suffix[IDX_HEADS] = 0.0f;
+    const float tau = photon_threshold_merge(tau1_in[qi], tau2_in[qi]);
+    double qn_suffix[IDX_HEADS + 1];
+    qn_suffix[IDX_HEADS] = 0.0;
+    bool query_certifiable = true;
 #pragma unroll
-    for (int h = IDX_HEADS - 1; h >= 0; --h) qn_suffix[h] = __fadd_ru(qn_suffix[h + 1], s_qn[h]);
+    for (int h = IDX_HEADS - 1; h >= 0; --h) {
+        qn_suffix[h] = __dadd_ru(qn_suffix[h + 1], s_qn[h]);
+        query_certifiable = query_certifiable && s_q_certifiable[h] != 0;
+    }
 
     const int64_t n_surv = (int64_t) n_surv_in[qi];
     const int64_t total_tasks = n_surv * kPhotonL1 + 1;  // last task = incomplete tail (dead) block
@@ -4620,11 +4771,13 @@ __global__ void __launch_bounds__(SCORE_WARPS * 32) photon_fine_score_kernel(con
         if (b >= max_blocks) continue;
 
         const bool is_protected = (b < kPhotonSinkBlocks) || (b + kPhotonLocalBlocks >= n_bid);
-        if (b < n_bid && !is_protected && router_eps > 0.0f) {
+        // Nonzero router_eps is an explicitly approximate mode, outside the
+        // exact-pruning contract. Unknown bounds still require baseline scoring.
+        if (b < n_bid && !is_protected && router_eps > 0.0f && photon_threshold_valid(tau)) {
             const int64_t g = b / kPhotonL1;
             const float ub1 = ub1_in[qi * max_l1 + g];
             const float lb1 = lb1_in[qi * max_l1 + g];
-            if (ub1 >= 0.0f && lb1 >= 0.0f) {
+            if (photon_finite(ub1) && photon_finite(lb1) && ub1 >= lb1 && lb1 >= 0.0f) {
                 const float scale = fmaxf(fmaxf(tau, ub1), 1e-4f);
                 const float eff_eps = (b + kPhotonMidBlocks < n_bid) ? (2.0f * router_eps) : router_eps;
                 if ((ub1 - lb1) <= eff_eps * scale) {
@@ -4636,15 +4789,14 @@ __global__ void __launch_bounds__(SCORE_WARPS * 32) photon_fine_score_kernel(con
 
         const float* key = (b == n_bid) ? dead : pooled + b * IDX_DIM;
         const float4 k4 = *reinterpret_cast<const float4*>(key + lane * 4);
-        const float tau_dosa = (b < n_bid && !is_protected) ? tau : -1.0f;
+        const bool key_certifiable = __all_sync(0xffffffffu, photon_input4_certifiable(k4));
+        const float tau_dosa = (b < n_bid && !is_protected && query_certifiable && key_certifiable) ? tau : -1.0f;
 
         float score = 0.0f;
-        if (tau_dosa > 0.0f) {
-            float kn2 = k4.x * k4.x + k4.y * k4.y + k4.z * k4.z + k4.w * k4.w;
-#pragma unroll
-            for (int o = 16; o > 0; o >>= 1) kn2 += __shfl_xor_sync(0xffffffffu, kn2, o);
-            const float k_norm = sqrtf(kn2);
-            if (__fmul_ru(k_norm, qn_suffix[0]) < tau_dosa - tol_dosa) continue;
+        if (photon_threshold_valid(tau_dosa)) {
+            const double k_norm = photon_norm4_up(k4);
+            const double abs_products = __dmul_ru(k_norm, qn_suffix[0]);
+            if (photon_dosa_prunable(0.0f, abs_products, abs_products, tau_dosa)) continue;
 
             bool pruned = false;
 #pragma unroll
@@ -4654,7 +4806,8 @@ __global__ void __launch_bounds__(SCORE_WARPS * 32) photon_fine_score_kernel(con
 #pragma unroll
                 for (int o = 16; o > 0; o >>= 1) d += __shfl_xor_sync(0xffffffffu, d, o);
                 score += d > 0.0f ? d : 0.0f;
-                if (h + 1 < IDX_HEADS && __fadd_ru(score, __fmul_ru(k_norm, qn_suffix[h + 1])) < tau_dosa - tol_dosa) {
+                if (h + 1 < IDX_HEADS && photon_dosa_prunable(score,
+                        __dmul_ru(k_norm, qn_suffix[h + 1]), abs_products, tau_dosa)) {
                     pruned = true;
                     break;
                 }
@@ -4766,7 +4919,11 @@ bool qsa_block_scores_photon_state(const float* pooled, const float* dead, const
     int32_t* surv_l1 = reinterpret_cast<int32_t*>(wb + (L.off_surv_l1 - L.off_ub2));
     int32_t* n_surv_l1 = reinterpret_cast<int32_t*>(wb + (L.off_n_surv_l1 - L.off_ub2));
     const cudaStream_t st = (cudaStream_t) stream;
-    const int64_t reach = (active_blocks > 0 && active_blocks < max_blocks) ? active_blocks : max_blocks;
+    // Device steps define every consumer's range. A smaller host hint cannot
+    // establish that range without a device-to-host synchronization. Cover the
+    // entire allocation so every valid group's UB/LB and every score is written.
+    (void) active_blocks;
+    const int64_t reach = max_blocks;
     const int64_t reach_l1 = (reach + kPhotonL1 - 1) / kPhotonL1;
     const int64_t reach_l2 = (reach_l1 + kPhotonL2 - 1) / kPhotonL2;
     const int64_t cap_blocks = (cap + R - 1) / R;
@@ -4777,7 +4934,7 @@ bool qsa_block_scores_photon_state(const float* pooled, const float* dead, const
         if (v == nullptr || v[0] == '\0') return 0.0f;
         char* end = nullptr;
         const float val = std::strtof(v, &end);
-        return (end != v && val > 0.0f) ? val : 0.0f;
+        return (end != v && val > 0.0f && val <= FLT_MAX) ? val : 0.0f;
     }();
 
     photon_l2_score_kernel<<<dim3((unsigned) ((reach_l2 + SCORE_WARPS - 1) / SCORE_WARPS), (unsigned) nq),
@@ -4804,51 +4961,14 @@ bool qsa_block_scores_photon(const float* pooled, const float* dead, const float
                                          base, L.off_ub2, base + L.off_ub2, L.total - L.off_ub2, stream, active_blocks);
 }
 
-bool qsa_block_scores_photon_auto(const float* pooled, const float* dead, const float* q_idx, const int32_t* steps,
-                                  int64_t nq, int64_t max_blocks, int64_t cap, const QsaShapes& s, float* scores,
-                                  void* stream) {
-    if (!qsa_photon_on() || nq <= 0 || max_blocks < 256) return false;
-    const cudaStream_t st = (cudaStream_t) stream;
-    cudaStreamCaptureStatus cap_status = cudaStreamCaptureStatusNone;
-    if (cudaStreamIsCapturing(st, &cap_status) != cudaSuccess || cap_status != cudaStreamCaptureStatusNone) {
-        (void) cudaGetLastError();
-        return false;
-    }
-    int dev = 0;
-    if (cudaGetDevice(&dev) != cudaSuccess || dev < 0 || dev >= 16) return false;
-    struct DevBuf { void* ptr = nullptr; uint64_t bytes = 0; };
-    static std::mutex bufs_mu;
-    static DevBuf bufs[16];
-    void* scratch_ptr = nullptr;
-    uint64_t scratch_bytes = 0;
-    const int64_t nq_cap = std::max<int64_t>(nq, 16);
-    const uint64_t need = qsa_photon_scratch_bytes(nq_cap, max_blocks);
-    {
-        std::lock_guard<std::mutex> lk(bufs_mu);
-        DevBuf& db = bufs[dev];
-        if (db.bytes < need || db.ptr == nullptr) {
-            if (db.ptr != nullptr) cudaFree(db.ptr);
-            db.ptr = nullptr;
-            db.bytes = 0;
-            if (cudaMalloc(&db.ptr, (size_t) need) != cudaSuccess) { (void) cudaGetLastError(); return false; }
-            db.bytes = need;
-        }
-        scratch_ptr = db.ptr;
-        scratch_bytes = db.bytes;
-    }
-    const PhotonLayout L = photon_layout(nq_cap, max_blocks);
-    uint8_t* base = static_cast<uint8_t*>(scratch_ptr);
-    float* c1 = reinterpret_cast<float*>(base + L.off_c1);
-    float* e1 = reinterpret_cast<float*>(base + L.off_e1);
-    float* r1 = reinterpret_cast<float*>(base + L.off_r1);
-    float* c2 = reinterpret_cast<float*>(base + L.off_c2);
-    float* e2 = reinterpret_cast<float*>(base + L.off_e2);
-    float* r2 = reinterpret_cast<float*>(base + L.off_r2);
-    photon_build_l1_steps_kernel<<<(unsigned) L.max_l1, 128, 0, st>>>(pooled, steps, nq, max_blocks, c1, e1, r1);
-    photon_build_l2_steps_kernel<<<(unsigned) L.max_l2, 128, 0, st>>>(c1, e1, r1, steps, nq, max_blocks, c2, e2, r2);
-    if (cudaGetLastError() != cudaSuccess) return false;
-    return qsa_block_scores_photon(pooled, dead, q_idx, steps, nq, nq_cap, max_blocks, cap, s, scores,
-                                   scratch_ptr, scratch_bytes, stream, -1);
+bool qsa_block_scores_photon_auto(const float*, const float*, const float*, const int32_t*,
+                                  int64_t, int64_t, int64_t, const QsaShapes&, float*, void*) {
+    // The old device-global buffer was released from its host mutex before
+    // asynchronous kernels finished. Other streams could overwrite it or grow
+    // and free it; graph capture also outlives a host-side lock. Decline this
+    // ownership-free API and let its caller run the baseline scorer. PHOTON is
+    // still available through explicit caller-owned state/work or scratch APIs.
+    return false;
 }
 
 #else  // __HIPCC__: PHOTON kernels are CUDA-only

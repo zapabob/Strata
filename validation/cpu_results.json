@@ -1,0 +1,166 @@
+{
+  "schema": 1,
+  "scope": "CPU header execution, production CUDA scalar helpers under host emulation, IEEE contract checks",
+  "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
+  "suites": [
+    {
+      "name": "adversarial_reference",
+      "compile": {
+        "command": [
+          "/usr/bin/g++",
+          "-std=c++17",
+          "-O2",
+          "-UNDEBUG",
+          "-fno-fast-math",
+          "-frounding-math",
+          "-ffp-contract=off",
+          "-I/workspace/scratch/2b3edec75171/hyper_photon_fix_20261207/work/engine/include",
+          "-I/tmp/hyper_photon_regression_krteyzoi",
+          "/workspace/scratch/2b3edec75171/hyper_photon_fix_20261207/work/tests/hyper_photon/adversarial_reference.cpp",
+          "-o",
+          "/tmp/hyper_photon_regression_krteyzoi/adversarial_reference"
+        ],
+        "exit_code": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "status": "passed",
+      "run": {
+        "command": [
+          "/tmp/hyper_photon_regression_krteyzoi/adversarial_reference"
+        ],
+        "exit_code": 0,
+        "stdout": "PASS cancellation_upper_two_points/spacetime/first\nPASS cancellation_upper_two_points/spacetime/cached1\nPASS cancellation_upper_two_points/spacetime/cached2\nPASS cancellation_upper_two_points/cstar\nPASS cancellation_lower_two_points/spacetime/first\nPASS cancellation_lower_two_points/spacetime/cached1\nPASS cancellation_lower_two_points/spacetime/cached2\nPASS cancellation_lower_two_points/cstar\nPASS cancellation_upper_off_axis/spacetime/first\nPASS cancellation_upper_off_axis/spacetime/cached1\nPASS cancellation_upper_off_axis/spacetime/cached2\nPASS cancellation_upper_off_axis/cstar\nPASS cancellation_lower_off_axis/spacetime/first\nPASS cancellation_lower_off_axis/spacetime/cached1\nPASS cancellation_lower_off_axis/spacetime/cached2\nPASS cancellation_lower_off_axis/cstar\nPASS finite_score_squared_norm_overflow/spacetime/first\nPASS finite_score_squared_norm_overflow/spacetime/cached1\nPASS finite_score_squared_norm_overflow/spacetime/cached2\nPASS finite_score_squared_norm_overflow/cstar\nPASS nonnegative_large_tie_min_id/spacetime/first\nPASS nonnegative_large_tie_min_id/spacetime/cached1\nPASS nonnegative_large_tie_min_id/spacetime/cached2\nPASS nonnegative_large_tie_min_id/cstar\nPASS rounded_subset_query/spacetime/first\nPASS rounded_subset_query/spacetime/cached1\nPASS rounded_subset_query/spacetime/cached2\nPASS rounded_subset_query/cstar\nPASS appended_keys\nPASS mutated_keys_same_pointer\nPASS changing_query_sequence/0\nPASS changing_query_sequence/1\nPASS changing_query_sequence/2\nPASS changing_query_sequence/3\nPASS changing_query_sequence/4\nPASS changing_query_sequence/5\nPASS changing_query_sequence/6\nPASS changing_query_sequence/7\nPASS changing_query_sequence/8\nPASS changing_query_sequence/9\nPASS changing_query_sequence/10\nPASS changing_query_sequence/11\nRESULT checks=42 failures=0\n",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "cpu_regression",
+      "compile": {
+        "command": [
+          "/usr/bin/g++",
+          "-std=c++17",
+          "-O2",
+          "-UNDEBUG",
+          "-fno-fast-math",
+          "-frounding-math",
+          "-ffp-contract=off",
+          "-I/workspace/scratch/2b3edec75171/hyper_photon_fix_20261207/work/engine/include",
+          "-I/tmp/hyper_photon_regression_krteyzoi",
+          "/workspace/scratch/2b3edec75171/hyper_photon_fix_20261207/work/tests/hyper_photon/cpu_regression.cpp",
+          "-o",
+          "/tmp/hyper_photon_regression_krteyzoi/cpu_regression"
+        ],
+        "exit_code": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "status": "passed",
+      "run": {
+        "command": [
+          "/tmp/hyper_photon_regression_krteyzoi/cpu_regression"
+        ],
+        "exit_code": 0,
+        "stdout": "PRUNING N=128 capsule_l0=16 temporal_l0=16 temporal_groups=7 cstar_l0=16 spectral_l0=16 (snapshot validation still reads keys)\nRESULT checks=1047 failures=0\n",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "cuda_host_regression",
+      "compile": {
+        "command": [
+          "/usr/bin/g++",
+          "-std=c++17",
+          "-O2",
+          "-UNDEBUG",
+          "-fno-fast-math",
+          "-frounding-math",
+          "-ffp-contract=off",
+          "-I/workspace/scratch/2b3edec75171/hyper_photon_fix_20261207/work/engine/include",
+          "-I/tmp/hyper_photon_regression_krteyzoi",
+          "/workspace/scratch/2b3edec75171/hyper_photon_fix_20261207/work/tests/hyper_photon/cuda_host_regression.cpp",
+          "-o",
+          "/tmp/hyper_photon_regression_krteyzoi/cuda_host_regression"
+        ],
+        "exit_code": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "status": "passed",
+      "run": {
+        "command": [
+          "/tmp/hyper_photon_regression_krteyzoi/cuda_host_regression"
+        ],
+        "exit_code": 0,
+        "stdout": "PASS: production CUDA scalar bounds; cancellation/subset/radius/overflow/FTZ/threshold/DoSA; 128 deterministic stress groups.\nCPU warp models passed; actual CUDA kernels have NOT run in this test.\n",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "deploy_value_skip_ieee",
+      "compile": {
+        "command": [
+          "/usr/bin/g++",
+          "-std=c++17",
+          "-O2",
+          "-UNDEBUG",
+          "-fno-fast-math",
+          "-frounding-math",
+          "-ffp-contract=off",
+          "-I/workspace/scratch/2b3edec75171/hyper_photon_fix_20261207/work/engine/include",
+          "-I/tmp/hyper_photon_regression_krteyzoi",
+          "/workspace/scratch/2b3edec75171/hyper_photon_fix_20261207/work/tests/hyper_photon/deploy_value_skip_ieee.cpp",
+          "-o",
+          "/tmp/hyper_photon_regression_krteyzoi/deploy_value_skip_ieee"
+        ],
+        "exit_code": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "status": "passed",
+      "run": {
+        "command": [
+          "/tmp/hyper_photon_regression_krteyzoi/deploy_value_skip_ieee"
+        ],
+        "exit_code": 0,
+        "stdout": "12 IEEE value-skip contract checks, 0 failures\n",
+        "stderr": ""
+      }
+    }
+  ],
+  "cuda_device": {
+    "status": "not_run",
+    "reason": "Use --cuda on a CUDA development machine."
+  },
+  "windows_deployment": {
+    "status": "not_run",
+    "reason": "Use --powershell on Windows; tests never install production files."
+  },
+  "full_engine_build": {
+    "status": "not_run",
+    "reason": "Requires the complete matching Strata checkout and its build configuration."
+  },
+  "source_sha256": {
+    "deploy_strata_v01110.ps1": "51abdff19a093faa11ab1a5c84dba8e470f69f8913f3101a816f96840b9cd880",
+    "engine/include/strata/kernels/hyper_photon_spacetime.hpp": "b44f949fdf2557f9526bca46661f18d2b0531e058c5568d4f79df50d1eefe996",
+    "engine/include/strata/kernels/photon_cpu_bounds.hpp": "71e2d714344eafcbf3eb7905b4481e4c38de63724eb58e9e882c690c50f89e20",
+    "engine/include/strata/kernels/photon_cstar_nckart.hpp": "328d530be332228a95784b427c49fc794ade33cb92da832537003403561acbe3",
+    "engine/include/strata/kernels/photon_kv_hierarchy.hpp": "f13d22c750c7d8cecc6991ec5c6d3f126e7e76a783dba916c3f0db3d74f39baf",
+    "engine/include/strata/kernels/photon_retrofit.hpp": "0c08438989d65fb4f2deb3b4ef67e6a9fc4111114c02c93fc25f25419e1996fb",
+    "engine/include/strata/kernels/photon_spectral_qmc.hpp": "3d29a552e7c977eaffc7113c6729b6ebd27ab800cd48795e6e62b04179b24ac5",
+    "engine/include/strata/kernels/qsa_select.hpp": "a0ac218e3e2447e454697e9893488d6e4c85f9b0a9706055d34e735ad45f952c",
+    "engine/src/kernels/cuda/qsa_decode_attn.cu": "29c52bcc9b96147440151103ff541d3255603b58b3ced34aa3322e603d920c77",
+    "engine/src/kernels/cuda/qsa_select.cu": "f27ce07127dc6bb6917941ae1d8c1cb362bf9341b81de23cf6278e46a9234b43",
+    "tests/hyper_photon/adversarial_reference.cpp": "87a9eb52d330ec0efc47b747f61a41f71c5fadcf9fbe61c5bcc8845213d8589b",
+    "tests/hyper_photon/cpu_regression.cpp": "8f1f7b68ed785ac66c81ae87a497a5a44fe609f54f42c9f16bd89b0e2e3012ed",
+    "tests/hyper_photon/cuda_extract.py": "15406666abcd9b2e504496a7348090e8b4d545a35601571f3eeafe5982166f12",
+    "tests/hyper_photon/cuda_host_regression.cpp": "c8886140faff79173a223dc9aff0cda9a8d08cd6c39eb7ecc343ba0a45dcf5cf",
+    "tests/hyper_photon/cuda_regression.cu": "a55418d1a34037beb3c7ab607bb9581629f00d854ca915dd6bedc7559adb5b86",
+    "tests/hyper_photon/deploy_failure_injection.ps1": "a9969b90c78f21299fc2ae2edfca54fa95a5868fc6e040cf406bc5061085969f",
+    "tests/hyper_photon/deploy_value_skip_ieee.cpp": "025c4df60a739e714901854827b7b3ced978df102abde336abca567876b25843",
+    "tests/hyper_photon/run_regressions.py": "30127cf378f708654aea8d5c098c6a8086d7652ed276774d256369389f8a77ac"
+  },
+  "sources_unchanged_during_run": true,
+  "requested_suites_passed": true,
+  "hardware_validation_complete": false
+}

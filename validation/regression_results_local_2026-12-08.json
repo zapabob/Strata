@@ -1,0 +1,249 @@
+{
+  "schema": 1,
+  "scope": "CPU header execution, production CUDA scalar helpers under host emulation, IEEE contract checks",
+  "compiler": "clang version 22.1.8 (https://github.com/llvm/llvm-project ca7933e47d3a3451d81e72ac174dcb5aa28b59d1)",
+  "suites": [
+    {
+      "name": "adversarial_reference",
+      "compile": {
+        "command": [
+          "C:\\Program Files\\LLVM\\bin\\clang++.exe",
+          "-std=c++17",
+          "-O2",
+          "-UNDEBUG",
+          "-fno-fast-math",
+          "-frounding-math",
+          "-ffp-contract=off",
+          "-IC:\\Users\\downl\\Documents\\ChatGPT\\Strata\\engine\\include",
+          "-IC:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_5w05ofsm",
+          "C:\\Users\\downl\\Documents\\ChatGPT\\Strata\\tests\\hyper_photon\\adversarial_reference.cpp",
+          "-o",
+          "C:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_5w05ofsm\\adversarial_reference.exe"
+        ],
+        "exit_code": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "status": "passed",
+      "run": {
+        "command": [
+          "C:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_5w05ofsm\\adversarial_reference.exe"
+        ],
+        "exit_code": 0,
+        "stdout": "PASS cancellation_upper_two_points/spacetime/first\nPASS cancellation_upper_two_points/spacetime/cached1\nPASS cancellation_upper_two_points/spacetime/cached2\nPASS cancellation_upper_two_points/cstar\nPASS cancellation_lower_two_points/spacetime/first\nPASS cancellation_lower_two_points/spacetime/cached1\nPASS cancellation_lower_two_points/spacetime/cached2\nPASS cancellation_lower_two_points/cstar\nPASS cancellation_upper_off_axis/spacetime/first\nPASS cancellation_upper_off_axis/spacetime/cached1\nPASS cancellation_upper_off_axis/spacetime/cached2\nPASS cancellation_upper_off_axis/cstar\nPASS cancellation_lower_off_axis/spacetime/first\nPASS cancellation_lower_off_axis/spacetime/cached1\nPASS cancellation_lower_off_axis/spacetime/cached2\nPASS cancellation_lower_off_axis/cstar\nPASS finite_score_squared_norm_overflow/spacetime/first\nPASS finite_score_squared_norm_overflow/spacetime/cached1\nPASS finite_score_squared_norm_overflow/spacetime/cached2\nPASS finite_score_squared_norm_overflow/cstar\nPASS nonnegative_large_tie_min_id/spacetime/first\nPASS nonnegative_large_tie_min_id/spacetime/cached1\nPASS nonnegative_large_tie_min_id/spacetime/cached2\nPASS nonnegative_large_tie_min_id/cstar\nPASS rounded_subset_query/spacetime/first\nPASS rounded_subset_query/spacetime/cached1\nPASS rounded_subset_query/spacetime/cached2\nPASS rounded_subset_query/cstar\nPASS appended_keys\nPASS mutated_keys_same_pointer\nPASS changing_query_sequence/0\nPASS changing_query_sequence/1\nPASS changing_query_sequence/2\nPASS changing_query_sequence/3\nPASS changing_query_sequence/4\nPASS changing_query_sequence/5\nPASS changing_query_sequence/6\nPASS changing_query_sequence/7\nPASS changing_query_sequence/8\nPASS changing_query_sequence/9\nPASS changing_query_sequence/10\nPASS changing_query_sequence/11\nRESULT checks=42 failures=0\n",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "cpu_regression",
+      "compile": {
+        "command": [
+          "C:\\Program Files\\LLVM\\bin\\clang++.exe",
+          "-std=c++17",
+          "-O2",
+          "-UNDEBUG",
+          "-fno-fast-math",
+          "-frounding-math",
+          "-ffp-contract=off",
+          "-IC:\\Users\\downl\\Documents\\ChatGPT\\Strata\\engine\\include",
+          "-IC:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_5w05ofsm",
+          "C:\\Users\\downl\\Documents\\ChatGPT\\Strata\\tests\\hyper_photon\\cpu_regression.cpp",
+          "-o",
+          "C:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_5w05ofsm\\cpu_regression.exe"
+        ],
+        "exit_code": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "status": "passed",
+      "run": {
+        "command": [
+          "C:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_5w05ofsm\\cpu_regression.exe"
+        ],
+        "exit_code": 0,
+        "stdout": "PRUNING N=128 capsule_l0=16 temporal_l0=16 temporal_groups=7 cstar_l0=16 spectral_l0=16 (snapshot validation still reads keys)\nRESULT checks=1047 failures=0\n",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "cuda_host_regression",
+      "compile": {
+        "command": [
+          "C:\\Program Files\\LLVM\\bin\\clang++.exe",
+          "-std=c++17",
+          "-O2",
+          "-UNDEBUG",
+          "-fno-fast-math",
+          "-frounding-math",
+          "-ffp-contract=off",
+          "-IC:\\Users\\downl\\Documents\\ChatGPT\\Strata\\engine\\include",
+          "-IC:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_5w05ofsm",
+          "C:\\Users\\downl\\Documents\\ChatGPT\\Strata\\tests\\hyper_photon\\cuda_host_regression.cpp",
+          "-o",
+          "C:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_5w05ofsm\\cuda_host_regression.exe"
+        ],
+        "exit_code": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "status": "passed",
+      "run": {
+        "command": [
+          "C:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_5w05ofsm\\cuda_host_regression.exe"
+        ],
+        "exit_code": 0,
+        "stdout": "PASS: production CUDA scalar bounds; cancellation/subset/radius/overflow/FTZ/threshold/DoSA; 128 deterministic stress groups.\nCPU warp models passed; actual CUDA kernels have NOT run in this test.\n",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "deploy_value_skip_ieee",
+      "compile": {
+        "command": [
+          "C:\\Program Files\\LLVM\\bin\\clang++.exe",
+          "-std=c++17",
+          "-O2",
+          "-UNDEBUG",
+          "-fno-fast-math",
+          "-frounding-math",
+          "-ffp-contract=off",
+          "-IC:\\Users\\downl\\Documents\\ChatGPT\\Strata\\engine\\include",
+          "-IC:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_5w05ofsm",
+          "C:\\Users\\downl\\Documents\\ChatGPT\\Strata\\tests\\hyper_photon\\deploy_value_skip_ieee.cpp",
+          "-o",
+          "C:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_5w05ofsm\\deploy_value_skip_ieee.exe"
+        ],
+        "exit_code": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "status": "passed",
+      "run": {
+        "command": [
+          "C:\\Users\\downl\\AppData\\Local\\Temp\\hyper_photon_regression_5w05ofsm\\deploy_value_skip_ieee.exe"
+        ],
+        "exit_code": 0,
+        "stdout": "12 IEEE value-skip contract checks, 0 failures\n",
+        "stderr": ""
+      }
+    }
+  ],
+  "cuda_device": {
+    "status": "not_run",
+    "reason": "Use --cuda on a CUDA development machine."
+  },
+  "windows_deployment": {
+    "status": "passed",
+    "run": {
+      "command": [
+        "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "-NoProfile",
+        "-File",
+        "C:\\Users\\downl\\Documents\\ChatGPT\\Strata\\tests\\hyper_photon\\deploy_failure_injection.ps1"
+      ],
+      "exit_code": 0,
+      "stdout": "Creating an isolated review worktree.\nConfiguring a new build with the caller-supplied settings.\nBuilding the review executable.\nReview worktree retained: C:\\Users\\downl\\AppData\\Local\\Temp\\strata-deploy-tests-9f7f28a09c114d5086d85728d168ae4d\\default-build-only\\review\\source\nReview report: C:\\Users\\downl\\AppData\\Local\\Temp\\strata-deploy-tests-9f7f28a09c114d5086d85728d168ae4d\\default-build-only\\review\\review-report.json\nCompleted: built-for-review. No commit, push, tag, or release was created.\nPASS default-build-only\n警告: -SkipPush is retained for compatibility. This script never publishes, with or without it.\nCreating an isolated review worktree.\nConfiguring a new build with the caller-supplied settings.\nBuilding the review executable.\nReview worktree retained: C:\\Users\\downl\\AppData\\Local\\Temp\\strata-deploy-tests-9f7f28a09c114d5086d85728d168ae4d\\skip-push-compatibility\\review\\source\nReview report: C:\\Users\\downl\\AppData\\Local\\Temp\\strata-deploy-tests-9f7f28a09c114d5086d85728d168ae4d\\skip-push-compatibility\\review\\review-report.json\nCompleted: built-for-review. No commit, push, tag, or release was created.\nPASS skip-push-compatibility\nPASS resolve\nCreating an isolated review worktree.\nReview worktree retained: C:\\Users\\downl\\AppData\\Local\\Temp\\strata-deploy-tests-9f7f28a09c114d5086d85728d168ae4d\\worktree\\review\\source\nReview report: C:\\Users\\downl\\AppData\\Local\\Temp\\strata-deploy-tests-9f7f28a09c114d5086d85728d168ae4d\\worktree\\review\\review-report.json\nPASS worktree\nCreating an isolated review worktree.\nReview worktree retained: C:\\Users\\downl\\AppData\\Local\\Temp\\strata-deploy-tests-9f7f28a09c114d5086d85728d168ae4d\\preflight\\review\\source\nReview report: C:\\Users\\downl\\AppData\\Local\\Temp\\strata-deploy-tests-9f7f28a09c114d5086d85728d168ae4d\\preflight\\review\\review-report.json\nPASS preflight\nCreating an isolated review worktree.\nReview worktree retained: C:\\Users\\downl\\AppData\\Local\\Temp\\strata-deploy-tests-9f7f28a09c114d5086d85728d168ae4d\\apply\\review\\source\nReview report: C:\\Users\\downl\\AppData\\Local\\Temp\\strata-deploy-tests-9f7f28a09c114d5086d85728d168ae4d\\apply\\review\\review-report.json\nPASS apply\nCreating an isolated review worktree.\nConfiguring a new build with the caller-supplied settings.\nReview worktree retained: C:\\Users\\downl\\AppData\\Local\\Temp\\strata-deploy-tests-9f7f28a09c114d5086d85728d168ae4d\\configure\\review\\source\nReview report: C:\\Users\\downl\\AppData\\Local\\Temp\\strata-deploy-tests-9f7f28a09c114d5086d85728d168ae4d\\configure\\review\\review-report.json\nPASS configure\nCreating an isolated review worktree.\nConfiguring a new build with the caller-supplied settings.\nBuilding the review executable.\nReview worktree retained: C:\\Users\\downl\\AppData\\Local\\Temp\\strata-deploy-tests-9f7f28a09c114d5086d85728d168ae4d\\build\\review\\source\nReview report: C:\\Users\\downl\\AppData\\Local\\Temp\\strata-deploy-tests-9f7f28a09c114d5086d85728d168ae4d\\build\\review\\review-report.json\nPASS build\nPASS dirty\nCreating an isolated review worktree.\nReview worktree retained: C:\\Users\\downl\\AppData\\Local\\Temp\\strata-deploy-tests-9f7f28a09c114d5086d85728d168ae4d\\missing-cmakelists\\review\\source\nReview report: C:\\Users\\downl\\AppData\\Local\\Temp\\strata-deploy-tests-9f7f28a09c114d5086d85728d168ae4d\\missing-cmakelists\\review\\review-report.json\nPASS missing-cmakelists\nCreating an isolated review worktree.\nConfiguring a new build with the caller-supplied settings.\nReview worktree retained: C:\\Users\\downl\\AppData\\Local\\Temp\\strata-deploy-tests-9f7f28a09c114d5086d85728d168ae4d\\wrong-cache-source\\review\\source\nReview report: C:\\Users\\downl\\AppData\\Local\\Temp\\strata-deploy-tests-9f7f28a09c114d5086d85728d168ae4d\\wrong-cache-source\\review\\review-report.json\nPASS wrong-cache-source\nCreating an isolated review worktree.\nConfiguring a new build with the caller-supplied settings.\nReview worktree retained: C:\\Users\\downl\\AppData\\Local\\Temp\\strata-deploy-tests-9f7f28a09c114d5086d85728d168ae4d\\configure-old-exe\\review\\source\nReview report: C:\\Users\\downl\\AppData\\Local\\Temp\\strata-deploy-tests-9f7f28a09c114d5086d85728d168ae4d\\configure-old-exe\\review\\review-report.json\nPASS configure-old-exe\nCreating an isolated review worktree.\nConfiguring a new build with the caller-supplied settings.\nBuilding the review executable.\nReview worktree retained: C:\\Users\\downl\\AppData\\Local\\Temp\\strata-deploy-tests-9f7f28a09c114d5086d85728d168ae4d\\missing-binary\\review\\source\nReview report: C:\\Users\\downl\\AppData\\Local\\Temp\\strata-deploy-tests-9f7f28a09c114d5086d85728d168ae4d\\missing-binary\\review\\review-report.json\nPASS missing-binary\nPASS old-build-dir\nPASS redirect-source\nPASS artifact-escape\nCreating an isolated review worktree.\nConfiguring a new build with the caller-supplied settings.\nBuilding the review executable.\nReview worktree retained: C:\\Users\\downl\\AppData\\Local\\Temp\\strata-deploy-tests-9f7f28a09c114d5086d85728d168ae4d\\manifest-mismatch\\review\\source\nReview report: C:\\Users\\downl\\AppData\\Local\\Temp\\strata-deploy-tests-9f7f28a09c114d5086d85728d168ae4d\\manifest-mismatch\\review\\review-report.json\nPASS manifest-mismatch\nCreating an isolated review worktree.\nConfiguring a new build with the caller-supplied settings.\nBuilding the review executable.\nReview worktree retained: C:\\Users\\downl\\AppData\\Local\\Temp\\strata-deploy-tests-9f7f28a09c114d5086d85728d168ae4d\\manifest-replace-locked\\review\\source\nReview report: C:\\Users\\downl\\AppData\\Local\\Temp\\strata-deploy-tests-9f7f28a09c114d5086d85728d168ae4d\\manifest-replace-locked\\review\\review-report.json\nPASS manifest-replace-locked\nCreating an isolated review worktree.\nConfiguring a new build with the caller-supplied settings.\nBuilding the review executable.\nReview worktree retained: C:\\Users\\downl\\AppData\\Local\\Temp\\strata-deploy-tests-9f7f28a09c114d5086d85728d168ae4d\\explicit-install\\review\\source\nReview report: C:\\Users\\downl\\AppData\\Local\\Temp\\strata-deploy-tests-9f7f28a09c114d5086d85728d168ae4d\\explicit-install\\review\\review-report.json\nCompleted: built-and-installed. No commit, push, tag, or release was created.\nPASS explicit-install\n19 deployment failure-injection cases passed.\n",
+      "stderr": ""
+    }
+  },
+  "full_engine_build": {
+    "status": "not_run",
+    "reason": "Requires the complete matching Strata checkout and its build configuration."
+  },
+  "source_sha256": {
+    "deploy_strata_v01110.ps1": "817aebb3131df3d851a9320492886ef6a6081258cfaaa9f731a37fecb714ccdd",
+    "engine\\include\\strata\\kernels\\bf16_bits.hpp": "641cad7a2a95a5a7e452e0f859fa99e0a99c05cb7c3a8f87f49164310e6d6b63",
+    "engine\\include\\strata\\kernels\\bf16_gemv.hpp": "315bdc3b5c73c74f8e2305617284f8990eefe08e2799531e0e73da2a7ff110dd",
+    "engine\\include\\strata\\kernels\\cvec.hpp": "d35c8fb25eeed1cc6ff710e70dbf43c55958baeb18affd10f5427aa0b7a5f183",
+    "engine\\include\\strata\\kernels\\dense_i8_tc.hpp": "4765fb2b08cd96ca06f31839de373450556cd1f2ae91feac4de4a73be98c6587",
+    "engine\\include\\strata\\kernels\\dequant_bf16.hpp": "12ca188deadad32ecc9479fdebbe020a28455f0179ff7cbcd7411fcbf19be2e1",
+    "engine\\include\\strata\\kernels\\dequant_s2.hpp": "ecdeb8eb3d82f059e2ea06db011a70dfcda6b4b260b811be48fd99354ff00bee",
+    "engine\\include\\strata\\kernels\\dflash2.hpp": "ab853ae766709e14cd9348938910fc7c561ef6b2bf6fd2353c6531a8da025336",
+    "engine\\include\\strata\\kernels\\dp4a.hpp": "77dd0625ee95736cf6ce9a13ab001f08afcf5d9752d280773f83e94fd6572f9e",
+    "engine\\include\\strata\\kernels\\elementwise.hpp": "cc01031104a56285d6704f947f4d2b264753e2a65ec287120fcb1b7dad13f6b9",
+    "engine\\include\\strata\\kernels\\f16_bits.hpp": "d68d3a559eff673d9a1a033e1bd4712547f550dcb7f3ac367ce537732b278dd9",
+    "engine\\include\\strata\\kernels\\fuse_decode.hpp": "5dacd9a9c8847b2d2c0dd87c8c0de139e038ad4a016ed342de87c98eb03623c1",
+    "engine\\include\\strata\\kernels\\fused_gdn.hpp": "5c7cf6677c9a1df1d3f2877aed36227deefb47b839d711fd7c3c25448a3f77d0",
+    "engine\\include\\strata\\kernels\\fused_gr.hpp": "68cb0c1d4880b425f89bff2ea4461d1d12dcf580717e5f68d723111d27db01a5",
+    "engine\\include\\strata\\kernels\\gdn.hpp": "b540225582bd59f513c60cd84955a6b33925b6b2a7fda9393b3d2c7d09d147c2",
+    "engine\\include\\strata\\kernels\\gdn_pairing.hpp": "4ac64288b7eea46f262cf4e21358564789322fa25aef21cc4816fe6783a1c7d7",
+    "engine\\include\\strata\\kernels\\gfx_arch.hpp": "0330322bc5b6b954611dc6631e60b462b232a340afdd84645cc1d90d70014cbe",
+    "engine\\include\\strata\\kernels\\gr.hpp": "a9dcd4f01a09ea98fa6bea37ff59625e0c7c0b477f5366b92c3c50531a3750d1",
+    "engine\\include\\strata\\kernels\\hip_unsloth_dp4a.hpp": "4cfc7be0efd2cdde4b78b9e5d6956d5d5da8871dd84d69a02a634436bf63a986",
+    "engine\\include\\strata\\kernels\\hip_unsloth_wmma.hpp": "e38b02b3e1f117512ecf398d5d8f89d4e477b4c0c91291d7f0c2ccec45cf8c26",
+    "engine\\include\\strata\\kernels\\hyper_photon_spacetime.hpp": "dcb72ac511c292da1f1bf28a957c08b82d6605154f987d5f8d50a6a57e80c430",
+    "engine\\include\\strata\\kernels\\i8_expert_rule.hpp": "83296b8fb6ecf6d3bcf72fcd139d15194814ed5b2bd9c7611a75fcb93f104984",
+    "engine\\include\\strata\\kernels\\iq_kernels.hpp": "7f699b023fddc44224959bdba809dc4f41d424398cba098c0b1964204a6018f8",
+    "engine\\include\\strata\\kernels\\kv_fp8.hpp": "01dde7547e9ce228fbc09c75cafc4d4b2ea1b320021451bedd376ef95716022b",
+    "engine\\include\\strata\\kernels\\kv_q4.hpp": "aae15d84b6c5ed0798890a3cd6b96d981326f7eb8ba526e0031428bc8b49c051",
+    "engine\\include\\strata\\kernels\\kv_q8.hpp": "a387ad25fe13c95d5195fd4d3bb7db22dc68e1370c84ccc2d342ddadeef976ee",
+    "engine\\include\\strata\\kernels\\kv_stream.hpp": "1836804acc0a37b34e29f083c105dd65889147ab4d8d1b5c5ba161f7b6e485dd",
+    "engine\\include\\strata\\kernels\\loop_adapter.hpp": "7eff97ad50a2e91a5ecd9f3634b6487dbab687dca13b1e02d7108db15d9cb34a",
+    "engine\\include\\strata\\kernels\\megakernel.hpp": "3e139bec6cde30ca335264f3dfb05c5def2977a645052abee0d16cf5e1a1226b",
+    "engine\\include\\strata\\kernels\\mla_latent_attn.hpp": "70d34dca16b1f4756a5efb37bbc788f9a6e2aed7d5a01ea0db24e2433fc1bc5a",
+    "engine\\include\\strata\\kernels\\mrope.hpp": "3702ab05f3a6d8f41b04c43feef1159f6631e231f5e23ccaa93752c4bf12143b",
+    "engine\\include\\strata\\kernels\\native_flash_attn.hpp": "45c9224b670b833c1a86ceb4a0328c66c1658d0916334da1ee37f98fa7eaf47e",
+    "engine\\include\\strata\\kernels\\native_gdn.hpp": "22efd358e0e34234251f16342b48906de5295eccc9722b940861ea8448df7b0f",
+    "engine\\include\\strata\\kernels\\native_gdn_preprocess.hpp": "65702c36beb74b89befb27603ec3c532de18c3c68dc012ad456738b44b7d07ff",
+    "engine\\include\\strata\\kernels\\native_gr_norm.hpp": "6bd6917ffd3e2827f64590f82fb9e665ce4969183bc2d4cfae6fbffe6e89fe9a",
+    "engine\\include\\strata\\kernels\\native_gr_postops.hpp": "1df3b3db594307c1c0538fb0a77e91e9c218d1b78125eefda497e7742dd85041",
+    "engine\\include\\strata\\kernels\\native_mmvq.hpp": "d8544f769bb188443e246f44acc535db37c6af24cf6b7d932685b9796779c865",
+    "engine\\include\\strata\\kernels\\native_moe.hpp": "405e03e3e50658552b7ea4bcbb40040960080d2e629a493bed0db2e447af4ae5",
+    "engine\\include\\strata\\kernels\\native_ple_postops.hpp": "5f4dca820c04ce627ac538cd040b90ba3b2552d5594f3c44f2f798360fa3d0f3",
+    "engine\\include\\strata\\kernels\\native_qsa.hpp": "76a1940510ed4f86ee55788bc4823ace9f8ac8f613168eddecc32abc0686d7cf",
+    "engine\\include\\strata\\kernels\\native_qsa_indexer.hpp": "46862458f7f65cb1bb5ef2e2f19f2bc3d946b6daf8b86ea8d7e429820875883d",
+    "engine\\include\\strata\\kernels\\native_qsa_score.hpp": "17d5b45cbafaa28337aea98c1fb83a373a97a6d1d9b9c8596074e103e6a776f1",
+    "engine\\include\\strata\\kernels\\native_rope.hpp": "eeddd405d4ed267b59adef30a370ba226a7cbf44ff74e2c92c09a45204bbc9b9",
+    "engine\\include\\strata\\kernels\\native_router.hpp": "d8b0cf745c10b8b5532180df4f45281b499d86c58162396a0568569800b58bb6",
+    "engine\\include\\strata\\kernels\\ngram.hpp": "a71dd51777053585bcc62ccd614e4583253c105545da5ede1bc19440e328e124",
+    "engine\\include\\strata\\kernels\\nvfp4_decode_sm120.hpp": "eee15652d3a80d052a125dacb00b38dac4d2b4d2227cc1965f7c12d6019ff351",
+    "engine\\include\\strata\\kernels\\pdl.hpp": "9f72d709663a1a2f13eb3c46a0b4fd7a367c4cc938bac5a27834dc1415e65f08",
+    "engine\\include\\strata\\kernels\\photon_cpu_bounds.hpp": "b921b701d5192c8586ef93bfd81c8b4583a4240a550bed4df65324d4b4ba8a38",
+    "engine\\include\\strata\\kernels\\photon_cstar_nckart.hpp": "68a88816ce7973ff54c61aa8cec1b4030a40072626d63cbdf738553deaf2c07f",
+    "engine\\include\\strata\\kernels\\photon_kv_hierarchy.hpp": "c74c99298d553f4b57bd033617d965a57c9aa42782658aaff52d756a7b776b6b",
+    "engine\\include\\strata\\kernels\\photon_retrofit.hpp": "b3191e330b5dcce13ec3b952ae7df0e43b2789912e45ed852fc04f6e05970832",
+    "engine\\include\\strata\\kernels\\photon_spectral_qmc.hpp": "4f2001b58b00f4141e7a8873d5d7a5e1dc93241ea4685c58ecdbb8703371f7c9",
+    "engine\\include\\strata\\kernels\\ple.hpp": "e8e37d78c391169badcc6e2f27a6629f6da2be06c68401dc8cf8b03471144ec1",
+    "engine\\include\\strata\\kernels\\q36_prompt_route.hpp": "e5db8bdc196425bf6f49ff4d4e8e7b2864bb12c9c1503ff938e5a63522a58fb2",
+    "engine\\include\\strata\\kernels\\q8_1_finite.hpp": "6e0cd7756407930e01a2e3f29976eb6c9a69c62cb0976e0ff201317fe98bcd92",
+    "engine\\include\\strata\\kernels\\qsa.hpp": "9304e9ca02432b37a5a1102892dfb7990cdd7a8d94e71555bb07cfd32c0c4d25",
+    "engine\\include\\strata\\kernels\\qsa_batch_check.hpp": "c712465ac296e0166b934b83bf0f62e78f39c28590d81256fa9bb4263be96648",
+    "engine\\include\\strata\\kernels\\qsa_decode_attn.hpp": "aa3c470bfd89ddc6bf7c022ff3244e4726a9cff503df7f3ba53d8d961dd6f124",
+    "engine\\include\\strata\\kernels\\qsa_pattn.hpp": "0b6d3337d7779005bab6b206475408c2f4937eb0dcffe26717aa23210ea4fd16",
+    "engine\\include\\strata\\kernels\\qsa_prompt_attn.hpp": "c3705dd1107fd4afe843bd0d409ea80c68899f73034632de39ee44a2972497f1",
+    "engine\\include\\strata\\kernels\\qsa_select.hpp": "c1a005b995cb8bb307c25d0eab529cc114032051be05761eddd47cd9ee757472",
+    "engine\\include\\strata\\kernels\\qsa_two_pass.hpp": "a02962abf940f68bc99363106e90557a4566bd4126bcf7cba757e8f24b74d0c0",
+    "engine\\include\\strata\\kernels\\qsa_two_pass_status.hpp": "1724db01758c7994cf37899ec8fdbf051864b228982f3e421a5dfa4eef3d2373",
+    "engine\\include\\strata\\kernels\\quantize_act.hpp": "4bb28ba002786950b364544776f1915435ae95005d0e7d72b38520afbca69e6e",
+    "engine\\include\\strata\\kernels\\rdna3_wddm_guard.hpp": "46ac0430a4cc71f5d1ab698e65a692ea67074220e7365cdbcac70a6fcfbcf33b",
+    "engine\\include\\strata\\kernels\\rope.hpp": "1aa8d0eefdd327dabccc6f57546f0d22ff858a4f42bf2cbf8e222311a5652a54",
+    "engine\\include\\strata\\kernels\\rope_scaling.hpp": "59dac473de272d08283f1aed1bfcc2dd940000fc0d875e597fa62363689d9654",
+    "engine\\include\\strata\\kernels\\rope_scaling_type.hpp": "b88a17fc5bf1bfb969ab4bff29f682311bdcc2a554f2ca7b4542bd3fb7e74148",
+    "engine\\include\\strata\\kernels\\rope_yarn_math.hpp": "d4acc5c2eeac6b744fc9f4f5d8e37e2883365a873ef5c056e57c62a4e05ba0b7",
+    "engine\\include\\strata\\kernels\\route_prior.hpp": "caf43f2ad98f73703bf2df95ac24c70b69720058fc4f952d0a7c00f7e372c5ff",
+    "engine\\include\\strata\\kernels\\router_top10.hpp": "3e540fc521de3beb999e4c086b3a4cff0bf70763e6d42f7292cf9505a591f140",
+    "engine\\include\\strata\\kernels\\s2_expert_grouped.hpp": "e5f596739e84b457082e9696ee3c2c83bfb1bc05a6fb340a0f8ebbf499eea712",
+    "engine\\include\\strata\\kernels\\s2_gemv.hpp": "6edef4943809f67d63d60993962505af974001363d46bd72b97b121b364827a7",
+    "engine\\include\\strata\\kernels\\s2_gemv_q8.hpp": "a4f947ef7cf24f132c013a6f06ac14485d807eb8fbb334c8677fc514313f17e8",
+    "engine\\include\\strata\\kernels\\s_gemv.hpp": "0537b60043499d6f3384f8ed36770f54aa7f218b23bf763a3d53f7fc64afc9fd",
+    "engine\\include\\strata\\kernels\\sampler.hpp": "530bfbe0d76e9ea286ed122e7bd4c3871bdc04ee90b057257a7194bcaf6aea29",
+    "engine\\include\\strata\\kernels\\shared_expert.hpp": "9d1eab95d251ce3f82c7b7ae30a5105ead27ce5b63f1b52f302f729d139070b3",
+    "engine\\include\\strata\\kernels\\verify_kernels.hpp": "d81ef4cdaccc4f7c24aeebbc40bc2765f6c8e02cb5e0a8c3ed7c3b6b24a82beb",
+    "engine\\include\\strata\\kernels\\vhead_bitplane.hpp": "45f203f115f4ebdca8625420de88bf786a1952ec5c136054fb7a91ee2f9b31ce",
+    "engine\\include\\strata\\kernels\\window_limits.hpp": "3ebe2f80d0dc946de0820db4389866f42d68fb101ba02d9c80f58b02dddb6fcd",
+    "engine\\include\\strata\\kernels\\window_start.hpp": "a38d0594ef5680bc3b30fe31aa29cec18e0b4531bde7978caef9834b0116a73b",
+    "engine\\src\\kernels\\cuda\\qsa_decode_attn.cu": "a919d0a8266bbb2a8f3631a1ab18719c2fd36092cc8e0c694c65e881c3630ff5",
+    "engine\\src\\kernels\\cuda\\qsa_select.cu": "3061059fad2b4f5dcecc0fac93e39eaac928fc42d69533e0e25449aae3cfac5c",
+    "tests\\hyper_photon\\adversarial_reference.cpp": "e72c06a9503a37888026fb32ca7af21a19251c6c2a82647ccfdde04e36bff7d9",
+    "tests\\hyper_photon\\cpu_regression.cpp": "6dd9d88cd80c4e08e429bec448ab2bfd33d5b86ce7f936d15e21c8496e2c901a",
+    "tests\\hyper_photon\\cuda_extract.py": "6982bf676b866b4b0abb93d995768b9ba757cb93256620ba675a595f446fdb8d",
+    "tests\\hyper_photon\\cuda_host_regression.cpp": "0d201e85b951b6d85f5a25fc2f1c05123b103b68bd56b3bc8a74c0d64819600e",
+    "tests\\hyper_photon\\cuda_regression.cu": "1f92f648de55a7d9221fd5c970f89c9b0ca0f20ebd826f63799018d650880a5d",
+    "tests\\hyper_photon\\deploy_failure_injection.ps1": "69b9a1e7e523a500d1da379dbe06a4ecc9c3b379c109d629f23fe1acc202b4e6",
+    "tests\\hyper_photon\\deploy_value_skip_ieee.cpp": "bbfec7768cfc8ef61f3215a05a04b29b47adff71e192626661414c963fcb8c0a",
+    "tests\\hyper_photon\\run_regressions.py": "8f2bdbcb06c5100da3ff5a668bfb1ce2fa5e30266da77f160370c71500ad99c8"
+  },
+  "sources_unchanged_during_run": true,
+  "requested_suites_passed": true,
+  "hardware_validation_complete": false
+}

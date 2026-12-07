@@ -28,6 +28,21 @@ constexpr int CHUNK = 64;        // cells per block
 constexpr int THREADS = 256;
 constexpr int WARPS = THREADS / 32;
 
+// Zero-weight V-load skipping is an explicit build-time finite-KV optimization.
+// Default builds retain every unmasked cell's FMA, including 0 * Inf/NaN.
+// Defining STRATA_ATTN_FINITE_KV_VALUE_SKIP=1 opts into a contract that decoded
+// K/V values (including quantization scales/products) are finite. Skipping an
+// FMA may still change the sign of a zero accumulator, so this is not a general
+// IEEE/bitwise-equivalence mode. NaN probabilities stay active (weight != 0).
+// This compile-time choice also applies to graph replay; no mutable host state
+// or extra CUDA call is introduced during capture. HIP keeps the baseline path.
+// See tests/hyper_photon/deploy_README.md for the contract and validation limits.
+#if !defined(__HIPCC__) && defined(STRATA_ATTN_FINITE_KV_VALUE_SKIP) && STRATA_ATTN_FINITE_KV_VALUE_SKIP == 1
+#define STRATA_ATTN_VALUE_SKIP_ENABLED 1
+#else
+#define STRATA_ATTN_VALUE_SKIP_ENABLED 0
+#endif
+
 __device__ __forceinline__ float warp_sum(float v) {
 #pragma unroll
     for (int o = 16; o > 0; o >>= 1) v += __shfl_xor_sync(0xffffffffu, v, o);
@@ -298,13 +313,13 @@ __device__ __forceinline__ void attn_chunk_body(const float* __restrict__ q, Qsa
         }
         }
     }
-#if !defined(__HIPCC__)
+#if STRATA_ATTN_VALUE_SKIP_ENABLED
     __shared__ uint32_t s_act_lo, s_act_hi;
     if (t == 0) { s_act_lo = 0u; s_act_hi = 0u; }
 #endif
     __syncthreads();
     // per-head chunk max and exp-sum: warp w handles heads w and w+8.
-    // PHOTON v5 Value-Skip: build 64-bit uniform active mask across all G heads (zero warp divergence).
+    // Optional finite-KV skip: a cell remains active if any head has nonzero/NaN weight.
     for (int h = warp; h < G; h += WARPS) {
         const float a = sp[h][lane], b = sp[h][lane + 32];
         const float m = warp_max(fmaxf(a, b));
@@ -312,8 +327,8 @@ __device__ __forceinline__ void attn_chunk_body(const float* __restrict__ q, Qsa
         const float eb = (lane + 32 < n_here && srow[lane + 32] >= 0) ? __expf(b - m) : 0.0f;
         sp[h][lane] = ea;
         sp[h][lane + 32] = eb;
-#if !defined(__HIPCC__)
-        // Exact mode: skip ONLY strictly zero weights (ea > 0.0f); never drop positive weights silently.
+#if STRATA_ATTN_VALUE_SKIP_ENABLED
+        // != retains NaNs; > would silently omit them. See the finite-KV contract above.
         const uint32_t m_lo = __ballot_sync(0xffffffffu, ea != 0.0f);
         const uint32_t m_hi = __ballot_sync(0xffffffffu, eb != 0.0f);
         if (lane == 0) {
@@ -325,7 +340,7 @@ __device__ __forceinline__ void attn_chunk_body(const float* __restrict__ q, Qsa
         if (lane == 0) { part_m[slot * G + h] = m; part_l[slot * G + h] = l; }
     }
     __syncthreads();
-#if !defined(__HIPCC__)
+#if STRATA_ATTN_VALUE_SKIP_ENABLED
     const uint64_t act_mask = ((uint64_t) s_act_hi << 32) | (uint64_t) s_act_lo;
 #else
     const uint64_t act_mask = ~0ULL;
@@ -335,7 +350,7 @@ __device__ __forceinline__ void attn_chunk_body(const float* __restrict__ q, Qsa
 #pragma unroll
     for (int h = 0; h < G; ++h) acc[h] = 0.0f;
     for (int c = 0; c < n_here; ++c) {
-        if (srow[c] < 0 || !((act_mask >> c) & 1ULL)) continue;   // masked or strictly zero weight (== 0.0f)
+        if (srow[c] < 0 || !((act_mask >> c) & 1ULL)) continue;   // baseline skips only nonresident cells
         float v;
         if constexpr (KV_MODE == 0) {
             v = __half2float(__ushort_as_half(p.v_pool[srow[c] * HD + t]));
@@ -714,13 +729,13 @@ __device__ __forceinline__ void attn_chunk_pre75_body(const float* __restrict__ 
             }
         }
     }
-#if !defined(__HIPCC__)
+#if STRATA_ATTN_VALUE_SKIP_ENABLED
     __shared__ uint32_t s_act_lo, s_act_hi;
     if (t == 0) { s_act_lo = 0u; s_act_hi = 0u; }
 #endif
     __syncthreads();
     // per-head chunk max and exp-sum: warp w handles heads w and w+8.
-    // PHOTON v5 Value-Skip: 64-bit uniform active mask skips HBM V loads where max_h weight == 0.0f (strictly exact).
+    // Same explicit finite-KV contract as attn_chunk_body; baseline keeps every resident V.
     for (int h = warp; h < G; h += WARPS) {
         const float a = sp[h][lane], b = sp[h][lane + 32];
         const float m = warp_max_x<DPP_>(fmaxf(a, b));
@@ -728,8 +743,8 @@ __device__ __forceinline__ void attn_chunk_pre75_body(const float* __restrict__ 
         const float eb = (lane + 32 < n_here && srow[lane + 32] >= 0) ? __expf(b - m) : 0.0f;
         spt[lane][h] = ea;
         spt[lane + 32][h] = eb;
-#if !defined(__HIPCC__)
-        // Exact mode: skip ONLY strictly zero weights (ea > 0.0f); never drop positive weights silently.
+#if STRATA_ATTN_VALUE_SKIP_ENABLED
+        // Every head must have exactly zero weight to omit this cell; NaNs stay active.
         const uint32_t m_lo = __ballot_sync(0xffffffffu, ea != 0.0f);
         const uint32_t m_hi = __ballot_sync(0xffffffffu, eb != 0.0f);
         if (lane == 0) {
@@ -741,7 +756,7 @@ __device__ __forceinline__ void attn_chunk_pre75_body(const float* __restrict__ 
         if (lane == 0) { part_m[slot * G + h] = m; part_l[slot * G + h] = l; }
     }
     __syncthreads();
-#if !defined(__HIPCC__)
+#if STRATA_ATTN_VALUE_SKIP_ENABLED
     const uint64_t act_mask = ((uint64_t) s_act_hi << 32) | (uint64_t) s_act_lo;
 #else
     const uint64_t act_mask = ~0ULL;
