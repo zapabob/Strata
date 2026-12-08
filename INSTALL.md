@@ -16,7 +16,7 @@
 - **注意**: FWHT 最適化パス (`HyperPhotonGroupBound`, `fwht_orthogonal_inplace`, `dual_basis_upper_bound`) はヘッダーで定義されているが、**エンジンからは未呼び出し** — 修正は防御的
 
 ### この PC での検証結果
-- 標準ベンチマーク (Q2_0, RTX 3080 + RTX 5060 Ti): TTFT 11–34 ms, First token 12–52 ms
+- 標準ベンチマーク (Q2_0, RTX 3080 + RTX 5060 Ti): performance unverified on same build as public tag（生ログがモックエンジンの固定応答で推論タイミングが null のため、数値を撤回）
 - サーバーは 127.0.0.1:8095 で稼働、API キー認証有効
 - 上書きインストール先: `C:\Users\downl\Documents\ChatGPT\Strata\terminal\engine\`
 

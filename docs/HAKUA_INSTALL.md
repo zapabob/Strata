@@ -17,7 +17,7 @@ Not published to GitHub Releases. Built from source on this PC.
 - **Note**: FWHT optimization path (`HyperPhotonGroupBound`, `fwht_orthogonal_inplace`, `dual_basis_upper_bound`) is defined in headers but **not called by engine** — fix is defensive
 
 ### Verification on This PC
-- Standard benchmark (Q2_0 on RTX 3080 + RTX 5060 Ti): TTFT 11–34 ms, First token 12–52 ms
+- Standard benchmark (Q2_0 on RTX 3080 + RTX 5060 Ti): performance unverified on same build as public tag (raw log was mock-engine fixed responses with null inference timings, so the numbers were withdrawn)
 - Server runs on 127.0.0.1:8095 with API key authentication
 - Overwrite-installed to `C:\Users\downl\Documents\ChatGPT\Strata\terminal\engine\`
 
