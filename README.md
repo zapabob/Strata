@@ -1,6 +1,6 @@
 # Hakua / Strata 0.11.10
 
-The 0.11.10 release carries the HYPER-PHOTON corrected r2v5 kernel set for this PC's two
+The 0.11.10 release carries the HYPER-PHOTON v8 ultimate 131K kernel set for this PC's two
 cards, the fork-side fixes the upstream intake had dropped, and the desktop-load hardening
 the GSQ work needed. The kernels' numerical contract, regression results, patch baselines and
 the remaining GPU/Windows checks are documented in [HYPER_PHOTON_CORRECTIONS.md](HYPER_PHOTON_CORRECTIONS.md);
