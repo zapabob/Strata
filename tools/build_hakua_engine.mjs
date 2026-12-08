@@ -2,7 +2,7 @@
 import {spawnSync} from 'node:child_process';
 import {existsSync,readFileSync,writeFileSync} from 'node:fs';
 import {resolve,join,relative} from 'node:path';
-import {nativeSources,sha256,ggmlIdentity} from '../apps/host/scripts/release-integrity.mjs';
+import {nativeSources,sha256,ggmlIdentity} from '../app/host/scripts/release-integrity.mjs';
 const root=resolve(import.meta.dirname,'..');
 const build=process.argv[2] && resolve(process.argv[2]);
 if(!build)throw new Error('Usage: node tools/build_hakua_engine.mjs <configured-build-directory> [parallelism]');
@@ -12,7 +12,7 @@ const cachePath=join(build,'CMakeCache.txt');
 const cache=readFileSync(cachePath,'utf8');
 const get=key=>new RegExp('^'+key+':[^=]+=(.*)$','m').exec(cache)?.[1]?.trim();
 if(process.platform!=='win32'||get('STRATA_PORTABLE')!=='ON'||get('STRATA_ENABLE_CUDA')!=='ON')throw new Error('Configure a Windows portable CUDA build first');
-if(resolve(get('CMAKE_HOME_DIRECTORY')??'')!==root)throw new Error('The build belongs to a different source checkout');
+if(resolve(get('CMAKE_HOME_DIRECTORY')??'')!==resolve(root,'engine'))throw new Error('The build belongs to a different source checkout');
 const before=nativeSources(root),cacheHash=sha256(cachePath),dependency=get('STRATA_GGML_DIR');
 const ggml=ggmlIdentity(root,dependency);
 const result=spawnSync('cmake',['--build',build,'--config','Release','--parallel',String(parallel)],{cwd:root,stdio:'inherit',windowsHide:true});
