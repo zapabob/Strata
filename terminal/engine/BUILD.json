@@ -1,0 +1,15 @@
+{
+ "source": "local",
+ "version": "0",
+ "archs": [
+  86,
+  120
+ ],
+ "vision": "cpu",
+ "cuda_dirs": [
+  "C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v13.5\\bin",
+  "C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v13.5\\bin\\x64"
+ ],
+ "src": "6f47618c713ce0a2",
+ "vision_src": "970a8eeda54e07a3"
+}

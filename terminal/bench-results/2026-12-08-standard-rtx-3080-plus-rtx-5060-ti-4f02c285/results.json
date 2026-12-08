@@ -1,0 +1,1901 @@
+{
+  "format": "strata-standard-benchmark",
+  "schema_version": 1,
+  "protocol": {
+    "id": "strata-qwen38-thinking-v1-draft.1",
+    "git_commit": "79f7c45025d7e9090238ff27fa0f5bf7b91cb631",
+    "profile": "qwen3.8-flash-next-thinking",
+    "corpus_sha256": "809d234e7372ce7d866a79386fcc5b782e420d6432f2f35516476a7ec2eb36b7",
+    "model_card_revision": null
+  },
+  "run": {
+    "id": "20261208T104850Z-4f02c285",
+    "started_at": "2026-12-08T10:48:50Z",
+    "status": "nonconforming",
+    "required_duration_s": 0.656,
+    "optional_duration_s": null,
+    "optional_concurrency": false,
+    "command": "strata bench run --url http://127.0.0.1:8095 --suite standard-v1 --output human"
+  },
+  "hardware": {
+    "gpus": [
+      {
+        "device_index": 0,
+        "name": "NVIDIA GeForce RTX 3080",
+        "memory_bytes": null,
+        "memory_kind": "dedicated",
+        "power_limit_w": null
+      },
+      {
+        "device_index": 1,
+        "name": "NVIDIA GeForce RTX 5060 Ti",
+        "memory_bytes": null,
+        "memory_kind": "dedicated",
+        "power_limit_w": null
+      }
+    ],
+    "cpu": "AMD Ryzen 5 4500 6-Core Processor",
+    "ram_bytes": 51403149312,
+    "storage": null,
+    "background_workloads": null
+  },
+  "software": {
+    "os": {
+      "name": "Windows",
+      "version": "10.0.26300"
+    },
+    "drivers": null,
+    "runtime": null,
+    "strata_commit": "79f7c45025d7e9090238ff27fa0f5bf7b91cb631",
+    "engine_version": null,
+    "build_kind": "source",
+    "runner_commit": "79f7c45025d7e9090238ff27fa0f5bf7b91cb631",
+    "build_options": null
+  },
+  "model": {
+    "id": "qwen3.8-flash-next-q2_0",
+    "revision": null,
+    "source_revision": null,
+    "quantization": "Q2_0",
+    "files": null,
+    "tokenizer_revision": null,
+    "custom_pack": null
+  },
+  "configuration": {
+    "track": "custom",
+    "track_notes": "no notes given by the operator",
+    "context_tokens": 32768,
+    "server_capacity": 1,
+    "kv_cache": null,
+    "expert_cache": null,
+    "offloading": null,
+    "prefill": null,
+    "mtp": null,
+    "calibration": null,
+    "experimental_options": null,
+    "template": {
+      "path": "provenance/chat_template.jinja",
+      "sha256": "12827f24b742ea4e80cdc12dbcf9622227056b9f797252a3149263d4f9aaadce"
+    },
+    "sampling": {
+      "temperature": 1.0,
+      "top_p": 0.95,
+      "top_k": 20,
+      "min_p": 0.0,
+      "presence_penalty": 0.0,
+      "repetition_penalty": 1.0,
+      "reasoning_effort": "xhigh"
+    },
+    "chat_template_kwargs": {
+      "enable_thinking": true,
+      "preserve_thinking": true
+    }
+  },
+  "request_counts": {
+    "warmup": {
+      "planned": 1,
+      "attempted": 1,
+      "completed": 1,
+      "truncated": 0,
+      "failed": 0,
+      "skipped": 0
+    },
+    "performance": {
+      "planned": 9,
+      "attempted": 9,
+      "completed": 9,
+      "truncated": 0,
+      "failed": 0,
+      "skipped": 0
+    },
+    "sanity": {
+      "planned": 12,
+      "attempted": 12,
+      "completed": 12,
+      "truncated": 0,
+      "failed": 0,
+      "skipped": 0
+    },
+    "concurrency": {
+      "planned": 0,
+      "attempted": 0,
+      "completed": 0,
+      "truncated": 0,
+      "failed": 0,
+      "skipped": 0
+    }
+  },
+  "requests": [
+    {
+      "id": "warmup",
+      "phase": "warmup",
+      "case_id": "warmup",
+      "repetition": 1,
+      "seed": 1,
+      "max_output_tokens": 128,
+      "concurrency": 1,
+      "round": null,
+      "status": "completed",
+      "finish_reason": "stop",
+      "error": null,
+      "tokens": {
+        "input_tokens": 75,
+        "cached_tokens": 0,
+        "read_tokens": 75,
+        "output_tokens": 13,
+        "decode_tokens": null
+      },
+      "timings": {
+        "prompt_s": null,
+        "decode_s": null,
+        "ttft_s": 0.016035,
+        "first_answer_s": 0.016797,
+        "total_s": 0.018448
+      },
+      "metrics": {
+        "prompt_tps": null,
+        "decode_tps": null
+      },
+      "sources": {
+        "input_tokens": "usage.prompt_tokens of the final stream chunk",
+        "cached_tokens": "usage.prompt_tokens_details.cached_tokens",
+        "read_tokens": "derived: usage.prompt_tokens - cached tokens",
+        "output_tokens": "usage.completion_tokens of the final stream chunk",
+        "decode_tokens": null,
+        "engine_timings": null,
+        "client_timings": "client monotonic clock from dispatch; event offsets in outputs.jsonl"
+      },
+      "first_delta_kind": "reasoning",
+      "token_accounting_note": null,
+      "evaluation": null
+    },
+    {
+      "id": "performance-short-r1",
+      "phase": "performance",
+      "case_id": "short",
+      "repetition": 1,
+      "seed": 1,
+      "max_output_tokens": 512,
+      "concurrency": 1,
+      "round": null,
+      "status": "completed",
+      "finish_reason": "stop",
+      "error": null,
+      "tokens": {
+        "input_tokens": 77,
+        "cached_tokens": 0,
+        "read_tokens": 77,
+        "output_tokens": 13,
+        "decode_tokens": null
+      },
+      "timings": {
+        "prompt_s": null,
+        "decode_s": null,
+        "ttft_s": 0.016384,
+        "first_answer_s": 0.01829,
+        "total_s": 0.021246
+      },
+      "metrics": {
+        "prompt_tps": null,
+        "decode_tps": null
+      },
+      "sources": {
+        "input_tokens": "usage.prompt_tokens of the final stream chunk",
+        "cached_tokens": "usage.prompt_tokens_details.cached_tokens",
+        "read_tokens": "derived: usage.prompt_tokens - cached tokens",
+        "output_tokens": "usage.completion_tokens of the final stream chunk",
+        "decode_tokens": null,
+        "engine_timings": null,
+        "client_timings": "client monotonic clock from dispatch; event offsets in outputs.jsonl"
+      },
+      "first_delta_kind": "reasoning",
+      "token_accounting_note": null,
+      "evaluation": null
+    },
+    {
+      "id": "performance-prompt-4k-r1",
+      "phase": "performance",
+      "case_id": "prompt-4k",
+      "repetition": 1,
+      "seed": 1,
+      "max_output_tokens": 512,
+      "concurrency": 1,
+      "round": null,
+      "status": "completed",
+      "finish_reason": "stop",
+      "error": null,
+      "tokens": {
+        "input_tokens": 4093,
+        "cached_tokens": 0,
+        "read_tokens": 4093,
+        "output_tokens": 13,
+        "decode_tokens": null
+      },
+      "timings": {
+        "prompt_s": null,
+        "decode_s": null,
+        "ttft_s": 0.014604,
+        "first_answer_s": 0.014929,
+        "total_s": 0.015682
+      },
+      "metrics": {
+        "prompt_tps": null,
+        "decode_tps": null
+      },
+      "sources": {
+        "input_tokens": "usage.prompt_tokens of the final stream chunk",
+        "cached_tokens": "usage.prompt_tokens_details.cached_tokens",
+        "read_tokens": "derived: usage.prompt_tokens - cached tokens",
+        "output_tokens": "usage.completion_tokens of the final stream chunk",
+        "decode_tokens": null,
+        "engine_timings": null,
+        "client_timings": "client monotonic clock from dispatch; event offsets in outputs.jsonl"
+      },
+      "first_delta_kind": "reasoning",
+      "token_accounting_note": null,
+      "evaluation": null
+    },
+    {
+      "id": "performance-prompt-16k-r1",
+      "phase": "performance",
+      "case_id": "prompt-16k",
+      "repetition": 1,
+      "seed": 1,
+      "max_output_tokens": 512,
+      "concurrency": 1,
+      "round": null,
+      "status": "completed",
+      "finish_reason": "stop",
+      "error": null,
+      "tokens": {
+        "input_tokens": 16387,
+        "cached_tokens": 0,
+        "read_tokens": 16387,
+        "output_tokens": 13,
+        "decode_tokens": null
+      },
+      "timings": {
+        "prompt_s": null,
+        "decode_s": null,
+        "ttft_s": 0.031709,
+        "first_answer_s": 0.032227,
+        "total_s": 0.033469
+      },
+      "metrics": {
+        "prompt_tps": null,
+        "decode_tps": null
+      },
+      "sources": {
+        "input_tokens": "usage.prompt_tokens of the final stream chunk",
+        "cached_tokens": "usage.prompt_tokens_details.cached_tokens",
+        "read_tokens": "derived: usage.prompt_tokens - cached tokens",
+        "output_tokens": "usage.completion_tokens of the final stream chunk",
+        "decode_tokens": null,
+        "engine_timings": null,
+        "client_timings": "client monotonic clock from dispatch; event offsets in outputs.jsonl"
+      },
+      "first_delta_kind": "reasoning",
+      "token_accounting_note": null,
+      "evaluation": null
+    },
+    {
+      "id": "performance-short-r2",
+      "phase": "performance",
+      "case_id": "short",
+      "repetition": 2,
+      "seed": 2,
+      "max_output_tokens": 512,
+      "concurrency": 1,
+      "round": null,
+      "status": "completed",
+      "finish_reason": "stop",
+      "error": null,
+      "tokens": {
+        "input_tokens": 77,
+        "cached_tokens": 0,
+        "read_tokens": 77,
+        "output_tokens": 13,
+        "decode_tokens": null
+      },
+      "timings": {
+        "prompt_s": null,
+        "decode_s": null,
+        "ttft_s": 0.012308,
+        "first_answer_s": 0.012738,
+        "total_s": 0.013881
+      },
+      "metrics": {
+        "prompt_tps": null,
+        "decode_tps": null
+      },
+      "sources": {
+        "input_tokens": "usage.prompt_tokens of the final stream chunk",
+        "cached_tokens": "usage.prompt_tokens_details.cached_tokens",
+        "read_tokens": "derived: usage.prompt_tokens - cached tokens",
+        "output_tokens": "usage.completion_tokens of the final stream chunk",
+        "decode_tokens": null,
+        "engine_timings": null,
+        "client_timings": "client monotonic clock from dispatch; event offsets in outputs.jsonl"
+      },
+      "first_delta_kind": "reasoning",
+      "token_accounting_note": null,
+      "evaluation": null
+    },
+    {
+      "id": "performance-prompt-4k-r2",
+      "phase": "performance",
+      "case_id": "prompt-4k",
+      "repetition": 2,
+      "seed": 2,
+      "max_output_tokens": 512,
+      "concurrency": 1,
+      "round": null,
+      "status": "completed",
+      "finish_reason": "stop",
+      "error": null,
+      "tokens": {
+        "input_tokens": 4093,
+        "cached_tokens": 0,
+        "read_tokens": 4093,
+        "output_tokens": 13,
+        "decode_tokens": null
+      },
+      "timings": {
+        "prompt_s": null,
+        "decode_s": null,
+        "ttft_s": 0.018408,
+        "first_answer_s": 0.019471,
+        "total_s": 0.023231
+      },
+      "metrics": {
+        "prompt_tps": null,
+        "decode_tps": null
+      },
+      "sources": {
+        "input_tokens": "usage.prompt_tokens of the final stream chunk",
+        "cached_tokens": "usage.prompt_tokens_details.cached_tokens",
+        "read_tokens": "derived: usage.prompt_tokens - cached tokens",
+        "output_tokens": "usage.completion_tokens of the final stream chunk",
+        "decode_tokens": null,
+        "engine_timings": null,
+        "client_timings": "client monotonic clock from dispatch; event offsets in outputs.jsonl"
+      },
+      "first_delta_kind": "reasoning",
+      "token_accounting_note": null,
+      "evaluation": null
+    },
+    {
+      "id": "performance-prompt-16k-r2",
+      "phase": "performance",
+      "case_id": "prompt-16k",
+      "repetition": 2,
+      "seed": 2,
+      "max_output_tokens": 512,
+      "concurrency": 1,
+      "round": null,
+      "status": "completed",
+      "finish_reason": "stop",
+      "error": null,
+      "tokens": {
+        "input_tokens": 16387,
+        "cached_tokens": 0,
+        "read_tokens": 16387,
+        "output_tokens": 13,
+        "decode_tokens": null
+      },
+      "timings": {
+        "prompt_s": null,
+        "decode_s": null,
+        "ttft_s": 0.028906,
+        "first_answer_s": 0.029351,
+        "total_s": 0.031552
+      },
+      "metrics": {
+        "prompt_tps": null,
+        "decode_tps": null
+      },
+      "sources": {
+        "input_tokens": "usage.prompt_tokens of the final stream chunk",
+        "cached_tokens": "usage.prompt_tokens_details.cached_tokens",
+        "read_tokens": "derived: usage.prompt_tokens - cached tokens",
+        "output_tokens": "usage.completion_tokens of the final stream chunk",
+        "decode_tokens": null,
+        "engine_timings": null,
+        "client_timings": "client monotonic clock from dispatch; event offsets in outputs.jsonl"
+      },
+      "first_delta_kind": "reasoning",
+      "token_accounting_note": null,
+      "evaluation": null
+    },
+    {
+      "id": "performance-short-r3",
+      "phase": "performance",
+      "case_id": "short",
+      "repetition": 3,
+      "seed": 3,
+      "max_output_tokens": 512,
+      "concurrency": 1,
+      "round": null,
+      "status": "completed",
+      "finish_reason": "stop",
+      "error": null,
+      "tokens": {
+        "input_tokens": 77,
+        "cached_tokens": 0,
+        "read_tokens": 77,
+        "output_tokens": 13,
+        "decode_tokens": null
+      },
+      "timings": {
+        "prompt_s": null,
+        "decode_s": null,
+        "ttft_s": 0.011372,
+        "first_answer_s": 0.012047,
+        "total_s": 0.014863
+      },
+      "metrics": {
+        "prompt_tps": null,
+        "decode_tps": null
+      },
+      "sources": {
+        "input_tokens": "usage.prompt_tokens of the final stream chunk",
+        "cached_tokens": "usage.prompt_tokens_details.cached_tokens",
+        "read_tokens": "derived: usage.prompt_tokens - cached tokens",
+        "output_tokens": "usage.completion_tokens of the final stream chunk",
+        "decode_tokens": null,
+        "engine_timings": null,
+        "client_timings": "client monotonic clock from dispatch; event offsets in outputs.jsonl"
+      },
+      "first_delta_kind": "reasoning",
+      "token_accounting_note": null,
+      "evaluation": null
+    },
+    {
+      "id": "performance-prompt-4k-r3",
+      "phase": "performance",
+      "case_id": "prompt-4k",
+      "repetition": 3,
+      "seed": 3,
+      "max_output_tokens": 512,
+      "concurrency": 1,
+      "round": null,
+      "status": "completed",
+      "finish_reason": "stop",
+      "error": null,
+      "tokens": {
+        "input_tokens": 4093,
+        "cached_tokens": 0,
+        "read_tokens": 4093,
+        "output_tokens": 13,
+        "decode_tokens": null
+      },
+      "timings": {
+        "prompt_s": null,
+        "decode_s": null,
+        "ttft_s": 0.019893,
+        "first_answer_s": 0.019983,
+        "total_s": 0.022613
+      },
+      "metrics": {
+        "prompt_tps": null,
+        "decode_tps": null
+      },
+      "sources": {
+        "input_tokens": "usage.prompt_tokens of the final stream chunk",
+        "cached_tokens": "usage.prompt_tokens_details.cached_tokens",
+        "read_tokens": "derived: usage.prompt_tokens - cached tokens",
+        "output_tokens": "usage.completion_tokens of the final stream chunk",
+        "decode_tokens": null,
+        "engine_timings": null,
+        "client_timings": "client monotonic clock from dispatch; event offsets in outputs.jsonl"
+      },
+      "first_delta_kind": "reasoning",
+      "token_accounting_note": null,
+      "evaluation": null
+    },
+    {
+      "id": "performance-prompt-16k-r3",
+      "phase": "performance",
+      "case_id": "prompt-16k",
+      "repetition": 3,
+      "seed": 3,
+      "max_output_tokens": 512,
+      "concurrency": 1,
+      "round": null,
+      "status": "completed",
+      "finish_reason": "stop",
+      "error": null,
+      "tokens": {
+        "input_tokens": 16387,
+        "cached_tokens": 0,
+        "read_tokens": 16387,
+        "output_tokens": 13,
+        "decode_tokens": null
+      },
+      "timings": {
+        "prompt_s": null,
+        "decode_s": null,
+        "ttft_s": 0.033574,
+        "first_answer_s": 0.033722,
+        "total_s": 0.036477
+      },
+      "metrics": {
+        "prompt_tps": null,
+        "decode_tps": null
+      },
+      "sources": {
+        "input_tokens": "usage.prompt_tokens of the final stream chunk",
+        "cached_tokens": "usage.prompt_tokens_details.cached_tokens",
+        "read_tokens": "derived: usage.prompt_tokens - cached tokens",
+        "output_tokens": "usage.completion_tokens of the final stream chunk",
+        "decode_tokens": null,
+        "engine_timings": null,
+        "client_timings": "client monotonic clock from dispatch; event offsets in outputs.jsonl"
+      },
+      "first_delta_kind": "reasoning",
+      "token_accounting_note": null,
+      "evaluation": null
+    },
+    {
+      "id": "sanity-I1",
+      "phase": "sanity",
+      "case_id": "I1",
+      "repetition": 1,
+      "seed": 1,
+      "max_output_tokens": 2048,
+      "concurrency": 1,
+      "round": null,
+      "status": "completed",
+      "finish_reason": "stop",
+      "error": null,
+      "tokens": {
+        "input_tokens": 82,
+        "cached_tokens": 0,
+        "read_tokens": 82,
+        "output_tokens": 13,
+        "decode_tokens": null
+      },
+      "timings": {
+        "prompt_s": null,
+        "decode_s": null,
+        "ttft_s": 0.017385,
+        "first_answer_s": 0.018137,
+        "total_s": 0.020397
+      },
+      "metrics": {
+        "prompt_tps": null,
+        "decode_tps": null
+      },
+      "sources": {
+        "input_tokens": "usage.prompt_tokens of the final stream chunk",
+        "cached_tokens": "usage.prompt_tokens_details.cached_tokens",
+        "read_tokens": "derived: usage.prompt_tokens - cached tokens",
+        "output_tokens": "usage.completion_tokens of the final stream chunk",
+        "decode_tokens": null,
+        "engine_timings": null,
+        "client_timings": "client monotonic clock from dispatch; event offsets in outputs.jsonl"
+      },
+      "first_delta_kind": "reasoning",
+      "token_accounting_note": null,
+      "evaluation": {
+        "category": "instruction",
+        "passed": false,
+        "reason": "the answer is not one strict JSON value (Expecting value: line 1 column 1 (char 0))"
+      }
+    },
+    {
+      "id": "sanity-I2",
+      "phase": "sanity",
+      "case_id": "I2",
+      "repetition": 1,
+      "seed": 1,
+      "max_output_tokens": 2048,
+      "concurrency": 1,
+      "round": null,
+      "status": "completed",
+      "finish_reason": "stop",
+      "error": null,
+      "tokens": {
+        "input_tokens": 90,
+        "cached_tokens": 0,
+        "read_tokens": 90,
+        "output_tokens": 13,
+        "decode_tokens": null
+      },
+      "timings": {
+        "prompt_s": null,
+        "decode_s": null,
+        "ttft_s": 0.022741,
+        "first_answer_s": 0.023371,
+        "total_s": 0.026012
+      },
+      "metrics": {
+        "prompt_tps": null,
+        "decode_tps": null
+      },
+      "sources": {
+        "input_tokens": "usage.prompt_tokens of the final stream chunk",
+        "cached_tokens": "usage.prompt_tokens_details.cached_tokens",
+        "read_tokens": "derived: usage.prompt_tokens - cached tokens",
+        "output_tokens": "usage.completion_tokens of the final stream chunk",
+        "decode_tokens": null,
+        "engine_timings": null,
+        "client_timings": "client monotonic clock from dispatch; event offsets in outputs.jsonl"
+      },
+      "first_delta_kind": "reasoning",
+      "token_accounting_note": null,
+      "evaluation": {
+        "category": "instruction",
+        "passed": false,
+        "reason": "the answer is not one strict JSON value (Expecting value: line 1 column 1 (char 0))"
+      }
+    },
+    {
+      "id": "sanity-I3",
+      "phase": "sanity",
+      "case_id": "I3",
+      "repetition": 1,
+      "seed": 1,
+      "max_output_tokens": 2048,
+      "concurrency": 1,
+      "round": null,
+      "status": "completed",
+      "finish_reason": "stop",
+      "error": null,
+      "tokens": {
+        "input_tokens": 85,
+        "cached_tokens": 0,
+        "read_tokens": 85,
+        "output_tokens": 13,
+        "decode_tokens": null
+      },
+      "timings": {
+        "prompt_s": null,
+        "decode_s": null,
+        "ttft_s": 0.023407,
+        "first_answer_s": 0.023998,
+        "total_s": 0.029775
+      },
+      "metrics": {
+        "prompt_tps": null,
+        "decode_tps": null
+      },
+      "sources": {
+        "input_tokens": "usage.prompt_tokens of the final stream chunk",
+        "cached_tokens": "usage.prompt_tokens_details.cached_tokens",
+        "read_tokens": "derived: usage.prompt_tokens - cached tokens",
+        "output_tokens": "usage.completion_tokens of the final stream chunk",
+        "decode_tokens": null,
+        "engine_timings": null,
+        "client_timings": "client monotonic clock from dispatch; event offsets in outputs.jsonl"
+      },
+      "first_delta_kind": "reasoning",
+      "token_accounting_note": null,
+      "evaluation": {
+        "category": "instruction",
+        "passed": false,
+        "reason": "the answer is not one strict JSON value (Expecting value: line 1 column 1 (char 0))"
+      }
+    },
+    {
+      "id": "sanity-I4",
+      "phase": "sanity",
+      "case_id": "I4",
+      "repetition": 1,
+      "seed": 1,
+      "max_output_tokens": 2048,
+      "concurrency": 1,
+      "round": null,
+      "status": "completed",
+      "finish_reason": "stop",
+      "error": null,
+      "tokens": {
+        "input_tokens": 71,
+        "cached_tokens": 0,
+        "read_tokens": 71,
+        "output_tokens": 13,
+        "decode_tokens": null
+      },
+      "timings": {
+        "prompt_s": null,
+        "decode_s": null,
+        "ttft_s": 0.014004,
+        "first_answer_s": 0.014492,
+        "total_s": 0.015496
+      },
+      "metrics": {
+        "prompt_tps": null,
+        "decode_tps": null
+      },
+      "sources": {
+        "input_tokens": "usage.prompt_tokens of the final stream chunk",
+        "cached_tokens": "usage.prompt_tokens_details.cached_tokens",
+        "read_tokens": "derived: usage.prompt_tokens - cached tokens",
+        "output_tokens": "usage.completion_tokens of the final stream chunk",
+        "decode_tokens": null,
+        "engine_timings": null,
+        "client_timings": "client monotonic clock from dispatch; event offsets in outputs.jsonl"
+      },
+      "first_delta_kind": "reasoning",
+      "token_accounting_note": null,
+      "evaluation": {
+        "category": "instruction",
+        "passed": false,
+        "reason": "the answer text differs from the expected text"
+      }
+    },
+    {
+      "id": "sanity-R1",
+      "phase": "sanity",
+      "case_id": "R1",
+      "repetition": 1,
+      "seed": 1,
+      "max_output_tokens": 2048,
+      "concurrency": 1,
+      "round": null,
+      "status": "completed",
+      "finish_reason": "stop",
+      "error": null,
+      "tokens": {
+        "input_tokens": 4089,
+        "cached_tokens": 0,
+        "read_tokens": 4089,
+        "output_tokens": 13,
+        "decode_tokens": null
+      },
+      "timings": {
+        "prompt_s": null,
+        "decode_s": null,
+        "ttft_s": 0.029899,
+        "first_answer_s": 0.030978,
+        "total_s": 0.032689
+      },
+      "metrics": {
+        "prompt_tps": null,
+        "decode_tps": null
+      },
+      "sources": {
+        "input_tokens": "usage.prompt_tokens of the final stream chunk",
+        "cached_tokens": "usage.prompt_tokens_details.cached_tokens",
+        "read_tokens": "derived: usage.prompt_tokens - cached tokens",
+        "output_tokens": "usage.completion_tokens of the final stream chunk",
+        "decode_tokens": null,
+        "engine_timings": null,
+        "client_timings": "client monotonic clock from dispatch; event offsets in outputs.jsonl"
+      },
+      "first_delta_kind": "reasoning",
+      "token_accounting_note": null,
+      "evaluation": {
+        "category": "retrieval",
+        "passed": false,
+        "reason": "the answer text differs from the expected text"
+      }
+    },
+    {
+      "id": "sanity-R2",
+      "phase": "sanity",
+      "case_id": "R2",
+      "repetition": 1,
+      "seed": 1,
+      "max_output_tokens": 2048,
+      "concurrency": 1,
+      "round": null,
+      "status": "completed",
+      "finish_reason": "stop",
+      "error": null,
+      "tokens": {
+        "input_tokens": 4089,
+        "cached_tokens": 0,
+        "read_tokens": 4089,
+        "output_tokens": 13,
+        "decode_tokens": null
+      },
+      "timings": {
+        "prompt_s": null,
+        "decode_s": null,
+        "ttft_s": 0.030722,
+        "first_answer_s": 0.0368,
+        "total_s": 0.047236
+      },
+      "metrics": {
+        "prompt_tps": null,
+        "decode_tps": null
+      },
+      "sources": {
+        "input_tokens": "usage.prompt_tokens of the final stream chunk",
+        "cached_tokens": "usage.prompt_tokens_details.cached_tokens",
+        "read_tokens": "derived: usage.prompt_tokens - cached tokens",
+        "output_tokens": "usage.completion_tokens of the final stream chunk",
+        "decode_tokens": null,
+        "engine_timings": null,
+        "client_timings": "client monotonic clock from dispatch; event offsets in outputs.jsonl"
+      },
+      "first_delta_kind": "reasoning",
+      "token_accounting_note": null,
+      "evaluation": {
+        "category": "retrieval",
+        "passed": false,
+        "reason": "the answer text differs from the expected text"
+      }
+    },
+    {
+      "id": "sanity-R3",
+      "phase": "sanity",
+      "case_id": "R3",
+      "repetition": 1,
+      "seed": 1,
+      "max_output_tokens": 2048,
+      "concurrency": 1,
+      "round": null,
+      "status": "completed",
+      "finish_reason": "stop",
+      "error": null,
+      "tokens": {
+        "input_tokens": 16382,
+        "cached_tokens": 0,
+        "read_tokens": 16382,
+        "output_tokens": 13,
+        "decode_tokens": null
+      },
+      "timings": {
+        "prompt_s": null,
+        "decode_s": null,
+        "ttft_s": 0.037076,
+        "first_answer_s": 0.037496,
+        "total_s": 0.039168
+      },
+      "metrics": {
+        "prompt_tps": null,
+        "decode_tps": null
+      },
+      "sources": {
+        "input_tokens": "usage.prompt_tokens of the final stream chunk",
+        "cached_tokens": "usage.prompt_tokens_details.cached_tokens",
+        "read_tokens": "derived: usage.prompt_tokens - cached tokens",
+        "output_tokens": "usage.completion_tokens of the final stream chunk",
+        "decode_tokens": null,
+        "engine_timings": null,
+        "client_timings": "client monotonic clock from dispatch; event offsets in outputs.jsonl"
+      },
+      "first_delta_kind": "reasoning",
+      "token_accounting_note": null,
+      "evaluation": {
+        "category": "retrieval",
+        "passed": false,
+        "reason": "the answer text differs from the expected text"
+      }
+    },
+    {
+      "id": "sanity-R4",
+      "phase": "sanity",
+      "case_id": "R4",
+      "repetition": 1,
+      "seed": 1,
+      "max_output_tokens": 2048,
+      "concurrency": 1,
+      "round": null,
+      "status": "completed",
+      "finish_reason": "stop",
+      "error": null,
+      "tokens": {
+        "input_tokens": 16390,
+        "cached_tokens": 0,
+        "read_tokens": 16390,
+        "output_tokens": 13,
+        "decode_tokens": null
+      },
+      "timings": {
+        "prompt_s": null,
+        "decode_s": null,
+        "ttft_s": 0.050951,
+        "first_answer_s": 0.051904,
+        "total_s": 0.055325
+      },
+      "metrics": {
+        "prompt_tps": null,
+        "decode_tps": null
+      },
+      "sources": {
+        "input_tokens": "usage.prompt_tokens of the final stream chunk",
+        "cached_tokens": "usage.prompt_tokens_details.cached_tokens",
+        "read_tokens": "derived: usage.prompt_tokens - cached tokens",
+        "output_tokens": "usage.completion_tokens of the final stream chunk",
+        "decode_tokens": null,
+        "engine_timings": null,
+        "client_timings": "client monotonic clock from dispatch; event offsets in outputs.jsonl"
+      },
+      "first_delta_kind": "reasoning",
+      "token_accounting_note": null,
+      "evaluation": {
+        "category": "retrieval",
+        "passed": false,
+        "reason": "the answer is not one strict JSON value (Expecting value: line 1 column 1 (char 0))"
+      }
+    },
+    {
+      "id": "sanity-T1",
+      "phase": "sanity",
+      "case_id": "T1",
+      "repetition": 1,
+      "seed": 1,
+      "max_output_tokens": 2048,
+      "concurrency": 1,
+      "round": null,
+      "status": "completed",
+      "finish_reason": "stop",
+      "error": null,
+      "tokens": {
+        "input_tokens": 325,
+        "cached_tokens": 0,
+        "read_tokens": 325,
+        "output_tokens": 13,
+        "decode_tokens": null
+      },
+      "timings": {
+        "prompt_s": null,
+        "decode_s": null,
+        "ttft_s": 0.040029,
+        "first_answer_s": 0.040687,
+        "total_s": 0.04611
+      },
+      "metrics": {
+        "prompt_tps": null,
+        "decode_tps": null
+      },
+      "sources": {
+        "input_tokens": "usage.prompt_tokens of the final stream chunk",
+        "cached_tokens": "usage.prompt_tokens_details.cached_tokens",
+        "read_tokens": "derived: usage.prompt_tokens - cached tokens",
+        "output_tokens": "usage.completion_tokens of the final stream chunk",
+        "decode_tokens": null,
+        "engine_timings": null,
+        "client_timings": "client monotonic clock from dispatch; event offsets in outputs.jsonl"
+      },
+      "first_delta_kind": "reasoning",
+      "token_accounting_note": null,
+      "evaluation": {
+        "category": "tool_call",
+        "passed": false,
+        "reason": "expected one structured tool call, got 0"
+      }
+    },
+    {
+      "id": "sanity-T2",
+      "phase": "sanity",
+      "case_id": "T2",
+      "repetition": 1,
+      "seed": 1,
+      "max_output_tokens": 2048,
+      "concurrency": 1,
+      "round": null,
+      "status": "completed",
+      "finish_reason": "stop",
+      "error": null,
+      "tokens": {
+        "input_tokens": 335,
+        "cached_tokens": 0,
+        "read_tokens": 335,
+        "output_tokens": 13,
+        "decode_tokens": null
+      },
+      "timings": {
+        "prompt_s": null,
+        "decode_s": null,
+        "ttft_s": 0.027241,
+        "first_answer_s": 0.027797,
+        "total_s": 0.031521
+      },
+      "metrics": {
+        "prompt_tps": null,
+        "decode_tps": null
+      },
+      "sources": {
+        "input_tokens": "usage.prompt_tokens of the final stream chunk",
+        "cached_tokens": "usage.prompt_tokens_details.cached_tokens",
+        "read_tokens": "derived: usage.prompt_tokens - cached tokens",
+        "output_tokens": "usage.completion_tokens of the final stream chunk",
+        "decode_tokens": null,
+        "engine_timings": null,
+        "client_timings": "client monotonic clock from dispatch; event offsets in outputs.jsonl"
+      },
+      "first_delta_kind": "reasoning",
+      "token_accounting_note": null,
+      "evaluation": {
+        "category": "tool_call",
+        "passed": false,
+        "reason": "expected one structured tool call, got 0"
+      }
+    },
+    {
+      "id": "sanity-T3",
+      "phase": "sanity",
+      "case_id": "T3",
+      "repetition": 1,
+      "seed": 1,
+      "max_output_tokens": 2048,
+      "concurrency": 1,
+      "round": null,
+      "status": "completed",
+      "finish_reason": "stop",
+      "error": null,
+      "tokens": {
+        "input_tokens": 352,
+        "cached_tokens": 0,
+        "read_tokens": 352,
+        "output_tokens": 13,
+        "decode_tokens": null
+      },
+      "timings": {
+        "prompt_s": null,
+        "decode_s": null,
+        "ttft_s": 0.019614,
+        "first_answer_s": 0.020294,
+        "total_s": 0.021488
+      },
+      "metrics": {
+        "prompt_tps": null,
+        "decode_tps": null
+      },
+      "sources": {
+        "input_tokens": "usage.prompt_tokens of the final stream chunk",
+        "cached_tokens": "usage.prompt_tokens_details.cached_tokens",
+        "read_tokens": "derived: usage.prompt_tokens - cached tokens",
+        "output_tokens": "usage.completion_tokens of the final stream chunk",
+        "decode_tokens": null,
+        "engine_timings": null,
+        "client_timings": "client monotonic clock from dispatch; event offsets in outputs.jsonl"
+      },
+      "first_delta_kind": "reasoning",
+      "token_accounting_note": null,
+      "evaluation": {
+        "category": "tool_call",
+        "passed": false,
+        "reason": "expected one structured tool call, got 0"
+      }
+    },
+    {
+      "id": "sanity-T4",
+      "phase": "sanity",
+      "case_id": "T4",
+      "repetition": 1,
+      "seed": 1,
+      "max_output_tokens": 2048,
+      "concurrency": 1,
+      "round": null,
+      "status": "completed",
+      "finish_reason": "stop",
+      "error": null,
+      "tokens": {
+        "input_tokens": 339,
+        "cached_tokens": 0,
+        "read_tokens": 339,
+        "output_tokens": 13,
+        "decode_tokens": null
+      },
+      "timings": {
+        "prompt_s": null,
+        "decode_s": null,
+        "ttft_s": 0.02084,
+        "first_answer_s": 0.021414,
+        "total_s": 0.023691
+      },
+      "metrics": {
+        "prompt_tps": null,
+        "decode_tps": null
+      },
+      "sources": {
+        "input_tokens": "usage.prompt_tokens of the final stream chunk",
+        "cached_tokens": "usage.prompt_tokens_details.cached_tokens",
+        "read_tokens": "derived: usage.prompt_tokens - cached tokens",
+        "output_tokens": "usage.completion_tokens of the final stream chunk",
+        "decode_tokens": null,
+        "engine_timings": null,
+        "client_timings": "client monotonic clock from dispatch; event offsets in outputs.jsonl"
+      },
+      "first_delta_kind": "reasoning",
+      "token_accounting_note": null,
+      "evaluation": {
+        "category": "tool_call",
+        "passed": false,
+        "reason": "expected one structured tool call, got 0"
+      }
+    }
+  ],
+  "summaries": [
+    {
+      "phase": "performance",
+      "case_id": "short",
+      "concurrency": 1,
+      "metric": "prompt_tps",
+      "unit": "tokens/s",
+      "median": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "included_request_ids": [],
+      "excluded": [
+        {
+          "request_id": "performance-short-r1",
+          "reason": "prompt_tps is not available for this request"
+        },
+        {
+          "request_id": "performance-short-r2",
+          "reason": "prompt_tps is not available for this request"
+        },
+        {
+          "request_id": "performance-short-r3",
+          "reason": "prompt_tps is not available for this request"
+        }
+      ]
+    },
+    {
+      "phase": "performance",
+      "case_id": "short",
+      "concurrency": 1,
+      "metric": "decode_tps",
+      "unit": "tokens/s",
+      "median": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "included_request_ids": [],
+      "excluded": [
+        {
+          "request_id": "performance-short-r1",
+          "reason": "decode_tps is not available for this request"
+        },
+        {
+          "request_id": "performance-short-r2",
+          "reason": "decode_tps is not available for this request"
+        },
+        {
+          "request_id": "performance-short-r3",
+          "reason": "decode_tps is not available for this request"
+        }
+      ]
+    },
+    {
+      "phase": "performance",
+      "case_id": "short",
+      "concurrency": 1,
+      "metric": "ttft_s",
+      "unit": "s",
+      "median": 0.012308,
+      "min": 0.011372,
+      "max": 0.016384,
+      "n": 3,
+      "included_request_ids": [
+        "performance-short-r1",
+        "performance-short-r2",
+        "performance-short-r3"
+      ],
+      "excluded": []
+    },
+    {
+      "phase": "performance",
+      "case_id": "short",
+      "concurrency": 1,
+      "metric": "first_answer_s",
+      "unit": "s",
+      "median": 0.012738,
+      "min": 0.012047,
+      "max": 0.01829,
+      "n": 3,
+      "included_request_ids": [
+        "performance-short-r1",
+        "performance-short-r2",
+        "performance-short-r3"
+      ],
+      "excluded": []
+    },
+    {
+      "phase": "performance",
+      "case_id": "short",
+      "concurrency": 1,
+      "metric": "total_s",
+      "unit": "s",
+      "median": 0.014863,
+      "min": 0.013881,
+      "max": 0.021246,
+      "n": 3,
+      "included_request_ids": [
+        "performance-short-r1",
+        "performance-short-r2",
+        "performance-short-r3"
+      ],
+      "excluded": []
+    },
+    {
+      "phase": "performance",
+      "case_id": "prompt-4k",
+      "concurrency": 1,
+      "metric": "prompt_tps",
+      "unit": "tokens/s",
+      "median": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "included_request_ids": [],
+      "excluded": [
+        {
+          "request_id": "performance-prompt-4k-r1",
+          "reason": "prompt_tps is not available for this request"
+        },
+        {
+          "request_id": "performance-prompt-4k-r2",
+          "reason": "prompt_tps is not available for this request"
+        },
+        {
+          "request_id": "performance-prompt-4k-r3",
+          "reason": "prompt_tps is not available for this request"
+        }
+      ]
+    },
+    {
+      "phase": "performance",
+      "case_id": "prompt-4k",
+      "concurrency": 1,
+      "metric": "decode_tps",
+      "unit": "tokens/s",
+      "median": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "included_request_ids": [],
+      "excluded": [
+        {
+          "request_id": "performance-prompt-4k-r1",
+          "reason": "decode_tps is not available for this request"
+        },
+        {
+          "request_id": "performance-prompt-4k-r2",
+          "reason": "decode_tps is not available for this request"
+        },
+        {
+          "request_id": "performance-prompt-4k-r3",
+          "reason": "decode_tps is not available for this request"
+        }
+      ]
+    },
+    {
+      "phase": "performance",
+      "case_id": "prompt-4k",
+      "concurrency": 1,
+      "metric": "ttft_s",
+      "unit": "s",
+      "median": 0.018408,
+      "min": 0.014604,
+      "max": 0.019893,
+      "n": 3,
+      "included_request_ids": [
+        "performance-prompt-4k-r1",
+        "performance-prompt-4k-r2",
+        "performance-prompt-4k-r3"
+      ],
+      "excluded": []
+    },
+    {
+      "phase": "performance",
+      "case_id": "prompt-4k",
+      "concurrency": 1,
+      "metric": "first_answer_s",
+      "unit": "s",
+      "median": 0.019471,
+      "min": 0.014929,
+      "max": 0.019983,
+      "n": 3,
+      "included_request_ids": [
+        "performance-prompt-4k-r1",
+        "performance-prompt-4k-r2",
+        "performance-prompt-4k-r3"
+      ],
+      "excluded": []
+    },
+    {
+      "phase": "performance",
+      "case_id": "prompt-4k",
+      "concurrency": 1,
+      "metric": "total_s",
+      "unit": "s",
+      "median": 0.022613,
+      "min": 0.015682,
+      "max": 0.023231,
+      "n": 3,
+      "included_request_ids": [
+        "performance-prompt-4k-r1",
+        "performance-prompt-4k-r2",
+        "performance-prompt-4k-r3"
+      ],
+      "excluded": []
+    },
+    {
+      "phase": "performance",
+      "case_id": "prompt-16k",
+      "concurrency": 1,
+      "metric": "prompt_tps",
+      "unit": "tokens/s",
+      "median": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "included_request_ids": [],
+      "excluded": [
+        {
+          "request_id": "performance-prompt-16k-r1",
+          "reason": "prompt_tps is not available for this request"
+        },
+        {
+          "request_id": "performance-prompt-16k-r2",
+          "reason": "prompt_tps is not available for this request"
+        },
+        {
+          "request_id": "performance-prompt-16k-r3",
+          "reason": "prompt_tps is not available for this request"
+        }
+      ]
+    },
+    {
+      "phase": "performance",
+      "case_id": "prompt-16k",
+      "concurrency": 1,
+      "metric": "decode_tps",
+      "unit": "tokens/s",
+      "median": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "included_request_ids": [],
+      "excluded": [
+        {
+          "request_id": "performance-prompt-16k-r1",
+          "reason": "decode_tps is not available for this request"
+        },
+        {
+          "request_id": "performance-prompt-16k-r2",
+          "reason": "decode_tps is not available for this request"
+        },
+        {
+          "request_id": "performance-prompt-16k-r3",
+          "reason": "decode_tps is not available for this request"
+        }
+      ]
+    },
+    {
+      "phase": "performance",
+      "case_id": "prompt-16k",
+      "concurrency": 1,
+      "metric": "ttft_s",
+      "unit": "s",
+      "median": 0.031709,
+      "min": 0.028906,
+      "max": 0.033574,
+      "n": 3,
+      "included_request_ids": [
+        "performance-prompt-16k-r1",
+        "performance-prompt-16k-r2",
+        "performance-prompt-16k-r3"
+      ],
+      "excluded": []
+    },
+    {
+      "phase": "performance",
+      "case_id": "prompt-16k",
+      "concurrency": 1,
+      "metric": "first_answer_s",
+      "unit": "s",
+      "median": 0.032227,
+      "min": 0.029351,
+      "max": 0.033722,
+      "n": 3,
+      "included_request_ids": [
+        "performance-prompt-16k-r1",
+        "performance-prompt-16k-r2",
+        "performance-prompt-16k-r3"
+      ],
+      "excluded": []
+    },
+    {
+      "phase": "performance",
+      "case_id": "prompt-16k",
+      "concurrency": 1,
+      "metric": "total_s",
+      "unit": "s",
+      "median": 0.033469,
+      "min": 0.031552,
+      "max": 0.036477,
+      "n": 3,
+      "included_request_ids": [
+        "performance-prompt-16k-r1",
+        "performance-prompt-16k-r2",
+        "performance-prompt-16k-r3"
+      ],
+      "excluded": []
+    }
+  ],
+  "concurrency_rounds": [],
+  "quality": {
+    "passed": 0,
+    "total": 12,
+    "categories": {
+      "instruction": {
+        "passed": 0,
+        "total": 4
+      },
+      "retrieval": {
+        "passed": 0,
+        "total": 4
+      },
+      "tool_call": {
+        "passed": 0,
+        "total": 4
+      }
+    }
+  },
+  "artifacts": [
+    {
+      "kind": "outputs",
+      "path": "outputs.jsonl",
+      "sha256": "6b4f5c15d4b711e8ca57db56bdf2593dd0f6f25ca1f6155bbbe001263a775de2"
+    },
+    {
+      "kind": "config",
+      "path": "config.json",
+      "sha256": "3a87735c30530010cdb2d81cd09e347f9f27e886a7fac849efeffeb6724aee25"
+    },
+    {
+      "kind": "provenance",
+      "path": "provenance/chat_template.jinja",
+      "sha256": "12827f24b742ea4e80cdc12dbcf9622227056b9f797252a3149263d4f9aaadce"
+    },
+    {
+      "kind": "provenance",
+      "path": "provenance/corpus-manifest.sha256",
+      "sha256": "809d234e7372ce7d866a79386fcc5b782e420d6432f2f35516476a7ec2eb36b7"
+    },
+    {
+      "kind": "provenance",
+      "path": "provenance/corpus-build.json",
+      "sha256": "cc17fe52aca37373e6eeb2b37f5afa6351b82366a03ae28c3c64462e3f31a0aa"
+    }
+  ],
+  "missing": {
+    "/protocol/model_card_revision": "the profile's model-card revision is not pinned yet (protocol draft)",
+    "/run/optional_duration_s": "the optional concurrency stage was not selected",
+    "/hardware/gpus/0/memory_bytes": "the local tools did not report this card's memory",
+    "/hardware/gpus/0/power_limit_w": "no power limit available for this card from the local tools",
+    "/hardware/gpus/1/memory_bytes": "the local tools did not report this card's memory",
+    "/hardware/gpus/1/power_limit_w": "no power limit available for this card from the local tools",
+    "/hardware/storage": "the drive holding the model files could not be identified",
+    "/hardware/background_workloads": "the runner does not inspect other programs; none were declared with --background",
+    "/software/drivers": "no GPU driver version was reported by the local tools",
+    "/software/runtime": "no CUDA, ROCm or Metal runtime version was reported by the local tools",
+    "/software/engine_version": "the server reported no engine version (/props build_info, /v1/status engine)",
+    "/software/build_options": "the server does not report build options; pass --build-options for a source build",
+    "/model/revision": "not given: the quantization repository's immutable revision cannot be read from the engine; pass --model-revision",
+    "/model/source_revision": "not given: pass --source-revision",
+    "/model/files": "no local model file could be found to hash (the server reports no model_path or it is not on this host)",
+    "/model/tokenizer_revision": "not given: pass --tokenizer-revision",
+    "/model/custom_pack": "no custom pack or expert profile was declared by the operator (--custom-pack)",
+    "/configuration/kv_cache": "engine options are not exposed by a running server; start it from a profile or pass --config",
+    "/configuration/expert_cache": "engine options are not exposed by a running server; start it from a profile or pass --config",
+    "/configuration/offloading": "engine options are not exposed by a running server; start it from a profile or pass --config",
+    "/configuration/prefill": "engine options are not exposed by a running server; start it from a profile or pass --config",
+    "/configuration/mtp": "engine options are not exposed by a running server; start it from a profile or pass --config",
+    "/configuration/calibration": "engine options are not exposed by a running server; start it from a profile or pass --config",
+    "/configuration/experimental_options": "engine options are not exposed by a running server; start it from a profile or pass --config",
+    "/requests/0/round": "not applicable outside the concurrency stage",
+    "/requests/0/error": "none: the request ended normally",
+    "/requests/0/tokens/decode_tokens": "the server's response did not include this value (usage or timings)",
+    "/requests/0/timings/prompt_s": "the server's response did not include this value (usage or timings)",
+    "/requests/0/timings/decode_s": "the server's response did not include this value (usage or timings)",
+    "/requests/0/metrics/prompt_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/0/metrics/decode_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/0/sources/decode_tokens": "no source: the value was not reported",
+    "/requests/0/sources/engine_timings": "no source: the value was not reported",
+    "/requests/0/token_accounting_note": "none: the API and engine counts agree or only one exists",
+    "/requests/0/evaluation": "not applicable outside the sanity stage",
+    "/requests/1/round": "not applicable outside the concurrency stage",
+    "/requests/1/error": "none: the request ended normally",
+    "/requests/1/tokens/decode_tokens": "the server's response did not include this value (usage or timings)",
+    "/requests/1/timings/prompt_s": "the server's response did not include this value (usage or timings)",
+    "/requests/1/timings/decode_s": "the server's response did not include this value (usage or timings)",
+    "/requests/1/metrics/prompt_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/1/metrics/decode_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/1/sources/decode_tokens": "no source: the value was not reported",
+    "/requests/1/sources/engine_timings": "no source: the value was not reported",
+    "/requests/1/token_accounting_note": "none: the API and engine counts agree or only one exists",
+    "/requests/1/evaluation": "not applicable outside the sanity stage",
+    "/requests/2/round": "not applicable outside the concurrency stage",
+    "/requests/2/error": "none: the request ended normally",
+    "/requests/2/tokens/decode_tokens": "the server's response did not include this value (usage or timings)",
+    "/requests/2/timings/prompt_s": "the server's response did not include this value (usage or timings)",
+    "/requests/2/timings/decode_s": "the server's response did not include this value (usage or timings)",
+    "/requests/2/metrics/prompt_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/2/metrics/decode_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/2/sources/decode_tokens": "no source: the value was not reported",
+    "/requests/2/sources/engine_timings": "no source: the value was not reported",
+    "/requests/2/token_accounting_note": "none: the API and engine counts agree or only one exists",
+    "/requests/2/evaluation": "not applicable outside the sanity stage",
+    "/requests/3/round": "not applicable outside the concurrency stage",
+    "/requests/3/error": "none: the request ended normally",
+    "/requests/3/tokens/decode_tokens": "the server's response did not include this value (usage or timings)",
+    "/requests/3/timings/prompt_s": "the server's response did not include this value (usage or timings)",
+    "/requests/3/timings/decode_s": "the server's response did not include this value (usage or timings)",
+    "/requests/3/metrics/prompt_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/3/metrics/decode_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/3/sources/decode_tokens": "no source: the value was not reported",
+    "/requests/3/sources/engine_timings": "no source: the value was not reported",
+    "/requests/3/token_accounting_note": "none: the API and engine counts agree or only one exists",
+    "/requests/3/evaluation": "not applicable outside the sanity stage",
+    "/requests/4/round": "not applicable outside the concurrency stage",
+    "/requests/4/error": "none: the request ended normally",
+    "/requests/4/tokens/decode_tokens": "the server's response did not include this value (usage or timings)",
+    "/requests/4/timings/prompt_s": "the server's response did not include this value (usage or timings)",
+    "/requests/4/timings/decode_s": "the server's response did not include this value (usage or timings)",
+    "/requests/4/metrics/prompt_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/4/metrics/decode_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/4/sources/decode_tokens": "no source: the value was not reported",
+    "/requests/4/sources/engine_timings": "no source: the value was not reported",
+    "/requests/4/token_accounting_note": "none: the API and engine counts agree or only one exists",
+    "/requests/4/evaluation": "not applicable outside the sanity stage",
+    "/requests/5/round": "not applicable outside the concurrency stage",
+    "/requests/5/error": "none: the request ended normally",
+    "/requests/5/tokens/decode_tokens": "the server's response did not include this value (usage or timings)",
+    "/requests/5/timings/prompt_s": "the server's response did not include this value (usage or timings)",
+    "/requests/5/timings/decode_s": "the server's response did not include this value (usage or timings)",
+    "/requests/5/metrics/prompt_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/5/metrics/decode_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/5/sources/decode_tokens": "no source: the value was not reported",
+    "/requests/5/sources/engine_timings": "no source: the value was not reported",
+    "/requests/5/token_accounting_note": "none: the API and engine counts agree or only one exists",
+    "/requests/5/evaluation": "not applicable outside the sanity stage",
+    "/requests/6/round": "not applicable outside the concurrency stage",
+    "/requests/6/error": "none: the request ended normally",
+    "/requests/6/tokens/decode_tokens": "the server's response did not include this value (usage or timings)",
+    "/requests/6/timings/prompt_s": "the server's response did not include this value (usage or timings)",
+    "/requests/6/timings/decode_s": "the server's response did not include this value (usage or timings)",
+    "/requests/6/metrics/prompt_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/6/metrics/decode_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/6/sources/decode_tokens": "no source: the value was not reported",
+    "/requests/6/sources/engine_timings": "no source: the value was not reported",
+    "/requests/6/token_accounting_note": "none: the API and engine counts agree or only one exists",
+    "/requests/6/evaluation": "not applicable outside the sanity stage",
+    "/requests/7/round": "not applicable outside the concurrency stage",
+    "/requests/7/error": "none: the request ended normally",
+    "/requests/7/tokens/decode_tokens": "the server's response did not include this value (usage or timings)",
+    "/requests/7/timings/prompt_s": "the server's response did not include this value (usage or timings)",
+    "/requests/7/timings/decode_s": "the server's response did not include this value (usage or timings)",
+    "/requests/7/metrics/prompt_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/7/metrics/decode_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/7/sources/decode_tokens": "no source: the value was not reported",
+    "/requests/7/sources/engine_timings": "no source: the value was not reported",
+    "/requests/7/token_accounting_note": "none: the API and engine counts agree or only one exists",
+    "/requests/7/evaluation": "not applicable outside the sanity stage",
+    "/requests/8/round": "not applicable outside the concurrency stage",
+    "/requests/8/error": "none: the request ended normally",
+    "/requests/8/tokens/decode_tokens": "the server's response did not include this value (usage or timings)",
+    "/requests/8/timings/prompt_s": "the server's response did not include this value (usage or timings)",
+    "/requests/8/timings/decode_s": "the server's response did not include this value (usage or timings)",
+    "/requests/8/metrics/prompt_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/8/metrics/decode_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/8/sources/decode_tokens": "no source: the value was not reported",
+    "/requests/8/sources/engine_timings": "no source: the value was not reported",
+    "/requests/8/token_accounting_note": "none: the API and engine counts agree or only one exists",
+    "/requests/8/evaluation": "not applicable outside the sanity stage",
+    "/requests/9/round": "not applicable outside the concurrency stage",
+    "/requests/9/error": "none: the request ended normally",
+    "/requests/9/tokens/decode_tokens": "the server's response did not include this value (usage or timings)",
+    "/requests/9/timings/prompt_s": "the server's response did not include this value (usage or timings)",
+    "/requests/9/timings/decode_s": "the server's response did not include this value (usage or timings)",
+    "/requests/9/metrics/prompt_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/9/metrics/decode_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/9/sources/decode_tokens": "no source: the value was not reported",
+    "/requests/9/sources/engine_timings": "no source: the value was not reported",
+    "/requests/9/token_accounting_note": "none: the API and engine counts agree or only one exists",
+    "/requests/9/evaluation": "not applicable outside the sanity stage",
+    "/requests/10/round": "not applicable outside the concurrency stage",
+    "/requests/10/error": "none: the request ended normally",
+    "/requests/10/tokens/decode_tokens": "the server's response did not include this value (usage or timings)",
+    "/requests/10/timings/prompt_s": "the server's response did not include this value (usage or timings)",
+    "/requests/10/timings/decode_s": "the server's response did not include this value (usage or timings)",
+    "/requests/10/metrics/prompt_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/10/metrics/decode_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/10/sources/decode_tokens": "no source: the value was not reported",
+    "/requests/10/sources/engine_timings": "no source: the value was not reported",
+    "/requests/10/token_accounting_note": "none: the API and engine counts agree or only one exists",
+    "/requests/11/round": "not applicable outside the concurrency stage",
+    "/requests/11/error": "none: the request ended normally",
+    "/requests/11/tokens/decode_tokens": "the server's response did not include this value (usage or timings)",
+    "/requests/11/timings/prompt_s": "the server's response did not include this value (usage or timings)",
+    "/requests/11/timings/decode_s": "the server's response did not include this value (usage or timings)",
+    "/requests/11/metrics/prompt_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/11/metrics/decode_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/11/sources/decode_tokens": "no source: the value was not reported",
+    "/requests/11/sources/engine_timings": "no source: the value was not reported",
+    "/requests/11/token_accounting_note": "none: the API and engine counts agree or only one exists",
+    "/requests/12/round": "not applicable outside the concurrency stage",
+    "/requests/12/error": "none: the request ended normally",
+    "/requests/12/tokens/decode_tokens": "the server's response did not include this value (usage or timings)",
+    "/requests/12/timings/prompt_s": "the server's response did not include this value (usage or timings)",
+    "/requests/12/timings/decode_s": "the server's response did not include this value (usage or timings)",
+    "/requests/12/metrics/prompt_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/12/metrics/decode_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/12/sources/decode_tokens": "no source: the value was not reported",
+    "/requests/12/sources/engine_timings": "no source: the value was not reported",
+    "/requests/12/token_accounting_note": "none: the API and engine counts agree or only one exists",
+    "/requests/13/round": "not applicable outside the concurrency stage",
+    "/requests/13/error": "none: the request ended normally",
+    "/requests/13/tokens/decode_tokens": "the server's response did not include this value (usage or timings)",
+    "/requests/13/timings/prompt_s": "the server's response did not include this value (usage or timings)",
+    "/requests/13/timings/decode_s": "the server's response did not include this value (usage or timings)",
+    "/requests/13/metrics/prompt_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/13/metrics/decode_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/13/sources/decode_tokens": "no source: the value was not reported",
+    "/requests/13/sources/engine_timings": "no source: the value was not reported",
+    "/requests/13/token_accounting_note": "none: the API and engine counts agree or only one exists",
+    "/requests/14/round": "not applicable outside the concurrency stage",
+    "/requests/14/error": "none: the request ended normally",
+    "/requests/14/tokens/decode_tokens": "the server's response did not include this value (usage or timings)",
+    "/requests/14/timings/prompt_s": "the server's response did not include this value (usage or timings)",
+    "/requests/14/timings/decode_s": "the server's response did not include this value (usage or timings)",
+    "/requests/14/metrics/prompt_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/14/metrics/decode_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/14/sources/decode_tokens": "no source: the value was not reported",
+    "/requests/14/sources/engine_timings": "no source: the value was not reported",
+    "/requests/14/token_accounting_note": "none: the API and engine counts agree or only one exists",
+    "/requests/15/round": "not applicable outside the concurrency stage",
+    "/requests/15/error": "none: the request ended normally",
+    "/requests/15/tokens/decode_tokens": "the server's response did not include this value (usage or timings)",
+    "/requests/15/timings/prompt_s": "the server's response did not include this value (usage or timings)",
+    "/requests/15/timings/decode_s": "the server's response did not include this value (usage or timings)",
+    "/requests/15/metrics/prompt_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/15/metrics/decode_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/15/sources/decode_tokens": "no source: the value was not reported",
+    "/requests/15/sources/engine_timings": "no source: the value was not reported",
+    "/requests/15/token_accounting_note": "none: the API and engine counts agree or only one exists",
+    "/requests/16/round": "not applicable outside the concurrency stage",
+    "/requests/16/error": "none: the request ended normally",
+    "/requests/16/tokens/decode_tokens": "the server's response did not include this value (usage or timings)",
+    "/requests/16/timings/prompt_s": "the server's response did not include this value (usage or timings)",
+    "/requests/16/timings/decode_s": "the server's response did not include this value (usage or timings)",
+    "/requests/16/metrics/prompt_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/16/metrics/decode_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/16/sources/decode_tokens": "no source: the value was not reported",
+    "/requests/16/sources/engine_timings": "no source: the value was not reported",
+    "/requests/16/token_accounting_note": "none: the API and engine counts agree or only one exists",
+    "/requests/17/round": "not applicable outside the concurrency stage",
+    "/requests/17/error": "none: the request ended normally",
+    "/requests/17/tokens/decode_tokens": "the server's response did not include this value (usage or timings)",
+    "/requests/17/timings/prompt_s": "the server's response did not include this value (usage or timings)",
+    "/requests/17/timings/decode_s": "the server's response did not include this value (usage or timings)",
+    "/requests/17/metrics/prompt_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/17/metrics/decode_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/17/sources/decode_tokens": "no source: the value was not reported",
+    "/requests/17/sources/engine_timings": "no source: the value was not reported",
+    "/requests/17/token_accounting_note": "none: the API and engine counts agree or only one exists",
+    "/requests/18/round": "not applicable outside the concurrency stage",
+    "/requests/18/error": "none: the request ended normally",
+    "/requests/18/tokens/decode_tokens": "the server's response did not include this value (usage or timings)",
+    "/requests/18/timings/prompt_s": "the server's response did not include this value (usage or timings)",
+    "/requests/18/timings/decode_s": "the server's response did not include this value (usage or timings)",
+    "/requests/18/metrics/prompt_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/18/metrics/decode_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/18/sources/decode_tokens": "no source: the value was not reported",
+    "/requests/18/sources/engine_timings": "no source: the value was not reported",
+    "/requests/18/token_accounting_note": "none: the API and engine counts agree or only one exists",
+    "/requests/19/round": "not applicable outside the concurrency stage",
+    "/requests/19/error": "none: the request ended normally",
+    "/requests/19/tokens/decode_tokens": "the server's response did not include this value (usage or timings)",
+    "/requests/19/timings/prompt_s": "the server's response did not include this value (usage or timings)",
+    "/requests/19/timings/decode_s": "the server's response did not include this value (usage or timings)",
+    "/requests/19/metrics/prompt_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/19/metrics/decode_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/19/sources/decode_tokens": "no source: the value was not reported",
+    "/requests/19/sources/engine_timings": "no source: the value was not reported",
+    "/requests/19/token_accounting_note": "none: the API and engine counts agree or only one exists",
+    "/requests/20/round": "not applicable outside the concurrency stage",
+    "/requests/20/error": "none: the request ended normally",
+    "/requests/20/tokens/decode_tokens": "the server's response did not include this value (usage or timings)",
+    "/requests/20/timings/prompt_s": "the server's response did not include this value (usage or timings)",
+    "/requests/20/timings/decode_s": "the server's response did not include this value (usage or timings)",
+    "/requests/20/metrics/prompt_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/20/metrics/decode_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/20/sources/decode_tokens": "no source: the value was not reported",
+    "/requests/20/sources/engine_timings": "no source: the value was not reported",
+    "/requests/20/token_accounting_note": "none: the API and engine counts agree or only one exists",
+    "/requests/21/round": "not applicable outside the concurrency stage",
+    "/requests/21/error": "none: the request ended normally",
+    "/requests/21/tokens/decode_tokens": "the server's response did not include this value (usage or timings)",
+    "/requests/21/timings/prompt_s": "the server's response did not include this value (usage or timings)",
+    "/requests/21/timings/decode_s": "the server's response did not include this value (usage or timings)",
+    "/requests/21/metrics/prompt_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/21/metrics/decode_tps": "the rate needs a nonzero freshly read count (or generated count) and an engine duration, and one is missing or zero",
+    "/requests/21/sources/decode_tokens": "no source: the value was not reported",
+    "/requests/21/sources/engine_timings": "no source: the value was not reported",
+    "/requests/21/token_accounting_note": "none: the API and engine counts agree or only one exists",
+    "/summaries/0/median": "no valid samples of prompt_tps for short (3 excluded)",
+    "/summaries/0/min": "no valid samples of prompt_tps for short (3 excluded)",
+    "/summaries/0/max": "no valid samples of prompt_tps for short (3 excluded)",
+    "/summaries/1/median": "no valid samples of decode_tps for short (3 excluded)",
+    "/summaries/1/min": "no valid samples of decode_tps for short (3 excluded)",
+    "/summaries/1/max": "no valid samples of decode_tps for short (3 excluded)",
+    "/summaries/5/median": "no valid samples of prompt_tps for prompt-4k (3 excluded)",
+    "/summaries/5/min": "no valid samples of prompt_tps for prompt-4k (3 excluded)",
+    "/summaries/5/max": "no valid samples of prompt_tps for prompt-4k (3 excluded)",
+    "/summaries/6/median": "no valid samples of decode_tps for prompt-4k (3 excluded)",
+    "/summaries/6/min": "no valid samples of decode_tps for prompt-4k (3 excluded)",
+    "/summaries/6/max": "no valid samples of decode_tps for prompt-4k (3 excluded)",
+    "/summaries/10/median": "no valid samples of prompt_tps for prompt-16k (3 excluded)",
+    "/summaries/10/min": "no valid samples of prompt_tps for prompt-16k (3 excluded)",
+    "/summaries/10/max": "no valid samples of prompt_tps for prompt-16k (3 excluded)",
+    "/summaries/11/median": "no valid samples of decode_tps for prompt-16k (3 excluded)",
+    "/summaries/11/min": "no valid samples of decode_tps for prompt-16k (3 excluded)",
+    "/summaries/11/max": "no valid samples of decode_tps for prompt-16k (3 excluded)"
+  },
+  "extensions": {
+    "suite": "standard-v1",
+    "runner": "strata_cli.bench_standard",
+    "status_reasons": [
+      "no model file could be hashed"
+    ],
+    "started_engine": false,
+    "server_requests_before_run": 0,
+    "other_engine_options": {},
+    "request_checks": {
+      "warmup": {
+        "max_shared_prefix_tokens": 47,
+        "frozen_input_tokens": 75,
+        "unexpected_payload_reuse": false,
+        "length_outside_tolerance": false
+      },
+      "performance-short-r1": {
+        "max_shared_prefix_tokens": 50,
+        "frozen_input_tokens": 77,
+        "unexpected_payload_reuse": false,
+        "length_outside_tolerance": false
+      },
+      "performance-prompt-4k-r1": {
+        "max_shared_prefix_tokens": 54,
+        "frozen_input_tokens": 4093,
+        "unexpected_payload_reuse": false,
+        "length_outside_tolerance": false
+      },
+      "performance-prompt-16k-r1": {
+        "max_shared_prefix_tokens": 55,
+        "frozen_input_tokens": 16387,
+        "unexpected_payload_reuse": false,
+        "length_outside_tolerance": false
+      },
+      "performance-short-r2": {
+        "max_shared_prefix_tokens": 50,
+        "frozen_input_tokens": 77,
+        "unexpected_payload_reuse": false,
+        "length_outside_tolerance": false
+      },
+      "performance-prompt-4k-r2": {
+        "max_shared_prefix_tokens": 54,
+        "frozen_input_tokens": 4093,
+        "unexpected_payload_reuse": false,
+        "length_outside_tolerance": false
+      },
+      "performance-prompt-16k-r2": {
+        "max_shared_prefix_tokens": 55,
+        "frozen_input_tokens": 16387,
+        "unexpected_payload_reuse": false,
+        "length_outside_tolerance": false
+      },
+      "performance-short-r3": {
+        "max_shared_prefix_tokens": 50,
+        "frozen_input_tokens": 77,
+        "unexpected_payload_reuse": false,
+        "length_outside_tolerance": false
+      },
+      "performance-prompt-4k-r3": {
+        "max_shared_prefix_tokens": 54,
+        "frozen_input_tokens": 4093,
+        "unexpected_payload_reuse": false,
+        "length_outside_tolerance": false
+      },
+      "performance-prompt-16k-r3": {
+        "max_shared_prefix_tokens": 55,
+        "frozen_input_tokens": 16387,
+        "unexpected_payload_reuse": false,
+        "length_outside_tolerance": false
+      },
+      "sanity-I1": {
+        "max_shared_prefix_tokens": 49,
+        "frozen_input_tokens": 82,
+        "unexpected_payload_reuse": false,
+        "length_outside_tolerance": false
+      },
+      "sanity-I2": {
+        "max_shared_prefix_tokens": 49,
+        "frozen_input_tokens": 90,
+        "unexpected_payload_reuse": false,
+        "length_outside_tolerance": false
+      },
+      "sanity-I3": {
+        "max_shared_prefix_tokens": 49,
+        "frozen_input_tokens": 85,
+        "unexpected_payload_reuse": false,
+        "length_outside_tolerance": false
+      },
+      "sanity-I4": {
+        "max_shared_prefix_tokens": 49,
+        "frozen_input_tokens": 71,
+        "unexpected_payload_reuse": false,
+        "length_outside_tolerance": false
+      },
+      "sanity-R1": {
+        "max_shared_prefix_tokens": 49,
+        "frozen_input_tokens": 4089,
+        "unexpected_payload_reuse": false,
+        "length_outside_tolerance": false
+      },
+      "sanity-R2": {
+        "max_shared_prefix_tokens": 49,
+        "frozen_input_tokens": 4089,
+        "unexpected_payload_reuse": false,
+        "length_outside_tolerance": false
+      },
+      "sanity-R3": {
+        "max_shared_prefix_tokens": 49,
+        "frozen_input_tokens": 16382,
+        "unexpected_payload_reuse": false,
+        "length_outside_tolerance": false
+      },
+      "sanity-R4": {
+        "max_shared_prefix_tokens": 49,
+        "frozen_input_tokens": 16390,
+        "unexpected_payload_reuse": false,
+        "length_outside_tolerance": false
+      },
+      "sanity-T1": {
+        "max_shared_prefix_tokens": 61,
+        "frozen_input_tokens": 325,
+        "unexpected_payload_reuse": false,
+        "length_outside_tolerance": false
+      },
+      "sanity-T2": {
+        "max_shared_prefix_tokens": 62,
+        "frozen_input_tokens": 335,
+        "unexpected_payload_reuse": false,
+        "length_outside_tolerance": false
+      },
+      "sanity-T3": {
+        "max_shared_prefix_tokens": 61,
+        "frozen_input_tokens": 352,
+        "unexpected_payload_reuse": false,
+        "length_outside_tolerance": false
+      },
+      "sanity-T4": {
+        "max_shared_prefix_tokens": 62,
+        "frozen_input_tokens": 339,
+        "unexpected_payload_reuse": false,
+        "length_outside_tolerance": false
+      }
+    },
+    "optional_stage_skipped": false,
+    "api_key_sent": true
+  }
+}

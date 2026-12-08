@@ -1,0 +1,11 @@
+{
+  "output_ids": [],
+  "input_tokens": 1832,
+  "output_tokens": 0,
+  "stop": "interrupted",
+  "generation_wall_seconds": null,
+  "strict_html_envelope": false,
+  "complete_document": false,
+  "html_bytes": null,
+  "error": "disk_space_pressure"
+}

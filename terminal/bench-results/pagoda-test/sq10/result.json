@@ -1,0 +1,8 @@
+{
+  "status": "saved",
+  "attempt": "20261208T111439674760",
+  "input_tokens": 1832,
+  "output_tokens": 0,
+  "stop": "interrupted",
+  "generation_wall_seconds": null
+}
