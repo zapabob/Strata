@@ -4131,7 +4131,7 @@ __device__ __forceinline__ void photon_chebyshev_box_ball_l1(const float* __rest
             const float tot = (s_w[i][0] + s_w[i][1]) + (s_w[i][2] + s_w[i][3]);
             if (tot > max_r2) max_r2 = tot;
         }
-        r1[g] = sqrtf(max_r2);
+        r1[g] = __fsqrt_ru(max_r2);
     }
 }
 
@@ -4177,7 +4177,7 @@ __device__ __forceinline__ void photon_chebyshev_box_ball_l2(const float* __rest
     if (d == 0) {
         float max_rad = 0.0f;
         for (int i = 0; i < cnt; ++i) {
-            const float rad = sqrtf((s_w[i][0] + s_w[i][1]) + (s_w[i][2] + s_w[i][3])) + r1[l0 + i];
+            const float rad = __fadd_ru(__fsqrt_ru((s_w[i][0] + s_w[i][1]) + (s_w[i][2] + s_w[i][3])), r1[l0 + i]);
             if (rad > max_rad) max_rad = rad;
         }
         r2[s] = max_rad;
@@ -4307,7 +4307,7 @@ __device__ __forceinline__ void photon_joint_box_ball_bounds(const float4& c4, c
         }
         dot_h[h] = dot;
         qn2_h[h] = qn2;
-        const float ball_e = (rad == 0.0f && isfinite(qn2)) ? 0.0f : (sqrtf(qn2) * rad);
+        const float ball_e = (rad == 0.0f && isfinite(qn2)) ? 0.0f : (__fmul_ru(__fsqrt_ru(qn2), rad));
         const float err_raw = (isfinite(ball_e) && isfinite(berr)) ? fminf(ball_e, berr)
                             : (isfinite(ball_e) ? ball_e : (isfinite(berr) ? berr : INFINITY));
         const float err = isfinite(err_raw) ? __fadd_ru(err_raw * (1.0f + 1e-5f), 1e-5f * (fabsf(dot) + 1.0f)) : INFINITY;
@@ -4355,7 +4355,7 @@ __device__ __forceinline__ void photon_joint_box_ball_bounds(const float4& c4, c
             float berr = fabsf(qs.x) * e4.x + fabsf(qs.y) * e4.y + fabsf(qs.z) * e4.z + fabsf(qs.w) * e4.w;
 #pragma unroll
             for (int o = 16; o > 0; o >>= 1) berr += __shfl_xor_sync(0xffffffffu, berr, o);
-            const float ball_e = (rad == 0.0f && isfinite(qn2)) ? 0.0f : (sqrtf(qn2) * rad);
+            const float ball_e = (rad == 0.0f && isfinite(qn2)) ? 0.0f : (__fmul_ru(__fsqrt_ru(qn2), rad));
             const float err_raw = (isfinite(ball_e) && isfinite(berr)) ? fminf(ball_e, berr)
                                 : (isfinite(ball_e) ? ball_e : (isfinite(berr) ? berr : INFINITY));
             const float err = isfinite(err_raw) ? __fadd_ru(err_raw * (1.0f + 1e-5f), 1e-5f * (fabsf(dot) + 1.0f)) : INFINITY;
@@ -4425,24 +4425,31 @@ __global__ void __launch_bounds__(SCORE_WARPS * 32) photon_l2_score_kernel(const
     const float rad = r2[s];
     float4 q4_arr[IDX_HEADS];
     float dot_h[IDX_HEADS];
+    float abs_dot_h[IDX_HEADS];
     float ind_ub = 0.0f, ind_lb = 0.0f;
 #pragma unroll
     for (int h = 0; h < IDX_HEADS; ++h) {
         const float4 q4 = *reinterpret_cast<const float4*>(&s_q[h][lane * 4]);
         q4_arr[h] = q4;
         float dot = c4.x * q4.x + c4.y * q4.y + c4.z * q4.z + c4.w * q4.w;
+        float abs_dot = fabsf(c4.x * q4.x) + fabsf(c4.y * q4.y) + fabsf(c4.z * q4.z) + fabsf(c4.w * q4.w);
         float berr = fabsf(q4.x) * e4.x + fabsf(q4.y) * e4.y + fabsf(q4.z) * e4.z + fabsf(q4.w) * e4.w;
 #pragma unroll
         for (int o = 16; o > 0; o >>= 1) {
-            dot  += __shfl_xor_sync(0xffffffffu, dot, o);
-            berr += __shfl_xor_sync(0xffffffffu, berr, o);
+            dot     += __shfl_xor_sync(0xffffffffu, dot, o);
+            abs_dot += __shfl_xor_sync(0xffffffffu, abs_dot, o);
+            berr    += __shfl_xor_sync(0xffffffffu, berr, o);
         }
         dot_h[h] = dot;
+        abs_dot_h[h] = abs_dot;
         const float qn2 = s_qn2[h];
-        const float ball_e = (rad == 0.0f && isfinite(qn2)) ? 0.0f : (sqrtf(qn2) * rad);
+        const float ball_e = (rad == 0.0f && isfinite(qn2)) ? 0.0f : (__fmul_ru(__fsqrt_ru(qn2), rad));
         const float err_raw = (isfinite(ball_e) && isfinite(berr)) ? fminf(ball_e, berr)
                             : (isfinite(ball_e) ? ball_e : (isfinite(berr) ? berr : INFINITY));
-        const float err = isfinite(err_raw) ? __fadd_ru(err_raw * (1.0f + 1e-5f), 1e-5f * (fabsf(dot) + 1.0f)) : INFINITY;
+        const float dot_err = __fmul_ru(2.0f * (float) IDX_DIM * 5.9604645e-8f, abs_dot);
+        const float err = (isfinite(err_raw) && isfinite(dot_err))
+                        ? __fadd_ru(__fadd_ru(__fmul_ru(err_raw, 1.0f + 1e-5f), dot_err), 1e-5f * (fabsf(dot) + 1.0f))
+                        : INFINITY;
         const float uh = (isfinite(dot) && isfinite(err)) ? __fadd_ru(dot, err) : INFINITY;
         const float lh = (isfinite(dot) && isfinite(err)) ? __fsub_rd(dot, err) : -INFINITY;
         if (uh > 0.0f) ind_ub = __fadd_ru(ind_ub, uh);
@@ -4457,10 +4464,12 @@ __global__ void __launch_bounds__(SCORE_WARPS * 32) photon_l2_score_kernel(const
             const int mask = kMultiMasks[mi];
             const bool m0 = (mask & 1) != 0, m1 = (mask & 2) != 0, m2 = (mask & 4) != 0, m3 = (mask & 8) != 0;
             const float dot = (m0 ? dot_h[0] : 0.0f) + (m1 ? dot_h[1] : 0.0f) + (m2 ? dot_h[2] : 0.0f) + (m3 ? dot_h[3] : 0.0f);
-            float qn2 = (m0 ? s_qn2[0] : 0.0f) + (m1 ? s_qn2[1] : 0.0f) + (m2 ? s_qn2[2] : 0.0f) + (m3 ? s_qn2[3] : 0.0f);
-            qn2 += 2.0f * (((m0 && m1) ? s_g[0] : 0.0f) + ((m0 && m2) ? s_g[1] : 0.0f) + ((m0 && m3) ? s_g[2] : 0.0f) +
+            const float abs_dot = (m0 ? abs_dot_h[0] : 0.0f) + (m1 ? abs_dot_h[1] : 0.0f) + (m2 ? abs_dot_h[2] : 0.0f) + (m3 ? abs_dot_h[3] : 0.0f);
+            const float qn2_sum = (m0 ? s_qn2[0] : 0.0f) + (m1 ? s_qn2[1] : 0.0f) + (m2 ? s_qn2[2] : 0.0f) + (m3 ? s_qn2[3] : 0.0f);
+            float qn2 = qn2_sum + 2.0f * (((m0 && m1) ? s_g[0] : 0.0f) + ((m0 && m2) ? s_g[1] : 0.0f) + ((m0 && m3) ? s_g[2] : 0.0f) +
                            ((m1 && m2) ? s_g[3] : 0.0f) + ((m1 && m3) ? s_g[4] : 0.0f) + ((m2 && m3) ? s_g[5] : 0.0f));
-            if (qn2 < 0.0f) qn2 = 0.0f;
+            // ENGINE-CE-5: anti-parallel head cancellation floor (prevents qn2 rounding down to 0 when q_a ~ -q_b)
+            qn2 = __fadd_ru(fmaxf(0.0f, qn2), __fmul_ru(8.0f * 5.9604645e-8f, qn2_sum));
             float4 qs{0.0f, 0.0f, 0.0f, 0.0f};
             if (m0) { qs.x += q4_arr[0].x; qs.y += q4_arr[0].y; qs.z += q4_arr[0].z; qs.w += q4_arr[0].w; }
             if (m1) { qs.x += q4_arr[1].x; qs.y += q4_arr[1].y; qs.z += q4_arr[1].z; qs.w += q4_arr[1].w; }
@@ -4469,10 +4478,13 @@ __global__ void __launch_bounds__(SCORE_WARPS * 32) photon_l2_score_kernel(const
             float berr = fabsf(qs.x) * e4.x + fabsf(qs.y) * e4.y + fabsf(qs.z) * e4.z + fabsf(qs.w) * e4.w;
 #pragma unroll
             for (int o = 16; o > 0; o >>= 1) berr += __shfl_xor_sync(0xffffffffu, berr, o);
-            const float ball_e = (rad == 0.0f && isfinite(qn2)) ? 0.0f : (sqrtf(qn2) * rad);
+            const float ball_e = (rad == 0.0f && isfinite(qn2)) ? 0.0f : (__fmul_ru(__fsqrt_ru(qn2), rad));
             const float err_raw = (isfinite(ball_e) && isfinite(berr)) ? fminf(ball_e, berr)
                                 : (isfinite(ball_e) ? ball_e : (isfinite(berr) ? berr : INFINITY));
-            const float err = isfinite(err_raw) ? __fadd_ru(err_raw * (1.0f + 1e-5f), 1e-5f * (fabsf(dot) + 1.0f)) : INFINITY;
+            const float dot_err = __fmul_ru(2.0f * (float) IDX_DIM * 5.9604645e-8f, abs_dot);
+            const float err = (isfinite(err_raw) && isfinite(dot_err))
+                            ? __fadd_ru(__fadd_ru(__fmul_ru(err_raw, 1.0f + 1e-5f), dot_err), 1e-5f * (fabsf(dot) + 1.0f))
+                            : INFINITY;
             const float u = (isfinite(dot) && isfinite(err)) ? __fadd_ru(dot, err) : INFINITY;
             const float l = (isfinite(dot) && isfinite(err)) ? __fsub_rd(dot, err) : -INFINITY;
             if (u > joint_ub) joint_ub = u;
@@ -4603,24 +4615,31 @@ __global__ void __launch_bounds__(SCORE_WARPS * 32) photon_l1_score_kernel(const
     const float rad = r1[g];
     float4 q4_arr[IDX_HEADS];
     float dot_h[IDX_HEADS];
+    float abs_dot_h[IDX_HEADS];
     float ind_ub = 0.0f, ind_lb = 0.0f;
 #pragma unroll
     for (int h = 0; h < IDX_HEADS; ++h) {
         const float4 q4 = *reinterpret_cast<const float4*>(&s_q[h][lane * 4]);
         q4_arr[h] = q4;
         float dot = c4.x * q4.x + c4.y * q4.y + c4.z * q4.z + c4.w * q4.w;
+        float abs_dot = fabsf(c4.x * q4.x) + fabsf(c4.y * q4.y) + fabsf(c4.z * q4.z) + fabsf(c4.w * q4.w);
         float berr = fabsf(q4.x) * e4.x + fabsf(q4.y) * e4.y + fabsf(q4.z) * e4.z + fabsf(q4.w) * e4.w;
 #pragma unroll
         for (int o = 16; o > 0; o >>= 1) {
-            dot  += __shfl_xor_sync(0xffffffffu, dot, o);
-            berr += __shfl_xor_sync(0xffffffffu, berr, o);
+            dot     += __shfl_xor_sync(0xffffffffu, dot, o);
+            abs_dot += __shfl_xor_sync(0xffffffffu, abs_dot, o);
+            berr    += __shfl_xor_sync(0xffffffffu, berr, o);
         }
         dot_h[h] = dot;
+        abs_dot_h[h] = abs_dot;
         const float qn2 = s_qn2[h];
-        const float ball_e = (rad == 0.0f && isfinite(qn2)) ? 0.0f : (sqrtf(qn2) * rad);
+        const float ball_e = (rad == 0.0f && isfinite(qn2)) ? 0.0f : (__fmul_ru(__fsqrt_ru(qn2), rad));
         const float err_raw = (isfinite(ball_e) && isfinite(berr)) ? fminf(ball_e, berr)
                             : (isfinite(ball_e) ? ball_e : (isfinite(berr) ? berr : INFINITY));
-        const float err = isfinite(err_raw) ? __fadd_ru(err_raw * (1.0f + 1e-5f), 1e-5f * (fabsf(dot) + 1.0f)) : INFINITY;
+        const float dot_err = __fmul_ru(2.0f * (float) IDX_DIM * 5.9604645e-8f, abs_dot);
+        const float err = (isfinite(err_raw) && isfinite(dot_err))
+                        ? __fadd_ru(__fadd_ru(__fmul_ru(err_raw, 1.0f + 1e-5f), dot_err), 1e-5f * (fabsf(dot) + 1.0f))
+                        : INFINITY;
         const float uh = (isfinite(dot) && isfinite(err)) ? __fadd_ru(dot, err) : INFINITY;
         const float lh = (isfinite(dot) && isfinite(err)) ? __fsub_rd(dot, err) : -INFINITY;
         if (uh > 0.0f) ind_ub = __fadd_ru(ind_ub, uh);
@@ -4635,10 +4654,12 @@ __global__ void __launch_bounds__(SCORE_WARPS * 32) photon_l1_score_kernel(const
             const int mask = kMultiMasks[mi];
             const bool m0 = (mask & 1) != 0, m1 = (mask & 2) != 0, m2 = (mask & 4) != 0, m3 = (mask & 8) != 0;
             const float dot = (m0 ? dot_h[0] : 0.0f) + (m1 ? dot_h[1] : 0.0f) + (m2 ? dot_h[2] : 0.0f) + (m3 ? dot_h[3] : 0.0f);
-            float qn2 = (m0 ? s_qn2[0] : 0.0f) + (m1 ? s_qn2[1] : 0.0f) + (m2 ? s_qn2[2] : 0.0f) + (m3 ? s_qn2[3] : 0.0f);
-            qn2 += 2.0f * (((m0 && m1) ? s_g[0] : 0.0f) + ((m0 && m2) ? s_g[1] : 0.0f) + ((m0 && m3) ? s_g[2] : 0.0f) +
+            const float abs_dot = (m0 ? abs_dot_h[0] : 0.0f) + (m1 ? abs_dot_h[1] : 0.0f) + (m2 ? abs_dot_h[2] : 0.0f) + (m3 ? abs_dot_h[3] : 0.0f);
+            const float qn2_sum = (m0 ? s_qn2[0] : 0.0f) + (m1 ? s_qn2[1] : 0.0f) + (m2 ? s_qn2[2] : 0.0f) + (m3 ? s_qn2[3] : 0.0f);
+            float qn2 = qn2_sum + 2.0f * (((m0 && m1) ? s_g[0] : 0.0f) + ((m0 && m2) ? s_g[1] : 0.0f) + ((m0 && m3) ? s_g[2] : 0.0f) +
                            ((m1 && m2) ? s_g[3] : 0.0f) + ((m1 && m3) ? s_g[4] : 0.0f) + ((m2 && m3) ? s_g[5] : 0.0f));
-            if (qn2 < 0.0f) qn2 = 0.0f;
+            // ENGINE-CE-5: anti-parallel head cancellation floor (prevents qn2 rounding down to 0 when q_a ~ -q_b)
+            qn2 = __fadd_ru(fmaxf(0.0f, qn2), __fmul_ru(8.0f * 5.9604645e-8f, qn2_sum));
             float4 qs{0.0f, 0.0f, 0.0f, 0.0f};
             if (m0) { qs.x += q4_arr[0].x; qs.y += q4_arr[0].y; qs.z += q4_arr[0].z; qs.w += q4_arr[0].w; }
             if (m1) { qs.x += q4_arr[1].x; qs.y += q4_arr[1].y; qs.z += q4_arr[1].z; qs.w += q4_arr[1].w; }
@@ -4647,10 +4668,13 @@ __global__ void __launch_bounds__(SCORE_WARPS * 32) photon_l1_score_kernel(const
             float berr = fabsf(qs.x) * e4.x + fabsf(qs.y) * e4.y + fabsf(qs.z) * e4.z + fabsf(qs.w) * e4.w;
 #pragma unroll
             for (int o = 16; o > 0; o >>= 1) berr += __shfl_xor_sync(0xffffffffu, berr, o);
-            const float ball_e = (rad == 0.0f && isfinite(qn2)) ? 0.0f : (sqrtf(qn2) * rad);
+            const float ball_e = (rad == 0.0f && isfinite(qn2)) ? 0.0f : (__fmul_ru(__fsqrt_ru(qn2), rad));
             const float err_raw = (isfinite(ball_e) && isfinite(berr)) ? fminf(ball_e, berr)
                                 : (isfinite(ball_e) ? ball_e : (isfinite(berr) ? berr : INFINITY));
-            const float err = isfinite(err_raw) ? __fadd_ru(err_raw * (1.0f + 1e-5f), 1e-5f * (fabsf(dot) + 1.0f)) : INFINITY;
+            const float dot_err = __fmul_ru(2.0f * (float) IDX_DIM * 5.9604645e-8f, abs_dot);
+            const float err = (isfinite(err_raw) && isfinite(dot_err))
+                            ? __fadd_ru(__fadd_ru(__fmul_ru(err_raw, 1.0f + 1e-5f), dot_err), 1e-5f * (fabsf(dot) + 1.0f))
+                            : INFINITY;
             const float u = (isfinite(dot) && isfinite(err)) ? __fadd_ru(dot, err) : INFINITY;
             const float l = (isfinite(dot) && isfinite(err)) ? __fsub_rd(dot, err) : -INFINITY;
             if (u > joint_ub) joint_ub = u;
@@ -4811,7 +4835,7 @@ __global__ void __launch_bounds__(SCORE_WARPS * 32) photon_fine_score_kernel(con
         float n2 = q4.x * q4.x + q4.y * q4.y + q4.z * q4.z + q4.w * q4.w;
 #pragma unroll
         for (int o = 16; o > 0; o >>= 1) n2 += __shfl_xor_sync(0xffffffffu, n2, o);
-        if (lane == 0) s_qn[warp] = sqrtf(n2);
+        if (lane == 0) s_qn[warp] = __fsqrt_ru(n2);
     }
     __syncthreads();
 
@@ -4874,7 +4898,7 @@ __global__ void __launch_bounds__(SCORE_WARPS * 32) photon_fine_score_kernel(con
             float kn2 = k4.x * k4.x + k4.y * k4.y + k4.z * k4.z + k4.w * k4.w;
 #pragma unroll
             for (int o = 16; o > 0; o >>= 1) kn2 += __shfl_xor_sync(0xffffffffu, kn2, o);
-            const float k_norm = sqrtf(kn2);
+            const float k_norm = __fsqrt_ru(kn2);
             if (__fmul_ru(k_norm, qn_suffix[0]) < tau_dosa - tol_dosa) continue;
 
             bool pruned = false;

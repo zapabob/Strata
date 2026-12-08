@@ -12,7 +12,7 @@
 #include <limits>
 #include <numeric>
 #include <string>
-#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace strata::kernels {
@@ -289,7 +289,7 @@ inline bool load_photon_sidecar_gguf(const std::string& path, PhotonSidecarPack&
             dst = (int) v; return true;
         };
         if (key == "general.type" && vtype == 8u) { if (!detail::read_gguf_str(buf.data(), len, pos, gtype)) { err = "bad general.type"; return false; } }
-        else if (key == "general.alignment" && vtype == 4u) { if (!detail::read_pod(buf.data(), len, pos, alignment) || alignment == 0 || (alignment & (alignment - 1)) != 0) { err = "bad alignment"; return false; } }
+        else if (key == "general.alignment" && vtype == 4u) { if (!detail::read_pod(buf.data(), len, pos, alignment) || alignment == 0 || alignment > 65536u || (alignment & (alignment - 1)) != 0) { err = "bad alignment"; return false; } }
         else if (key == "photon.base_sha256" && vtype == 8u) { if (!detail::read_gguf_str(buf.data(), len, pos, out.base_sha256)) { err = "bad base_sha256"; return false; } }
         else if (key == "photon.width") { if (!read_u32(out.width)) { err = "bad width"; return false; } }
         else if (key == "photon.chunk") { if (!read_u32(out.chunk)) { err = "bad chunk"; return false; } }
@@ -315,6 +315,7 @@ inline bool load_photon_sidecar_gguf(const std::string& path, PhotonSidecarPack&
 
     struct TInfo { std::string name; uint64_t nelem; uint32_t ggml_type; uint64_t offset; };
     std::vector<TInfo> tinfos;
+    std::unordered_set<std::string> seen_names;
     tinfos.reserve((size_t) n_tensors);
     for (uint64_t i = 0; i < n_tensors; ++i) {
         TInfo ti{};
@@ -334,6 +335,7 @@ inline bool load_photon_sidecar_gguf(const std::string& path, PhotonSidecarPack&
             err = "truncated tensor type/offset"; return false;
         }
         if (ti.ggml_type != 0u && ti.ggml_type != 1u) { err = "only F32(0) and F16(1) supported in sidecar"; return false; }
+        if (!seen_names.insert(ti.name).second) { err = "duplicate tensor name: " + ti.name; return false; }
         tinfos.push_back(std::move(ti));
     }
 
@@ -375,20 +377,29 @@ inline bool load_photon_sidecar_gguf(const std::string& path, PhotonSidecarPack&
         // Parse "photon.blk.<L>.lvl.<V>.<field>"
         int l = -1, v = -1;
         char field[64] = {};
-        if (std::sscanf(ti.name.c_str(), "photon.blk.%d.lvl.%d.%63s", &l, &v, field) != 3 ||
+        int consumed = 0;
+        if (std::sscanf(ti.name.c_str(), "photon.blk.%d.lvl.%d.%63s%n", &l, &v, field, &consumed) != 3 ||
+            consumed != (int) ti.name.size() ||
             l < 0 || l >= out.n_layers || v < 0 || v >= out.n_levels) {
             err = "bad tensor name: " + ti.name; return false;
         }
         auto& lv = out.levels[l][v];
         const std::string fn(field);
-        if (fn == "chunk_down") lv.chunk_down = std::move(vals);
-        else if (fn == "chunk_up") lv.chunk_up = std::move(vals);
-        else if (fn == "converter_down") lv.converter_down = std::move(vals);
-        else if (fn == "converter_up") lv.converter_up = std::move(vals);
-        else if (fn == "converter_gate") lv.converter_gate = std::move(vals);
-        else if (fn == "converter_bias") lv.converter_bias = std::move(vals);
-        else if (fn == "pool_query") lv.pool_query = std::move(vals);
-        else if (fn == "salience") lv.salience = std::move(vals);
+        const size_t W = (size_t) out.width, C = (size_t) out.chunk, P = (size_t) out.prefix, R = (size_t) out.rank, H = (size_t) out.pool_heads;
+        auto expect_sz = [&](size_t want) -> bool {
+            if (vals.size() == want) return true;
+            err = "shape mismatch in tensor: " + ti.name;
+            return false;
+        };
+        if (fn == "chunk_down") { if (!expect_sz(R * C * W)) return false; lv.chunk_down = std::move(vals); }
+        else if (fn == "chunk_up") { if (!expect_sz(W * R)) return false; lv.chunk_up = std::move(vals); }
+        else if (fn == "converter_down") { if (!expect_sz(R * W)) return false; lv.converter_down = std::move(vals); }
+        else if (fn == "converter_up") { if (!expect_sz(P * W * R)) return false; lv.converter_up = std::move(vals); }
+        else if (fn == "converter_gate") { if (!expect_sz(P * W)) return false; lv.converter_gate = std::move(vals); }
+        else if (fn == "converter_bias") { if (!expect_sz(P * W)) return false; lv.converter_bias = std::move(vals); }
+        else if (fn == "pool_query") { if (!expect_sz(H * W)) return false; lv.pool_query = std::move(vals); }
+        else if (fn == "salience") { if (!expect_sz(W)) return false; lv.salience = std::move(vals); }
+        else { err = "unknown sidecar tensor field: " + ti.name; return false; }
     }
     return true;
 }
