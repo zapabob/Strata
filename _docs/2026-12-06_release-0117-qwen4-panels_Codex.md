@@ -370,3 +370,15 @@ cmd /c run-shell-build.cmd                       # UI + tauri build --no-bundle
 - 上流 main が本日の貢献を取り込み (a2bf0724): コミュニティ ベンチ (docs/bench-results/2026-12-06-community-qwen4-trunk40-split-2gpu) + qwen4_split_fast.py。173.91 tok/s の完全なフラグが上流記録で確定: `--gpu 0,1 --layer-split 15 --trim-stage-weights --kv q4_0 --ple-io mmap --prefill 4096 --spec 4 --suffix-draft 3 --mmap-experts --max-context 8192` + STRATA_HC_Q8=1 (10,240/10,240 エキスパート 100% 常駐)。
 - 本 PC の再現計測 (同 flags, r2v5 新ビルド): decode 37.7 tok/s, draft 0/0 — 差分の要因候補: (a) ドラフター不調 (PLE/ドラフト状態未検査), (b) エンジン版差 (0.9.0 vs r2v5), (c) 計測時の並行負荷。要フォローアップ。
 - インストーラー ゲート: notices 79 件ステージ完了 (stage-notices.py, NVIDIA EULA/LICENSE は CUDA 13.5 の LICENSE から EULA.txt/LICENSE として複製して供給)。エンジン バンドル (0.11.10-windows-x86_64-cuda-cuda13, 557.5 MiB) ステージ済み。コントロール再ステージ (0.11.10 + シンボル復元込み)。verify-release はハーネス BUNDLE.json まで到達 — インストール済みハーネス (0.2.1-alpha.3 @57190202) を resources/harness にコピー済み、検証継続中。
+
+
+## 追記36: GSQ の達成状態を実測カードとして記録 (2026-12-08)
+
+- クリーン状態での実測（ユーザー実測カード）: 131K int8 KV + Uncensored Control Vector + 日本語ガード有効、2GPU (5060 Ti 16GB + 3080 10GB, CUDA 13.5):
+  - プリフィル (3,937 tok 入力): **1,003.9 tok/s**（3,921.8 ms — 131K int8 KV で 1,000 突破）
+  - デコード (128 tok / 短文): **117.21 tok/s**（1,092.1 ms、キャッシュヒット率 99.6%）
+  - デコード (128 tok / 4K 入力後): 57.04 tok/s（キャッシュヒット率 99.5%）
+  - **VRAM 常駐エキスパート: 10,074 / 10,240 (98.4%)**（5060 Ti: 6,144/6,144、3080: 3,930/4,096、質量 ~100%）
+  - 出力品質: 繁体字・簡体字・不要な英語混入なしの自然な日本語（ja_code_friendly 有効）
+- これが GSQ-RCO IQ3_S の本命状態。並行ビルド負荷・WDDM 残留・ngram 破損（draft 採用 0%）が重なった計測では 20-65 tok/s に低下していた — クリーン状態では 117+ tok/s が実現する。
+- リリースノート/ベンチ エントリーにこの達成数値を記載し、v8 flash エンジン（公式ビルダー、native-build.json 付き）完成後はこの状態での再計測を推奨。
