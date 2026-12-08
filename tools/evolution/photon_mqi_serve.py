@@ -62,7 +62,8 @@ def aggregate_candidates(cands: list[MqiCandidate], mode: str = "weighted_vote")
     scores: dict[str, float] = {}
     counts = Counter(c.answer_key for c in cands)
     for c in cands:
-        w = math.exp(max(-10.0, min(0.0, c.mean_logprob)))
+        lp = c.mean_logprob if (isinstance(c.mean_logprob, (int, float)) and math.isfinite(c.mean_logprob)) else -10.0
+        w = math.exp(max(-10.0, min(0.0, lp)))
         scores[c.answer_key] = scores.get(c.answer_key, 0.0) + w
     best_key = max(scores.items(), key=lambda kv: kv[1])[0]
     matching = [c for c in cands if c.answer_key == best_key]

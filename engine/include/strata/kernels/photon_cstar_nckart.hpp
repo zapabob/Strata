@@ -230,7 +230,7 @@ private:
                 for (int d = 0; d < dim_; ++d) { float v = work[(size_t) i * dim_ + d]; n2 += v * v; }
                 if (n2 > best_n2) { best_n2 = n2; best_i = i; }
             }
-            if (best_n2 <= 1e-12f) { env.rank = j; break; }
+            if (!(best_n2 > 1e-12f) || !std::isfinite(best_n2)) { env.rank = j; break; }
             float* u = env.eig_vecs.data() + (size_t) j * dim_;
             float inv = 1.0f / std::sqrt(best_n2);
             for (int d = 0; d < dim_; ++d) u[d] = work[(size_t) best_i * dim_ + d] * inv;
@@ -254,7 +254,7 @@ private:
                 }
                 float n2 = 0.0f;
                 for (int d = 0; d < dim_; ++d) n2 += nxt[d] * nxt[d];
-                if (n2 <= 1e-12f) break;
+                if (!(n2 > 1e-12f) || !std::isfinite(n2)) break;
                 const float inv_n = 1.0f / std::sqrt(n2);
                 for (int d = 0; d < dim_; ++d) u[d] = nxt[d] * inv_n;
             }

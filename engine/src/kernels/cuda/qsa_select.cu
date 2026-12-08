@@ -4382,17 +4382,105 @@ __global__ void __launch_bounds__(SCORE_WARPS * 32) photon_l2_score_kernel(const
                                                                            float* __restrict__ ub2_out,
                                                                            float* __restrict__ lb2_out) {
     const int64_t qi = blockIdx.y;
+    const int tid = threadIdx.x;
+    const int warp = tid >> 5;
+    const int lane = tid & 31;
+
+    __shared__ float s_q[IDX_HEADS][IDX_DIM];
+    __shared__ float s_qn2[IDX_HEADS];
+    __shared__ float s_g[6];
+    const float* q_base = q_idx + qi * IDX_HEADS * IDX_DIM;
+    for (int i = tid; i < IDX_HEADS * IDX_DIM; i += SCORE_WARPS * 32) {
+        s_q[i / IDX_DIM][i % IDX_DIM] = q_base[i];
+    }
+    __syncthreads();
+    for (int h = warp; h < IDX_HEADS; h += SCORE_WARPS) {
+        const float4 q4 = *reinterpret_cast<const float4*>(&s_q[h][lane * 4]);
+        float n2 = q4.x * q4.x + q4.y * q4.y + q4.z * q4.z + q4.w * q4.w;
+#pragma unroll
+        for (int o = 16; o > 0; o >>= 1) n2 += __shfl_xor_sync(0xffffffffu, n2, o);
+        if (lane == 0) s_qn2[h] = n2;
+    }
+    if constexpr (IDX_HEADS == 4) {
+        static constexpr int kPairA[6] = {0, 0, 0, 1, 1, 2};
+        static constexpr int kPairB[6] = {1, 2, 3, 2, 3, 3};
+        for (int p = warp; p < 6; p += SCORE_WARPS) {
+            const float4 qa = *reinterpret_cast<const float4*>(&s_q[kPairA[p]][lane * 4]);
+            const float4 qb = *reinterpret_cast<const float4*>(&s_q[kPairB[p]][lane * 4]);
+            float gp = qa.x * qb.x + qa.y * qb.y + qa.z * qb.z + qa.w * qb.w;
+#pragma unroll
+            for (int o = 16; o > 0; o >>= 1) gp += __shfl_xor_sync(0xffffffffu, gp, o);
+            if (lane == 0) s_g[p] = gp;
+        }
+    }
+    __syncthreads();
+
     const int64_t n_bid = steps[qi * kStepCount + kStepNBid];
     const int64_t n_l2 = (n_bid + kPhotonL2Blocks - 1) / kPhotonL2Blocks;
-    const int64_t s = (int64_t) blockIdx.x * SCORE_WARPS + (threadIdx.x >> 5);
+    const int64_t s = (int64_t) blockIdx.x * SCORE_WARPS + warp;
     if (s >= n_l2 || s >= max_l2) return;
-    const int lane = threadIdx.x & 31;
+
     const float4 c4 = *reinterpret_cast<const float4*>(c2 + s * IDX_DIM + lane * 4);
     const float4 e4 = *reinterpret_cast<const float4*>(e2 + s * IDX_DIM + lane * 4);
     const float rad = r2[s];
-    const float* q = q_idx + qi * IDX_HEADS * IDX_DIM + lane * 4;
-    float ub = 0.0f, lb = 0.0f;
-    photon_joint_box_ball_bounds(c4, e4, rad, q, ub, lb);
+    float4 q4_arr[IDX_HEADS];
+    float dot_h[IDX_HEADS];
+    float ind_ub = 0.0f, ind_lb = 0.0f;
+#pragma unroll
+    for (int h = 0; h < IDX_HEADS; ++h) {
+        const float4 q4 = *reinterpret_cast<const float4*>(&s_q[h][lane * 4]);
+        q4_arr[h] = q4;
+        float dot = c4.x * q4.x + c4.y * q4.y + c4.z * q4.z + c4.w * q4.w;
+        float berr = fabsf(q4.x) * e4.x + fabsf(q4.y) * e4.y + fabsf(q4.z) * e4.z + fabsf(q4.w) * e4.w;
+#pragma unroll
+        for (int o = 16; o > 0; o >>= 1) {
+            dot  += __shfl_xor_sync(0xffffffffu, dot, o);
+            berr += __shfl_xor_sync(0xffffffffu, berr, o);
+        }
+        dot_h[h] = dot;
+        const float qn2 = s_qn2[h];
+        const float ball_e = (rad == 0.0f && isfinite(qn2)) ? 0.0f : (sqrtf(qn2) * rad);
+        const float err_raw = (isfinite(ball_e) && isfinite(berr)) ? fminf(ball_e, berr)
+                            : (isfinite(ball_e) ? ball_e : (isfinite(berr) ? berr : INFINITY));
+        const float err = isfinite(err_raw) ? __fadd_ru(err_raw * (1.0f + 1e-5f), 1e-5f * (fabsf(dot) + 1.0f)) : INFINITY;
+        const float uh = (isfinite(dot) && isfinite(err)) ? __fadd_ru(dot, err) : INFINITY;
+        const float lh = (isfinite(dot) && isfinite(err)) ? __fsub_rd(dot, err) : -INFINITY;
+        if (uh > 0.0f) ind_ub = __fadd_ru(ind_ub, uh);
+        if (lh > 0.0f) ind_lb = __fadd_rd(ind_lb, lh);
+    }
+    float ub = ind_ub, lb = ind_lb;
+    if constexpr (IDX_HEADS == 4) {
+        float joint_ub = 0.0f, joint_lb = ind_lb;
+        static constexpr int kMultiMasks[11] = {3, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15};
+#pragma unroll
+        for (int mi = 0; mi < 11; ++mi) {
+            const int mask = kMultiMasks[mi];
+            const bool m0 = (mask & 1) != 0, m1 = (mask & 2) != 0, m2 = (mask & 4) != 0, m3 = (mask & 8) != 0;
+            const float dot = (m0 ? dot_h[0] : 0.0f) + (m1 ? dot_h[1] : 0.0f) + (m2 ? dot_h[2] : 0.0f) + (m3 ? dot_h[3] : 0.0f);
+            float qn2 = (m0 ? s_qn2[0] : 0.0f) + (m1 ? s_qn2[1] : 0.0f) + (m2 ? s_qn2[2] : 0.0f) + (m3 ? s_qn2[3] : 0.0f);
+            qn2 += 2.0f * (((m0 && m1) ? s_g[0] : 0.0f) + ((m0 && m2) ? s_g[1] : 0.0f) + ((m0 && m3) ? s_g[2] : 0.0f) +
+                           ((m1 && m2) ? s_g[3] : 0.0f) + ((m1 && m3) ? s_g[4] : 0.0f) + ((m2 && m3) ? s_g[5] : 0.0f));
+            if (qn2 < 0.0f) qn2 = 0.0f;
+            float4 qs{0.0f, 0.0f, 0.0f, 0.0f};
+            if (m0) { qs.x += q4_arr[0].x; qs.y += q4_arr[0].y; qs.z += q4_arr[0].z; qs.w += q4_arr[0].w; }
+            if (m1) { qs.x += q4_arr[1].x; qs.y += q4_arr[1].y; qs.z += q4_arr[1].z; qs.w += q4_arr[1].w; }
+            if (m2) { qs.x += q4_arr[2].x; qs.y += q4_arr[2].y; qs.z += q4_arr[2].z; qs.w += q4_arr[2].w; }
+            if (m3) { qs.x += q4_arr[3].x; qs.y += q4_arr[3].y; qs.z += q4_arr[3].z; qs.w += q4_arr[3].w; }
+            float berr = fabsf(qs.x) * e4.x + fabsf(qs.y) * e4.y + fabsf(qs.z) * e4.z + fabsf(qs.w) * e4.w;
+#pragma unroll
+            for (int o = 16; o > 0; o >>= 1) berr += __shfl_xor_sync(0xffffffffu, berr, o);
+            const float ball_e = (rad == 0.0f && isfinite(qn2)) ? 0.0f : (sqrtf(qn2) * rad);
+            const float err_raw = (isfinite(ball_e) && isfinite(berr)) ? fminf(ball_e, berr)
+                                : (isfinite(ball_e) ? ball_e : (isfinite(berr) ? berr : INFINITY));
+            const float err = isfinite(err_raw) ? __fadd_ru(err_raw * (1.0f + 1e-5f), 1e-5f * (fabsf(dot) + 1.0f)) : INFINITY;
+            const float u = (isfinite(dot) && isfinite(err)) ? __fadd_ru(dot, err) : INFINITY;
+            const float l = (isfinite(dot) && isfinite(err)) ? __fsub_rd(dot, err) : -INFINITY;
+            if (u > joint_ub) joint_ub = u;
+            if (l > joint_lb) joint_lb = l;
+        }
+        ub = fminf(ind_ub, joint_ub);
+        lb = joint_lb;
+    }
     if (lane == 0) {
         ub2_out[qi * max_l2 + s] = ub;
         lb2_out[qi * max_l2 + s] = lb;
@@ -4474,17 +4562,17 @@ __global__ void __launch_bounds__(SCORE_WARPS * 32) photon_l1_score_kernel(const
         s_q[i / IDX_DIM][i % IDX_DIM] = q_base[i];
     }
     __syncthreads();
-    if (warp < IDX_HEADS) {
-        const float4 q4 = *reinterpret_cast<const float4*>(&s_q[warp][lane * 4]);
+    for (int h = warp; h < IDX_HEADS; h += SCORE_WARPS) {
+        const float4 q4 = *reinterpret_cast<const float4*>(&s_q[h][lane * 4]);
         float n2 = q4.x * q4.x + q4.y * q4.y + q4.z * q4.z + q4.w * q4.w;
 #pragma unroll
         for (int o = 16; o > 0; o >>= 1) n2 += __shfl_xor_sync(0xffffffffu, n2, o);
-        if (lane == 0) s_qn2[warp] = n2;
-    } else if (IDX_HEADS == 4 && warp == 4) {
+        if (lane == 0) s_qn2[h] = n2;
+    }
+    if constexpr (IDX_HEADS == 4) {
         static constexpr int kPairA[6] = {0, 0, 0, 1, 1, 2};
         static constexpr int kPairB[6] = {1, 2, 3, 2, 3, 3};
-#pragma unroll
-        for (int p = 0; p < 6; ++p) {
+        for (int p = warp; p < 6; p += SCORE_WARPS) {
             const float4 qa = *reinterpret_cast<const float4*>(&s_q[kPairA[p]][lane * 4]);
             const float4 qb = *reinterpret_cast<const float4*>(&s_q[kPairB[p]][lane * 4]);
             float gp = qa.x * qb.x + qa.y * qb.y + qa.z * qb.z + qa.w * qb.w;
@@ -4645,13 +4733,25 @@ __global__ void __launch_bounds__(256) photon_l1_thresh_compact_kernel(const flo
     const int64_t local_g0 = (n_bid > 16) ? ((n_bid - 16) / kPhotonL1) : 0;
     int32_t* dst = surv_l1_out + qi * max_l1;
 
-    for (int64_t g = tid; g < n_l1 && g < max_l1; g += 256) {
-        const bool prot = (g == 0) || (g >= local_g0) || (g >= n_full);
-        const float u = ub1[g];
-        const bool keep = prot || (u >= 0.0f && (tau <= 0.0f || u >= tau - tol));
+    const int lane_c = tid & 31;
+    const uint32_t lane_mask = (1u << lane_c) - 1u;
+    const int64_t lim = (n_l1 < max_l1) ? n_l1 : max_l1;
+    const int64_t lim_warp = ((lim + 255) & ~255LL);
+    for (int64_t g = tid; g < lim_warp; g += 256) {
+        bool keep = false;
+        if (g < lim) {
+            const bool prot = (g == 0) || (g >= local_g0) || (g >= n_full);
+            const float u = ub1[g];
+            keep = prot || (u >= 0.0f && (tau <= 0.0f || u >= tau - tol));
+        }
+        // Warp-aggregated compaction: 1 SMEM atomicAdd per warp instead of 32 (32x less atomic contention at 131K)
+        const uint32_t m = __ballot_sync(0xffffffffu, keep);
+        const int w_cnt = __popc(m);
+        int base = 0;
+        if (lane_c == 0 && w_cnt > 0) base = atomicAdd(&s_surv_cnt, w_cnt);
+        base = __shfl_sync(0xffffffffu, base, 0);
         if (keep) {
-            const int pos = atomicAdd(&s_surv_cnt, 1);
-            dst[pos] = (int32_t) g;
+            dst[base + __popc(m & lane_mask)] = (int32_t) g;
         }
     }
     __syncthreads();
@@ -4722,6 +4822,13 @@ __global__ void __launch_bounds__(SCORE_WARPS * 32) photon_fine_score_kernel(con
 #pragma unroll
     for (int h = IDX_HEADS - 1; h >= 0; --h) qn_suffix[h] = __fadd_ru(qn_suffix[h + 1], s_qn[h]);
 
+    // Hoist query heads into registers once per thread (16 FP32 regs -> zero inner-loop SMEM LDS.128 at 131K!)
+    float4 q4_reg[IDX_HEADS];
+#pragma unroll
+    for (int h = 0; h < IDX_HEADS; ++h) {
+        q4_reg[h] = *reinterpret_cast<const float4*>(&s_q[h][lane * 4]);
+    }
+
     const int64_t n_surv = (int64_t) n_surv_in[qi];
     const int64_t total_tasks = n_surv * kPhotonL1 + 1;  // last task = incomplete tail (dead) block
     const int64_t warp_global = (int64_t) blockIdx.x * SCORE_WARPS + warp;
@@ -4773,7 +4880,7 @@ __global__ void __launch_bounds__(SCORE_WARPS * 32) photon_fine_score_kernel(con
             bool pruned = false;
 #pragma unroll
             for (int h = 0; h < IDX_HEADS; ++h) {
-                const float4 q4 = *reinterpret_cast<const float4*>(&s_q[h][lane * 4]);
+                const float4 q4 = q4_reg[h];
                 float d = k4.x * q4.x + k4.y * q4.y + k4.z * q4.z + k4.w * q4.w;
 #pragma unroll
                 for (int o = 16; o > 0; o >>= 1) d += __shfl_xor_sync(0xffffffffu, d, o);
@@ -4787,7 +4894,7 @@ __global__ void __launch_bounds__(SCORE_WARPS * 32) photon_fine_score_kernel(con
         } else {
 #pragma unroll
             for (int h = 0; h < IDX_HEADS; ++h) {
-                const float4 q4 = *reinterpret_cast<const float4*>(&s_q[h][lane * 4]);
+                const float4 q4 = q4_reg[h];
                 float d = k4.x * q4.x + k4.y * q4.y + k4.z * q4.z + k4.w * q4.w;
 #pragma unroll
                 for (int o = 16; o > 0; o >>= 1) d += __shfl_xor_sync(0xffffffffu, d, o);
