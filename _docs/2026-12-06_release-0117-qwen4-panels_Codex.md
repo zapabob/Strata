@@ -370,3 +370,11 @@ cmd /c run-shell-build.cmd                       # UI + tauri build --no-bundle
 - 上流 main が本日の貢献を取り込み (a2bf0724): コミュニティ ベンチ (docs/bench-results/2026-12-06-community-qwen4-trunk40-split-2gpu) + qwen4_split_fast.py。173.91 tok/s の完全なフラグが上流記録で確定: `--gpu 0,1 --layer-split 15 --trim-stage-weights --kv q4_0 --ple-io mmap --prefill 4096 --spec 4 --suffix-draft 3 --mmap-experts --max-context 8192` + STRATA_HC_Q8=1 (10,240/10,240 エキスパート 100% 常駐)。
 - 本 PC の再現計測 (同 flags, r2v5 新ビルド): decode 37.7 tok/s, draft 0/0 — 差分の要因候補: (a) ドラフター不調 (PLE/ドラフト状態未検査), (b) エンジン版差 (0.9.0 vs r2v5), (c) 計測時の並行負荷。要フォローアップ。
 - インストーラー ゲート: notices 79 件ステージ完了 (stage-notices.py, NVIDIA EULA/LICENSE は CUDA 13.5 の LICENSE から EULA.txt/LICENSE として複製して供給)。エンジン バンドル (0.11.10-windows-x86_64-cuda-cuda13, 557.5 MiB) ステージ済み。コントロール再ステージ (0.11.10 + シンボル復元込み)。verify-release はハーネス BUNDLE.json まで到達 — インストール済みハーネス (0.2.1-alpha.3 @57190202) を resources/harness にコピー済み、検証継続中。
+
+
+## 追記35: 高速スプリッター実行成功 + リリース資材の状況 (2026-12-08)
+
+- `terminal/tools/qwen4_split_gguf_fast.py`（コミット 414397aea）を実運用で実行: Qwen4-35B-A3B-Uncensored-v2-AD-Q4_K_M.gguf (35.93 GB) → trunk40.gguf (21.96 GB) を **565.6 秒 (39.7 MiB/s)** で完了。NTFS 圧縮解除 + 32MiB チャンク ストリーミングが実効確認（tqdm: 23.6G/23.6G, 41.8-123 MB/s）。
+- 上流 main が本日の貢献を取り込み (a2bf0724): コミュニティ ベンチ (docs/bench-results/2026-12-06-community-qwen4-trunk40-split-2gpu) + qwen4_split_fast.py。173.91 tok/s の完全フラグが上流記録で確定: `--gpu 0,1 --layer-split 15 --trim-stage-weights --kv q4_0 --ple-io mmap --prefill 4096 --spec 4 --suffix-draft 3 --mmap-experts --max-context 8192` + STRATA_HC_Q8=1（10,240/10,240 エキスパート 100% 常駐）。
+- 本 PC の再現計測（同 flags, r2v5 新ビルド）: decode 37.7 tok/s, draft 0/0 — 差分候補: (a) ドラフター不調（PLE/ドラフト状態未検査）, (b) エンジン版差（0.9.0 vs r2v5）, (c) 計測時の並行負荷。要フォローアップ。
+- インストーラー ゲート: notices 79 件ステージ完了（stage-notices.py；NVIDIA EULA/LICENSE は CUDA 13.5 の LICENSE を EULA.txt/LICENSE として複製して供給）。エンジン バンドル (0.11.10-windows-x86_64-cuda-cuda13, 557.5 MiB) ステージ済み。コントロール再ステージ（0.11.10 + シンボル復元込み）。verify-release はハーネス BUNDLE.json まで到達 — インストール済みハーネス (0.2.1-alpha.3 @57190202) を resources/harness にコピー、検証継続。
