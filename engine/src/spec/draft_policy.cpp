@@ -976,17 +976,17 @@ int p_bucket_fine(double p) {
 
 double DraftPolicy::draft_rate_depth(int depth, double p) const {
     const int d = std::clamp(depth, 0, kDepthBuckets - 1);
-    const int b = p_bucket_fine(p);
-    const double prior = std::clamp(p, 0.0, 1.0);
-    return (pa_ok_d_[d][b] + kPriorN * prior) / (pa_n_d_[d][b] + kPriorN);
+    const double ps = std::isfinite(p) ? std::clamp(p, 0.0, 1.0) : 0.0;
+    const int b = p_bucket_fine(ps);
+    return (pa_ok_d_[d][b] + kPriorN * ps) / (pa_n_d_[d][b] + kPriorN);
 }
 
 int DraftPolicy::choose_dflash2_window(const float* dprob, int cap, double draft_ms) const {
     cap = std::clamp(cap, 1, max_t_);
     if (dprob == nullptr || cap <= 1) return 1;
-    const double d_ms = std::max(0.0, draft_ms);
+    const double d_ms = std::isfinite(draft_ms) ? std::max(0.0, draft_ms) : 0.0;
     double q = 1.0, e = 1.0;
-    double best_tps = 1.0 / (d_ms + cost_ms(1));
+    double best_tps = 1.0 / std::max(1e-6, d_ms + cost_ms(1));
     int best_L = 1;
     for (int j = 0; j < cap - 1; ++j) {
         const double a = draft_rate_depth(j, (double) dprob[j]);
@@ -994,7 +994,7 @@ int DraftPolicy::choose_dflash2_window(const float* dprob, int cap, double draft
         e += q;
         const int L = j + 2;
         if (!allowed(L)) continue;
-        const double tps = e / (d_ms + cost_ms(L));
+        const double tps = e / std::max(1e-6, d_ms + cost_ms(L));
         if (tps > best_tps * (1.0 + margin_ / 4.0)) {
             best_tps = tps;
             best_L = L;
@@ -1007,20 +1007,23 @@ int DraftPolicy::choose_dflash2_window(const float* dprob, int cap, double draft
 int DraftPolicy::choose_dflash2_window_moe(const float* dprob, int cap, double draft_ms,
                                            double residency_rate, int n_experts, int top_k,
                                            double miss_ms_per_expert) const {
-    if (residency_rate >= 0.9999 || miss_ms_per_expert <= 0.0 || n_experts <= 0 || top_k <= 0) {
+    if (!std::isfinite(residency_rate) || residency_rate >= 0.9999 ||
+        !std::isfinite(miss_ms_per_expert) || miss_ms_per_expert <= 0.0 || n_experts <= 0 || top_k <= 0) {
         return choose_dflash2_window(dprob, cap, draft_ms);
     }
     cap = std::clamp(cap, 1, max_t_);
     if (dprob == nullptr || cap <= 1) return 1;
-    const double d_ms = std::max(0.0, draft_ms);
+    const double d_ms = std::isfinite(draft_ms) ? std::max(0.0, draft_ms) : 0.0;
     const double r = std::clamp(residency_rate, 0.0, 1.0);
     const double p_keep = 1.0 - std::min(1.0, (double) top_k / (double) n_experts);
-    auto explosion_ms = [&](int L) -> double {
+    // Incremental miss penalty relative to L=1 (avoids double-counting baseline misses already inside cost_ms(L))
+    const double u1 = (double) n_experts * (1.0 - p_keep);
+    auto extra_explosion_ms = [&](int L) -> double {
         const double expected_union = (double) n_experts * (1.0 - std::pow(p_keep, (double) L));
-        return miss_ms_per_expert * (1.0 - r) * expected_union;
+        return miss_ms_per_expert * (1.0 - r) * std::max(0.0, expected_union - u1);
     };
     double q = 1.0, e = 1.0;
-    double best_tps = 1.0 / (d_ms + cost_ms(1) + explosion_ms(1));
+    double best_tps = 1.0 / std::max(1e-6, d_ms + cost_ms(1));
     int best_L = 1;
     for (int j = 0; j < cap - 1; ++j) {
         const double a = draft_rate_depth(j, (double) dprob[j]);
@@ -1028,11 +1031,14 @@ int DraftPolicy::choose_dflash2_window_moe(const float* dprob, int cap, double d
         e += q;
         const int L = j + 2;
         if (!allowed(L)) continue;
-        const double tps = e / (d_ms + cost_ms(L) + explosion_ms(L));
+        // Incremental MoE miss surcharge relative to L=1 (preserves Specter depth-shrinking with fixed tables too)
+        const double pen = extra_explosion_ms(L);
+        const double tps = e / std::max(1e-6, d_ms + cost_ms(L) + pen);
         if (tps > best_tps * (1.0 + margin_ / 4.0)) {
             best_tps = tps;
             best_L = L;
         }
+        if (!fixed_ && cost_n_[bk_][L] < kProbes && q >= 0.15) best_L = L;
     }
     return best_L;
 }
