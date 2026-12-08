@@ -1,5 +1,34 @@
 # Strataをインストールする
 
+## ローカル開発ビルド: Hakua 0.11.2-v5.4-v10.1 (v5.4 + v10.1 統合)
+
+**このビルドは GitHub Releases には公開されていません。この PC でソースからビルドしたローカル開発版です。**
+
+### エンジンバージョン
+- **標準エンジン (flash)**: `strata.exe` version 0.1.75.0 (CUDA 13.5, sm_86/sm_120)
+- **q4lite エンジン**: `strata.exe` version 0.1.75.0 (Q4 量子化向け最適化)
+- **Inkling エンジン**: `strata-inkling.exe` version 0.9.0 (Mixture-of-Experts)
+
+### 主な変更点
+- **v5.4 Hyper-Photon Sidecar**: AVX2+FMA3 イントリンシクス、HP5-CE ガードを統合
+- **v10.1 パフォーマンス修正**: fixed/ パッケージから 20 ファイルを更新
+- **FWHT 反例修正 (HP5-CE-4)**: `dual_basis_upper_bound()` に数値安定性ガードを追加。FP32 丸めによる偽プルーンを防止 (q=(0,1), k=(8192,0.0001), seed=0.00005)
+- **注意**: FWHT 最適化パス (`HyperPhotonGroupBound`, `fwht_orthogonal_inplace`, `dual_basis_upper_bound`) はヘッダーで定義されているが、**エンジンからは未呼び出し** — 修正は防御的
+
+### この PC での検証結果
+- 標準ベンチマーク (Q2_0, RTX 3080 + RTX 5060 Ti): TTFT 11–34 ms, First token 12–52 ms
+- サーバーは 127.0.0.1:8095 で稼働、API キー認証有効
+- 上書きインストール先: `C:\Users\downl\Documents\ChatGPT\Strata\terminal\engine\`
+
+### ベンチマーク成果物
+- 標準: `terminal/bench-results/2026-12-08-standard-rtx-3080-plus-rtx-5060-ti-4f02c285/`
+- Pagoda 試行: `terminal/bench-results/pagoda-test/` (GPU メモリ圧迫で中断)
+- タグ: `v0.11.2-v5.4-v10.1` (main ブランチ)
+
+---
+
+## 正式版 0.5.8 (前回の配布版)
+
 正式版 0.5.8 はアプリ・Terminal・Control・ネイティブエンジンのバージョンを揃え、
 残っていた拡張テストを修正した Windows 配布版です。`/btw` のサブエージェント、
 `/deepresearch`、ワークフローからのスキル学習と自動適用、RustXNG 0.31.1 Full を含みます。

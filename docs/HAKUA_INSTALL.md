@@ -1,6 +1,34 @@
 # Install Hakua / Strata on Windows
 
-## Hakua 0.11.0 on Windows x64
+## Hakua 0.11.2-v5.4-v10.1 on Windows x64 (Local Build)
+
+**This is a local development build integrating v5.4 Hyper-Photon Sidecar headers and v10.1 performance fixes.**  
+Not published to GitHub Releases. Built from source on this PC.
+
+### Engine Versions
+- **Standard engine (flash)**: `strata.exe` version 0.1.75.0 (CUDA 13.5, sm_86/sm_120)
+- **q4lite engine**: `strata.exe` version 0.1.75.0 (optimized for Q4 quantization)
+- **Inkling engine**: `strata-inkling.exe` version 0.9.0 (Mixture-of-Experts)
+
+### Key Changes
+- **v5.4 Hyper-Photon Sidecar**: AVX2+FMA3 intrinsics, HP5-CE guards integrated
+- **v10.1 Perf Fixes**: 20 engine files updated from fixed/ package
+- **FWHT Counterexample Fix (HP5-CE-4)**: Numerical stability guard in `dual_basis_upper_bound()` prevents false prune from FP32 rounding (q=(0,1), k=(8192,0.0001), seed=0.00005)
+- **Note**: FWHT optimization path (`HyperPhotonGroupBound`, `fwht_orthogonal_inplace`, `dual_basis_upper_bound`) is defined in headers but **not called by engine** — fix is defensive
+
+### Verification on This PC
+- Standard benchmark (Q2_0 on RTX 3080 + RTX 5060 Ti): TTFT 11–34 ms, First token 12–52 ms
+- Server runs on 127.0.0.1:8095 with API key authentication
+- Overwrite-installed to `C:\Users\downl\Documents\ChatGPT\Strata\terminal\engine\`
+
+### Benchmark Artifacts
+- Standard: `terminal/bench-results/2026-12-08-standard-rtx-3080-plus-rtx-5060-ti-4f02c285/`
+- Pagoda attempts: `terminal/bench-results/pagoda-test/` (blocked on GPU memory pressure)
+- Tag: `v0.11.2-v5.4-v10.1` on main branch
+
+---
+
+## Hakua 0.11.0 on Windows x64 (Previous Release)
 
 Finish active requests and quit Strata from the system tray. Use your normal Windows account to run the [v0.11.0 installer](https://github.com/zapabob/Strata/releases/download/v0.11.0/Strata-0.11.0-windows-x64-setup.exe). It updates the per-user app in place, usually under `%LOCALAPPDATA%\Programs\Strata`. Profiles, model files and chat data live outside the installer's app folders. Check the version in Settings → About after the update.
 
