@@ -81,6 +81,15 @@ where Exact = 16/16 was measured but not formally bounded — 2.62x on the RTX 3
 2.878 ms/step) and 2.10x on the RTX 5060 Ti (0.649 vs 1.362 ms/step)**, the light-cone pruning
 engaging as designed (L0 kept falls 43.3% → 3.4% as alpha drops — the smaller 5 MB L2 of the
 3080 profits more from the L0 zero-read pruning than the 32 MB L2 of the 5060 Ti).
+**The v2.2 strong-dense reckoning overturns the speed claim**: against a warp-coalesced float4
+dense with the same multi-block 2-stage top-K (the fair baseline), the five-round A/B/A+B test
+puts A (strong dense) at 0.139 ± 0.005 ms/step on the RTX 3080 and 0.097 ± 0.012 on the RTX
+5060 Ti, while B (the light-cone at its best alpha = 0.3) measures 0.223 ± 0.002 and 0.145 ±
+0.014 — **the strong dense is significantly faster at every alpha on both cards** (paired t:
+p < 0.001 everywhere; the Wilcoxon two-sided minimum at n = 5 is 0.0625). The exactness evidence
+(Recall@64 = 100.00%, Exact = 16/16, both cards, every alpha) stands; the speed case for the
+light-cone remains the DRAM/NVMe-zero-read regime of real 131K+ serving, which this
+L2-resident micro-benchmark does not exercise.
 **The soundness side is machine-checked**:
 the top-K pruning's zero-false-negative guarantee is formally proven in
 [`tests/hyper_photon/lean/HyperPhotonTheory.lean`](tests/hyper_photon/lean/HyperPhotonTheory.lean)

@@ -170,6 +170,47 @@
 - README 3 点に「alpha=1.0 (形式保証点) と alpha=0.3 (経験的 Pareto 点) の明示分離 +
   alpha=1.0 単体の実測倍率」を追記 (ユーザー指摘の査読耐性強化)
 
+## 追記 6: v0.11.10b リリース公開 + v2.2 強い Dense 検証 + ncu 5 回計測 (2026-12-09)
+
+### リリース公開 (目標達成)
+- タグ v0.11.10 はサーバ側ルールで作成拒否 (GH013 creations restricted、test タグは作成可を
+  実証 — 名前特異的制限、API からは不可視)。ユーザー承認のもとフォーク慣行 (v0.11.9a/b 前例)
+  に従い **v0.11.10a → v0.11.10b** で公開
+- GitHub の immutable releases 設定により公開済みリリースへのアセット追加不可 →
+  ドラフト作成 → アセット 6 件アップロード → 公開 の 3 段階フローで解決
+- 公開済み: https://github.com/zapabob/Strata/releases/tag/v0.11.10b
+  (setup exe 111.5MB + tar.gz 3 種 447.1/447.1/7.4MB + strata-feed.json + .sig)
+- GUI 上書きインストール完了 (/S /UPDATE、exit 0)、コミット + push 済み (43d69f34e)
+
+### v2.2 強い Dense 検証 (速度の主張を覆す正直な結果)
+- v2.2 (ユーザー提供): マルチブロック 2 段階 register binary-lifting top-K +
+  warp-coalesced float4 スコアの Strong Dense 基準線
+- Strong Dense: 3080 で 0.155 → 5 回平均 0.139 ms/step、5060 Ti で 0.135 → 0.097
+  (弱い Dense より 10-18x 速い公正な基準線)
+- **lightcone は強い Dense に全 alpha で有意に敗北**:
+  - 5 回 A/B/A+B テスト: A (dense) 0.139±0.005 / 0.097±0.012 ms/step、
+    B (lightcone α=0.3 最良) 0.223±0.002 / 0.145±0.014
+  - 対応あり t: 全 alpha 全カードで p < 0.001 (3080: t=-41〜-167、5060 Ti: t=-6.6〜-35.5)、
+    Wilcoxon 両側 n=5 最小 p=0.0625
+- 従来の 2.62x/2.10x は弱い Dense との比較だったと明記。lightcone の速度上の根拠は
+  DRAM/NVMe ゼロリード領域 (実 131K+ サービング) にあり、L2 常駐マイクロ ベンチは
+  その領域を測定しない。正確性 (Recall@64=100%、Exact=16/16) は全構成で維持
+- README.md / README.ja.md / release-notes.md に v2.2 検証を追記
+
+### ncu カーネル別計測 (5 回 + alpha=1.0 定常内訳)
+- ERR_NVGPUCTRPERM → 管理者昇格で解決、CUDA Graph 内カーネルは --graph-profiling node +
+  demangled ベースの非アンカー正規表現で採取
+- 5 回計測 (n=5): dense_score_kernel 218.7±0.4 µs/起動・L2 76.1%±0.6%、
+  hp_v2_topk_select 1,398.6±70.5 µs/起動・L2 73.4%±16.3%
+  - 対応あり t (窓内合計): t=-37.5, p<0.00001、Wilcoxon p=0.0625
+  - L2 ヒット率の差: p=0.74 (有意なし)
+  - 注意: ncu 絶対値はリプレイ歪み込み — 壁時計実測が権威ある証拠
+- alpha=1.0 定常内訳 (--launch-skip 40 --launch-count 8): seed_threshold 1,160µs (54%)、
+  topk_select 595µs、exact_score 204µs、l1_filter 184µs
+  - v2.2 の最適化対象: seed_threshold の跨ステップ償却、topk_select のマルチブロック化
+  - DRAM 0.0MB / L2 630.6% はグラフ ノード計測アーチファクト (参考値)
+- 収蔵: v2_2 ファイル 2 点、ab5 収集 10 ファイル、ncu5-*.csv、ab5-report.json
+
 ## 次の推奨アクション
 
 1. ビルド再パスの結果確認 → 残失敗があれば同方針で修復 → strata.exe リンク + native-build.json
