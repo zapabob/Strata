@@ -522,7 +522,7 @@ bool gemm_f16_nvfp4(const uint16_t* X_f16, const void* W_nvfp4, float* Y, int64_
     const cudaStream_t cs = static_cast<cudaStream_t>(stream);
     static const bool row_scale_on = [] {
         const char* v = std::getenv("STRATA_PF_DENSE_FP4_ROW");
-        return v == nullptr || v[0] != '0';
+        return v != nullptr && v[0] == '1';
     }();
     const unsigned gx = (unsigned) ((T + BN - 1) / BN);
     const unsigned gy = (unsigned) std::min<int64_t>((N + BM - 1) / BM, 65535LL);

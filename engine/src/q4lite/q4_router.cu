@@ -63,20 +63,23 @@ __global__ void __launch_bounds__(256) k_router(const float* __restrict__ gate, 
     //   (exp(z_k - m) / Z) / sum_j (exp(z_j - m) / Z) == exp(z_k - m) / sum_j exp(z_j - m),
     // reducing expf calls from E (256) to top_k (8) and FP32 divisions from E + top_k (264) to 1.
     float z[8];
+    uint8_t used[8] = {};
 #pragma unroll
     for (int i = 0; i < 8; ++i) {
-        z[i] = (i * 32 + lane < E) ? __ldcg(logits + i * 32 + lane) : -INFINITY;
+        const float raw = (i * 32 + lane < E) ? __ldcg(logits + i * 32 + lane) : -INFINITY;
+        z[i] = isfinite(raw) ? raw : -FLT_MAX;
     }
     float chosen[16];
     int cidx[16];
+    const int k_cap = (top_k < 16) ? top_k : 16;
     if (norm_topk) {
-        for (int k = 0; k < top_k; ++k) {
+        for (int k = 0; k < k_cap; ++k) {
             float bv = -INFINITY;
             int bi = 0x7fffffff;
 #pragma unroll
             for (int i = 0; i < 8; ++i) {
                 const int e = i * 32 + lane;
-                if (e < E && z[i] > bv) { bv = z[i]; bi = e; }
+                if (e < E && !used[i] && (z[i] > bv || (z[i] == bv && e < bi))) { bv = z[i]; bi = e; }
             }
             float mv = bv;
             int mi = bi;
@@ -86,21 +89,22 @@ __global__ void __launch_bounds__(256) k_router(const float* __restrict__ gate, 
                 const int oi = __shfl_xor_sync(0xFFFFFFFFu, mi, off);
                 if (ov > mv || (ov == mv && oi < mi)) { mv = ov; mi = oi; }
             }
+            if (mi < 0 || mi >= E) { mi = (k < E) ? k : 0; mv = -FLT_MAX; }
             chosen[k] = mv;
             cidx[k] = mi;
-            if ((mi & 31) == lane) z[mi >> 5] = -INFINITY;
+            if ((mi & 31) == lane) { used[mi >> 5] = 1; z[mi >> 5] = -INFINITY; }
         }
         if (lane == 0) {
-            const float m = chosen[0];
+            const float m = isfinite(chosen[0]) ? chosen[0] : 0.0f;
             float csum = 0.0f;
-            for (int k = 0; k < top_k; ++k) {
+            for (int k = 0; k < k_cap; ++k) {
                 chosen[k] = expf(chosen[k] - m);
                 csum += chosen[k];
             }
-            const float inv_csum = 1.0f / csum;
-            for (int k = 0; k < top_k; ++k) {
+            const float inv_csum = (csum > 0.0f && isfinite(csum)) ? (1.0f / csum) : (k_cap > 0 ? (1.0f / (float) k_cap) : 0.0f);
+            for (int k = 0; k < k_cap; ++k) {
                 out_idx[k] = cidx[k];
-                out_w[k] = chosen[k] * inv_csum;
+                out_w[k] = (csum > 0.0f && isfinite(csum)) ? (chosen[k] * inv_csum) : inv_csum;
             }
             *ctr = 0;
         }
@@ -110,17 +114,18 @@ __global__ void __launch_bounds__(256) k_router(const float* __restrict__ gate, 
         for (int i = 0; i < 8; ++i) m = fmaxf(m, z[i]);
 #pragma unroll
         for (int off = 16; off >= 1; off >>= 1) m = fmaxf(m, __shfl_xor_sync(0xFFFFFFFFu, m, off));
+        if (!isfinite(m)) m = 0.0f;
         float ssum = 0.0f;
 #pragma unroll
         for (int i = 0; i < 8; ++i) { z[i] = (i * 32 + lane < E) ? expf(z[i] - m) : 0.0f; ssum += z[i]; }
         ssum = warp_sum(ssum);
-        for (int k = 0; k < top_k; ++k) {
+        for (int k = 0; k < k_cap; ++k) {
             float bv = -1.0f;
             int bi = 0x7fffffff;
 #pragma unroll
             for (int i = 0; i < 8; ++i) {
                 const int e = i * 32 + lane;
-                if (e < E && z[i] > bv) { bv = z[i]; bi = e; }
+                if (e < E && !used[i] && (z[i] > bv || (z[i] == bv && e < bi))) { bv = z[i]; bi = e; }
             }
             float mv = bv;
             int mi = bi;
@@ -130,15 +135,17 @@ __global__ void __launch_bounds__(256) k_router(const float* __restrict__ gate, 
                 const int oi = __shfl_xor_sync(0xFFFFFFFFu, mi, off);
                 if (ov > mv || (ov == mv && oi < mi)) { mv = ov; mi = oi; }
             }
+            if (mi < 0 || mi >= E) { mi = (k < E) ? k : 0; mv = 0.0f; }
             chosen[k] = mv;
             cidx[k] = mi;
-            if ((mi & 31) == lane) z[mi >> 5] = -1.0f;
+            if ((mi & 31) == lane) { used[mi >> 5] = 1; z[mi >> 5] = -1.0f; }
         }
         if (lane == 0) {
-            const float inv_ssum = 1.0f / ssum;
-            for (int k = 0; k < top_k; ++k) {
+            const bool ok_s = (ssum > 0.0f && isfinite(ssum));
+            const float inv_ssum = ok_s ? (1.0f / ssum) : (E > 0 ? (1.0f / (float) E) : 0.0f);
+            for (int k = 0; k < k_cap; ++k) {
                 out_idx[k] = cidx[k];
-                out_w[k] = chosen[k] * inv_ssum;
+                out_w[k] = ok_s ? (chosen[k] * inv_ssum) : inv_ssum;
             }
             *ctr = 0;
         }

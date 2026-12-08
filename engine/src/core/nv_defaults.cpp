@@ -376,7 +376,9 @@ std::vector<std::pair<std::string, std::string>> nv_mixed_default_env(
         std::vector<std::pair<std::string, std::string>> next;
         for (const auto& kv : base) {
             // Exclude switches that diverge across architectures (sm_86 #6583 QFUSE, sm_120-only NVFP4)
-            if (kv.first == "STRATA_QFUSE" || kv.first == "STRATA_PREFILL_NVFP4") continue;
+            // and CPU-share overrides that bottleneck low-core CPUs (e.g. 6C Ryzen 5 4500) during prefill.
+            if (kv.first == "STRATA_QFUSE" || kv.first == "STRATA_PREFILL_NVFP4" ||
+                kv.first == "STRATA_PREFILL_CPU_SHARE_NT") continue;
             for (const auto& okv : other) {
                 if (okv.first == kv.first && okv.second == kv.second) {
                     next.push_back(kv);
@@ -393,8 +395,11 @@ std::vector<std::pair<std::string, std::string>> nv_mixed_default_env(
     };
     if (all_ampere_plus && !out.empty()) {
         if (!has_key("STRATA_ADAPT_LAG")) out.push_back({"STRATA_ADAPT_LAG", "2"});
-        if (!has_key("STRATA_PHOTON_KV")) out.push_back({"STRATA_PHOTON_KV", "1"});
-        if (total_vram_bytes > kAdaptFetchMaxVramBytes && !has_key("STRATA_VERIFY_DEVICE_HITS")) {
+        // STRATA_PHOTON_KV stays opt-in (8 kernels/layer regresses short/medium-ctx decode & prefill).
+        // STRATA_VERIFY_DEVICE_HITS=1 forces pcie_frac=0.00; only enable automatically when aggregate
+        // VRAM is large enough (> 48 GiB) that partial-VRAM PCIe streaming is unnecessary.
+        constexpr uint64_t kMixedDeviceHitsMinVram = 48ull * 1024ull * 1024ull * 1024ull;
+        if (total_vram_bytes > kMixedDeviceHitsMinVram && !has_key("STRATA_VERIFY_DEVICE_HITS")) {
             out.push_back({"STRATA_VERIFY_DEVICE_HITS", "1"});
         }
     }

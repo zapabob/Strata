@@ -197,21 +197,18 @@ __device__ __forceinline__ void row_dot(const uint8_t* const (&rowp)[RB], int ns
                 if (0 < ntok) {
                     const float4* xp = reinterpret_cast<const float4*>(static_cast<const float*>(act[0]) + sb * 256 + idx0);
                     const float4 xa = xp[0], xb = xp[1];
-                    const float xsum = ((xa.x + xa.y) + (xa.z + xa.w)) + ((xb.x + xb.y) + (xb.z + xb.w));
 #pragma unroll
                     for (int r = 0; r < RB; ++r) {
                         const uint32_t p0 = qprep<C>(w0[r]), p1 = qprep<C>(w1[r]);
-                        float s0 = qval_raw<C>(p0, 0) * xa.x;
-                        float s1 = qval_raw<C>(p0, 1) * xa.y;
-                        s0 = fmaf(qval_raw<C>(p0, 2), xa.z, s0);
-                        s1 = fmaf(qval_raw<C>(p0, 3), xa.w, s1);
-                        s0 = fmaf(qval_raw<C>(p1, 0), xb.x, s0);
-                        s1 = fmaf(qval_raw<C>(p1, 1), xb.y, s1);
-                        s0 = fmaf(qval_raw<C>(p1, 2), xb.z, s0);
-                        s1 = fmaf(qval_raw<C>(p1, 3), xb.w, s1);
-                        float s = s0 + s1;
-                        if constexpr (!code_signed(C)) s = fmaf(-sk_half(C), xsum, s);
-                        acc[r][0] = fmaf(eff[r], s, acc[r][0]);
+                        float s0 = qval<C>(p0, 0) * xa.x;
+                        float s1 = qval<C>(p0, 1) * xa.y;
+                        s0 = fmaf(qval<C>(p0, 2), xa.z, s0);
+                        s1 = fmaf(qval<C>(p0, 3), xa.w, s1);
+                        s0 = fmaf(qval<C>(p1, 0), xb.x, s0);
+                        s1 = fmaf(qval<C>(p1, 1), xb.y, s1);
+                        s0 = fmaf(qval<C>(p1, 2), xb.z, s0);
+                        s1 = fmaf(qval<C>(p1, 3), xb.w, s1);
+                        acc[r][0] = fmaf(eff[r], s0 + s1, acc[r][0]);
                     }
                 }
             } else {
@@ -220,16 +217,15 @@ __device__ __forceinline__ void row_dot(const uint8_t* const (&rowp)[RB], int ns
                 for (int r = 0; r < RB; ++r) {
                     const uint32_t p0 = qprep<C>(w0[r]), p1 = qprep<C>(w1[r]);
 #pragma unroll
-                    for (int j = 0; j < 4; ++j) q[r][j] = qval_raw<C>(p0, j);
+                    for (int j = 0; j < 4; ++j) q[r][j] = qval<C>(p0, j);
 #pragma unroll
-                    for (int j = 0; j < 4; ++j) q[r][4 + j] = qval_raw<C>(p1, j);
+                    for (int j = 0; j < 4; ++j) q[r][4 + j] = qval<C>(p1, j);
                 }
 #pragma unroll
                 for (int t = 0; t < NT; ++t) {
                     if (t < ntok) {
                         const float4* xp = reinterpret_cast<const float4*>(static_cast<const float*>(act[t]) + sb * 256 + idx0);
                         const float4 xa = xp[0], xb = xp[1];
-                        const float xsum = ((xa.x + xa.y) + (xa.z + xa.w)) + ((xb.x + xb.y) + (xb.z + xb.w));
 #pragma unroll
                         for (int r = 0; r < RB; ++r) {
                             float s0 = q[r][0] * xa.x;
@@ -240,9 +236,7 @@ __device__ __forceinline__ void row_dot(const uint8_t* const (&rowp)[RB], int ns
                             s1 = fmaf(q[r][5], xb.y, s1);
                             s0 = fmaf(q[r][6], xb.z, s0);
                             s1 = fmaf(q[r][7], xb.w, s1);
-                            float s = s0 + s1;
-                            if constexpr (!code_signed(C)) s = fmaf(-sk_half(C), xsum, s);
-                            acc[r][t] = fmaf(eff[r], s, acc[r][t]);
+                            acc[r][t] = fmaf(eff[r], s0 + s1, acc[r][t]);
                         }
                     }
                 }

@@ -52,10 +52,12 @@ __global__ void hc_mix_kernel(const float* __restrict__ u, const float* __restri
 __global__ void hc_inject_kernel(float* __restrict__ h, const float* __restrict__ y, const float* __restrict__ raw, int hc, int D) {
     __shared__ float sw[16];
     const int t = blockIdx.y;
-    if (threadIdx.x < hc) sw[threadIdx.x] = 2.0f * sigmoidf_(raw[t * hc + threadIdx.x] / static_cast<float>(hc));
+    const bool use_sw = (hc <= 16);
+    if (use_sw && threadIdx.x < hc) sw[threadIdx.x] = 2.0f * sigmoidf_(raw[t * hc + threadIdx.x] / static_cast<float>(hc));
     __syncthreads();
     const int d4 = blockIdx.x * blockDim.x + threadIdx.x;
-    if ((D & 3) == 0) {
+    const bool aligned16 = ((D & 3) == 0) && (((reinterpret_cast<uintptr_t>(h) | reinterpret_cast<uintptr_t>(y)) & 15u) == 0u);
+    if (use_sw && aligned16) {
         if (d4 >= (D >> 2)) return;
         const float4 yv = reinterpret_cast<const float4*>(y + static_cast<size_t>(t) * D)[d4];
         for (int c = 0; c < hc; ++c) {
@@ -71,7 +73,10 @@ __global__ void hc_inject_kernel(float* __restrict__ h, const float* __restrict_
     } else {
         if (d4 >= D) return;
         const float yv = y[static_cast<size_t>(t) * D + d4];
-        for (int c = 0; c < hc; ++c) h[(static_cast<size_t>(t) * hc + c) * D + d4] = fmaf(yv, sw[c], h[(static_cast<size_t>(t) * hc + c) * D + d4]);
+        for (int c = 0; c < hc; ++c) {
+            const float wgt = use_sw ? sw[c] : (2.0f * sigmoidf_(raw[t * hc + c] / static_cast<float>(hc)));
+            h[(static_cast<size_t>(t) * hc + c) * D + d4] = fmaf(yv, wgt, h[(static_cast<size_t>(t) * hc + c) * D + d4]);
+        }
     }
 }
 
@@ -139,11 +144,13 @@ __global__ void moe_merge_kernel(const float* __restrict__ ye, const float* __re
     __shared__ float sw[16];
     __shared__ float s_sg;
     const int t = blockIdx.y;
-    if (threadIdx.x < top_k) sw[threadIdx.x] = w[t * top_k + threadIdx.x];
+    const bool use_sw = (top_k <= 16);
+    if (use_sw && threadIdx.x < top_k) sw[threadIdx.x] = w[t * top_k + threadIdx.x];
     if (threadIdx.x == 0) s_sg = sigmoidf_(sg[t]);
     __syncthreads();
     const int d4 = blockIdx.x * blockDim.x + threadIdx.x;
-    if ((D & 3) == 0) {
+    const bool aligned16 = ((D & 3) == 0) && (((reinterpret_cast<uintptr_t>(ye) | reinterpret_cast<uintptr_t>(sh) | reinterpret_cast<uintptr_t>(y)) & 15u) == 0u);
+    if (use_sw && aligned16) {
         if (d4 >= (D >> 2)) return;
         float sx = 0.0f, sy = 0.0f, sz = 0.0f, swv = 0.0f;
         for (int k = 0; k < top_k; ++k) {
@@ -161,7 +168,10 @@ __global__ void moe_merge_kernel(const float* __restrict__ ye, const float* __re
     } else {
         if (d4 >= D) return;
         float s = 0.0f;
-        for (int k = 0; k < top_k; ++k) s = fmaf(sw[k], ye[(static_cast<size_t>(t) * top_k + k) * D + d4], s);
+        for (int k = 0; k < top_k; ++k) {
+            const float wk = use_sw ? sw[k] : w[t * top_k + k];
+            s = fmaf(wk, ye[(static_cast<size_t>(t) * top_k + k) * D + d4], s);
+        }
         const size_t at = static_cast<size_t>(t) * D + d4;
         y[at] = fmaf(s_sg, sh[at], s);
     }
@@ -219,14 +229,15 @@ void hc_down_act(float* t, int N, int rank, int hc, cudaStream_t s) {
     hc_down_act_kernel<<<(total + 255) / 256, 256, 0, s>>>(t, total, 1.0f / static_cast<float>(hc));
 }
 void hc_mix(const float* u, const float* hn, int N, int hc, int D, float* x, cudaStream_t s) { hc_mix_kernel<<<dim3((D + 255) / 256, N), 256, 0, s>>>(u, hn, hc, D, x); }
-void hc_inject(float* h, const float* y, const float* raw, int N, int hc, int D, cudaStream_t s) { const int n = (D & 3) == 0 ? (D >> 2) : D; hc_inject_kernel<<<dim3((n + 255) / 256, N), 256, 0, s>>>(h, y, raw, hc, D); }
+void hc_inject(float* h, const float* y, const float* raw, int N, int hc, int D, cudaStream_t s) { const bool a16 = (hc <= 16) && ((D & 3) == 0) && (((reinterpret_cast<uintptr_t>(h) | reinterpret_cast<uintptr_t>(y)) & 15u) == 0u); const int n = a16 ? (D >> 2) : D; hc_inject_kernel<<<dim3((n + 255) / 256, N), 256, 0, s>>>(h, y, raw, hc, D); }
 void hc_repeat(const float* x, int N, int hc, int D, float* h, cudaStream_t s) { hc_repeat_kernel<<<dim3((D + 255) / 256, N), 256, 0, s>>>(x, hc, D, h); }
 void route_topk(const float* logits, int N, int E, int top_k, bool norm_topk, int* idx, float* w, cudaStream_t s) {
     const int thr = ((E + 31) / 32) * 32;
     route_topk_kernel<<<N, thr, (E + 64) * sizeof(float), s>>>(logits, E, top_k, norm_topk ? 1 : 0, idx, w);
 }
 void moe_merge(const float* ye, const float* w, const float* sh, const float* sg, int N, int top_k, int D, float* y, cudaStream_t s) {
-    const int n = (D & 3) == 0 ? (D >> 2) : D;
+    const bool a16 = (top_k <= 16) && ((D & 3) == 0) && (((reinterpret_cast<uintptr_t>(ye) | reinterpret_cast<uintptr_t>(sh) | reinterpret_cast<uintptr_t>(y)) & 15u) == 0u);
+    const int n = a16 ? (D >> 2) : D;
     moe_merge_kernel<<<dim3((n + 255) / 256, N), 256, 0, s>>>(ye, w, sh, sg, top_k, D, y);
 }
 

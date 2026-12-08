@@ -81,9 +81,31 @@ def _extract_key(text: str, mode: str) -> str:
     if mode == "full" or not s:
         return re.sub(r"\s+", " ", s)
     if mode == "boxed_or_last":
-        boxed = re.findall(r"\\boxed\{([^{}]+)\}", s)
+        # Balanced-brace extractor handles nested LaTeX like \boxed{\frac{1}{2}} or \boxed{2^{10}}
+        boxed = []
+        idx = 0
+        while True:
+            pos = s.find(r"\boxed{", idx)
+            if pos < 0:
+                break
+            start = pos + 7
+            depth = 1
+            j = start
+            while j < len(s) and depth > 0:
+                if s[j] == "{":
+                    depth += 1
+                elif s[j] == "}":
+                    depth -= 1
+                j += 1
+            if depth == 0:
+                inner = s[start:j - 1].strip()
+                if inner:
+                    boxed.append(inner)
+                idx = j
+            else:
+                idx = start
         if boxed:
-            return re.sub(r"\s+", " ", boxed[-1].strip())
+            return re.sub(r"\s+", " ", boxed[-1])
     lines = [ln.strip() for ln in s.splitlines() if ln.strip()]
     return re.sub(r"\s+", " ", lines[-1]) if lines else ""
 
@@ -108,7 +130,15 @@ def integrate(candidates: list[dict], cfg: dict) -> dict:
     else:
         tw = cfg["temperature_weight"]
         mx = max(scores)
-        weights = [1.0 if mode == "majority" else math.exp(max(-50.0, (s - mx) / tw)) for s in scores]
+        safe_tw = tw if (isinstance(tw, (int, float)) and math.isfinite(tw) and tw > 1e-9) else 1.0
+        safe_mx = mx if (isinstance(mx, (int, float)) and math.isfinite(mx)) else 0.0
+        weights = [
+            1.0 if mode == "majority" else (
+                math.exp(max(-50.0, min(50.0, (s - safe_mx) / safe_tw)))
+                if (isinstance(s, (int, float)) and math.isfinite(s)) else 0.0
+            )
+            for s in scores
+        ]
         buckets: dict[str, list[int]] = {}
         totals: dict[str, float] = {}
         for i, (k, w) in enumerate(zip(keys, weights)):

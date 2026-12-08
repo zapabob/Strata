@@ -2012,7 +2012,7 @@ bool MtpDrafter::draft(int T, const int32_t* tokens, int64_t p, int a, int32_t* 
         n = 1;
         static const bool burst2_on = [] {
             const char* v = std::getenv("STRATA_MTP_BURST2");
-            return v == nullptr || v[0] != '0';
+            return v != nullptr && v[0] == '1';
         }();
         for (int j = 1; j < max_steps && (chain_rule_ ? chain_rule_(j - 1, pj) : pj >= min_p); ) {
             // Adaptive 2-step burst launch at high confidence (pj >= 0.85): eliminates inter-step host spin/relaunch gap (bit-exact)
@@ -2041,12 +2041,14 @@ bool MtpDrafter::draft(int T, const int32_t* tokens, int64_t p, int a, int32_t* 
                 const bool keep_next = chain_rule_ ? chain_rule_(j, pj) : (pj >= min_p);
                 prefetch_ple(drafts[j]);
                 wait_step(j + 1);
+                if (!keep_next) {
+                    break;
+                }
                 drafts[j + 1] = ((volatile int32_t*) h_out_)[j + 1];
                 pj = ((volatile float*) h_prob_)[j + 1];
                 if (probs) probs[j + 1] = pj;
                 ++n;
                 j += 2;
-                if (!keep_next) break;
             } else {
                 ++j;
             }

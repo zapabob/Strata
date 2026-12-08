@@ -138,7 +138,7 @@ struct PhotonBlockHierarchy {
 
         // Best-first priority queue over mixed-level nodes (level: 2=L2, 1=L1)
         struct QNode { float ub; int level; int idx; };
-        auto qcmp = [](const QNode& a, const QNode& b) { return a.ub < b.ub; };
+        auto qcmp = [](const QNode& a, const QNode& b) { const float au = std::isfinite(a.ub) ? a.ub : -1e30f; const float bu = std::isfinite(b.ub) ? b.ub : -1e30f; return au < bu; };
         std::priority_queue<QNode, std::vector<QNode>, decltype(qcmp)> pq(qcmp);
 
         Stats st{};
@@ -148,9 +148,7 @@ struct PhotonBlockHierarchy {
         st.l2_scanned = n_l2;
 
         using Entry = std::pair<float, int32_t>;
-        auto hcmp = [](const Entry& a, const Entry& b) {
-            return a.first != b.first ? (a.first > b.first) : (a.second < b.second);
-        };
+        auto hcmp = [](const Entry& a, const Entry& b) { const float as = std::isfinite(a.first) ? a.first : -1e30f; const float bs = std::isfinite(b.first) ? b.first : -1e30f; return (as != bs) ? (as > bs) : (a.second < b.second); };
         std::priority_queue<Entry, std::vector<Entry>, decltype(hcmp)> heap(hcmp);
 
         while (!pq.empty()) {

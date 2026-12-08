@@ -218,7 +218,7 @@ bool attn_parse_kv_format(const char* name, int& fmt) {
 const char* attn_kv_format_name(int fmt) { return fmt == kKvInt8 ? "int8" : fmt == kKvFp8 ? "fp8" : fmt == kKvK8V4 ? "k8v4" : fmt == kKvQ4 ? "q4_0" : "fp16"; }
 size_t attn_state_bytes(const AttnShape& s, int max_ctx) {
     const size_t pages = (size_t) max_ctx / 4;
-    const size_t ph_bytes = al16((size_t) K::qsa_photon_state_bytes((int64_t) max_ctx / 4 + 2));
+    const size_t ph_bytes = K::qsa_photon_on() ? al16((size_t) K::qsa_photon_state_bytes((int64_t) max_ctx / 4 + 2)) : 0;
     return kv_pool_bytes(s, pages, g_kv_fmt) + al16(pages * 4) + al16((size_t) kTail * s.ixd * 4) + al16((size_t) s.ixd * 4) + al16((pages + 1) * s.ixd * 4) + 16 + ph_bytes;
 }
 
@@ -252,8 +252,8 @@ bool attn_state_assign(const AttnShape& s, int max_ctx, void* base, AttnState& o
     o.ix_dead = (float*) p;   p += al16((size_t) s.ixd * 4);
     o.ix_pooled = (float*) p; p += al16((pages + 1) * s.ixd * 4);
     o.ix_block_pos = (int32_t*) p; p += 16;
-    o.photon_state_bytes = K::qsa_photon_state_bytes((int64_t) max_ctx / 4 + 2);
-    o.photon_state = (void*) p;
+    o.photon_state_bytes = K::qsa_photon_on() ? K::qsa_photon_state_bytes((int64_t) max_ctx / 4 + 2) : 0;
+    o.photon_state = o.photon_state_bytes > 0 ? (void*) p : nullptr;
     std::vector<int32_t> tab(pages);
     for (size_t i = 0; i < pages; ++i) tab[i] = (int32_t) i;
     return cudaMemcpy(o.page_table, tab.data(), pages * 4, cudaMemcpyHostToDevice) == cudaSuccess;
@@ -262,7 +262,7 @@ bool attn_state_assign(const AttnShape& s, int max_ctx, void* base, AttnState& o
 // Q4-ELASTIC: the same state with the K and V pools given from outside (virtual ranges mapped as the context grows, q4_kv_elastic.hpp); the rest is carved from base
 size_t attn_state_bytes_ext(const AttnShape& s, int max_ctx) {
     const size_t pages = (size_t) max_ctx / 4;
-    const size_t ph_bytes = al16((size_t) K::qsa_photon_state_bytes((int64_t) max_ctx / 4 + 2));
+    const size_t ph_bytes = K::qsa_photon_on() ? al16((size_t) K::qsa_photon_state_bytes((int64_t) max_ctx / 4 + 2)) : 0;
     return al16(pages * 4) + al16((size_t) kTail * s.ixd * 4) + al16((size_t) s.ixd * 4) + al16((pages + 1) * s.ixd * 4) + 16 + ph_bytes;
 }
 
@@ -298,8 +298,8 @@ bool attn_state_assign_ext(const AttnShape& s, int max_ctx, void* base, uint8_t*
     o.ix_dead = (float*) p;   p += al16((size_t) s.ixd * 4);
     o.ix_pooled = (float*) p; p += al16((pg + 1) * s.ixd * 4);
     o.ix_block_pos = (int32_t*) p; p += 16;
-    o.photon_state_bytes = K::qsa_photon_state_bytes((int64_t) max_ctx / 4 + 2);
-    o.photon_state = (void*) p;
+    o.photon_state_bytes = K::qsa_photon_on() ? K::qsa_photon_state_bytes((int64_t) max_ctx / 4 + 2) : 0;
+    o.photon_state = o.photon_state_bytes > 0 ? (void*) p : nullptr;
     std::vector<int32_t> tab(pg);
     for (size_t i = 0; i < pg; ++i) tab[i] = (int32_t) i;
     return cudaMemcpy(o.page_table, tab.data(), pg * 4, cudaMemcpyHostToDevice) == cudaSuccess;
@@ -321,7 +321,7 @@ size_t attn_scratch_bytes(const AttnShape& s, int max_n, int max_ctx) {
     const int cap = (int) K::qsa_selection_width(K::kTopkMaxCells, q);
     const int max_blocks = max_ctx / 4 + 2;
     const size_t attn_scr = (size_t) 32 * K::qsa_decode_attn_scratch_floats(cap, q) * 4;
-    const size_t ph_work = al16((size_t) K::qsa_photon_work_bytes(kAttnVerifyMax, max_blocks));
+    const size_t ph_work = K::qsa_photon_on() ? al16((size_t) K::qsa_photon_work_bytes(kAttnVerifyMax, max_blocks)) : 0;
     return 2 * al16((size_t) max_n * s.q_width() * 4) + al16((size_t) max_n * s.kv_width() * 4) + al16((size_t) max_n * s.ixh * s.ixd * 4) +
            al16((size_t) max_n * s.ixd * 4) + al16((size_t) max_n * s.nh * 4) + al16((size_t) max_n * K::kStepCount * 4) + al16((size_t) 256 * max_blocks * 4) +
            al16((size_t) max_n * cap * 4) + al16(attn_scr) + ((g_kv_fmt == kKvK8V4 || g_kv_fmt == kKvQ4) ? al16((size_t) max_n * s.kv_width() * 4) : 0) + ph_work + 64;
@@ -349,8 +349,8 @@ bool attn_scratch_assign(const AttnShape& s, int max_n, int max_ctx, void* base,
     if (g_kv_fmt == kKvK8V4 || g_kv_fmt == kKvQ4) {
         o.v_rot = (float*) p; p += al16((size_t) max_n * s.kv_width() * 4);
     }
-    o.photon_work_bytes = K::qsa_photon_work_bytes(kAttnVerifyMax, o.max_blocks);
-    o.photon_work = (void*) p;
+    o.photon_work_bytes = K::qsa_photon_on() ? K::qsa_photon_work_bytes(kAttnVerifyMax, o.max_blocks) : 0;
+    o.photon_work = o.photon_work_bytes > 0 ? (void*) p : nullptr;
     return true;
 }
 

@@ -46,7 +46,8 @@ struct PhotonRetrofitLevel {
     static std::vector<float> matvec(const std::vector<float>& mat, const std::vector<float>& x) {
         if (mat.empty() || x.empty()) return {};
         const size_t cols = x.size();
-        const size_t rows = mat.size() / cols;
+        if (cols == 0 || x.size() < cols) return {};
+    const size_t rows = mat.size() / cols;
         std::vector<float> out(rows, 0.0f);
         for (size_t r = 0; r < rows; ++r) {
             const float* row = mat.data() + r * cols;
@@ -61,7 +62,7 @@ struct PhotonRetrofitLevel {
         if (v.empty()) return 1.0f;
         float s = 0.0f;
         for (float x : v) s += x * x;
-        return std::sqrt(s / (float) v.size());
+        return v.empty() ? 0.0f : std::sqrt(s / (float) v.size());
     }
 
     /// Compress `chunk` child latents into 1 parent latent via low-rank delta + multi-head split pooling.
@@ -99,7 +100,8 @@ struct PhotonRetrofitLevel {
                 for (int c = 0; c < n; ++c) { scores[c] = std::exp(scores[c] - mx); denom += scores[c]; }
                 const float inv = (denom > 1e-12f) ? (1.0f / denom) : (1.0f / (float) n);
                 if (split_pooling && (width % pool_heads == 0)) {
-                    const int sw = width / pool_heads;
+                    if (pool_heads <= 0 || n <= 0) return {};
+    const int sw = width / pool_heads;
                     for (int c = 0; c < n; ++c) {
                         const float w = scores[c] * inv;
                         for (int d = h * sw; d < (h + 1) * sw; ++d) result[d] += w * children[c][d];

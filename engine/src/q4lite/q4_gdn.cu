@@ -53,8 +53,14 @@ __global__ void __launch_bounds__(S) conv_l2_kernel(const float* __restrict__ hi
         const int j = t - 3 + k;   // index into the new inputs; negative: the history (j + 3 is its slot)
         x[k] = j >= 0 ? qkv[(size_t) j * C + c] : hist[(size_t) c * 3 + (j + 3)];
     }
-    const float4 w4 = *reinterpret_cast<const float4*>(w + (size_t) c * 4);
-    const float sum = fmaf(x[0], w4.x, fmaf(x[1], w4.y, fmaf(x[2], w4.z, x[3] * w4.w)));
+    float sum;
+    if ((reinterpret_cast<uintptr_t>(w) & 15u) == 0u) {
+        const float4 w4 = *reinterpret_cast<const float4*>(w + (size_t) c * 4);
+        sum = fmaf(x[0], w4.x, fmaf(x[1], w4.y, fmaf(x[2], w4.z, x[3] * w4.w)));
+    } else {
+        const float* wc = w + (size_t) c * 4;
+        sum = fmaf(x[0], wc[0], fmaf(x[1], wc[1], fmaf(x[2], wc[2], x[3] * wc[3])));
+    }
     float y = __fdividef(sum, 1.0f + __expf(-sum));
     if ((int) blockIdx.y < qk_heads) {
         float sq = y * y;
