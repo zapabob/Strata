@@ -1767,10 +1767,11 @@ Prefill::~Prefill() {
     release();
 }
 
-bool Prefill::reserve_taps(const std::vector<int>& layers, int64_t cap_rows, int64_t n_embd, std::string& err) {
+bool Prefill::reserve_taps(const std::vector<int>& layers, int64_t cap_rows, int64_t n_embd, std::string& err, bool block_input) {
 #if defined(STRATA_HAVE_DFLASH2)
     tap_layers_ = layers;
     tap_cap_ = cap_rows;
+    tap_block_ = block_input;
     if (tap_dev_ != nullptr) return true;
     size_t mine = 0;   // a layer split's stage keeps the taps of the layers it runs (the others arrive from the other stages)
     for (int l : layers) if (l >= stage_lb_ && (stage_le_ < 0 || l < stage_le_)) ++mine;
@@ -1783,7 +1784,7 @@ bool Prefill::reserve_taps(const std::vector<int>& layers, int64_t cap_rows, int
     }
     return true;
 #else
-    (void) layers; (void) cap_rows; (void) n_embd;
+    (void) layers; (void) cap_rows; (void) n_embd; (void) block_input;
     err = "no DFlash2 in this build";
     return false;
 #endif

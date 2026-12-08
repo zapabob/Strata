@@ -5,6 +5,7 @@
 #include "strata/core/progress.hpp"
 
 #include "strata/kernels/qsa.hpp"
+#include "strata/kernels/verify_kernels.hpp"
 #ifdef STRATA_WITH_LOOP
 #include "strata/kernels/loop_adapter.hpp"
 #endif
@@ -195,6 +196,34 @@ uint64_t session_init(const ModelGeometry& g, int64_t max_cells, int64_t k, void
     s.ple_hist = (float*) take(ple_hist_bytes());
     s.R = s.block.R;
     return used;
+}
+
+void SessionState::flush_gdn_deferred_layer(int64_t ordinal, void* stream) const {
+#if !defined(STRATA_GPU_METAL) && !defined(STRATA_USE_HIP)
+    if (!gdn_defer) return;
+    if (ordinal < gdn_ord0 || ordinal >= gdn_ord0 + gdn_defer_layers) {
+        std::fprintf(stderr, "deferred GDN: layer ordinal outside session\n"); std::abort();
+    }
+    const size_t index = (size_t)(ordinal - gdn_ord0);
+    auto* d = static_cast<strata::kernels::GdnDeferredHead*>(gdn_defer) + index * gdn_defer_heads;
+    strata::kernels::gdn_deferred_flush(gdn_state + index * gdn_defer_state_stride, d, gdn_defer_heads, stream);
+#else
+    (void)ordinal; (void)stream;
+#endif
+}
+
+void SessionState::flush_gdn_deferred(void* stream) const {
+    if (gdn_defer) for (int64_t i = 0; i < gdn_alloc; ++i) flush_gdn_deferred_layer(gdn_ord0 + i, stream);
+}
+
+bool SessionState::reset_gdn_deferred(void* stream) const {
+#if !defined(STRATA_GPU_METAL) && !defined(STRATA_USE_HIP)
+    if (gdn_defer) return cudaMemset2DAsync(gdn_defer, sizeof(strata::kernels::GdnDeferredHead), 0, sizeof(int32_t),
+                                            (size_t)gdn_alloc * gdn_defer_heads, (cudaStream_t)stream) == cudaSuccess;
+#else
+    (void)stream;
+#endif
+    return true;
 }
 
 void session_release(SessionState& s) {

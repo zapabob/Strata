@@ -6045,7 +6045,7 @@ bool Verifier::prepare(int T, bool& no_vram, std::string& err) {
 }
 
 bool Verifier::stage_batch(const int* rows, int S, int hbase, const int32_t* tokens, const int64_t* pos,
-                           std::string& err) {
+                           std::string& err, bool allow_ple_overlap) {
     using namespace strata::kernels;
     // the row layout: a slot may own a contiguous group of rows (--batch-mtp), also across the stages of a layer split,
     // whose hand-off buffers hold kVerifyNarrowT rows, or set_handoff_rows' (a stage that hands rows on or takes them); a
@@ -6055,6 +6055,7 @@ bool Verifier::stage_batch(const int* rows, int S, int hbase, const int32_t* tok
         err = why;
         return false;
     }
+    batch_ple_pending_ = false;
     if (released_.load()) { err = "verify: an earlier window never finished on the GPU (#267); restart the engine"; return false; }
     const ModelGeometry& g = *g_;
     for (int t = 0; t < S; ++t)
@@ -6096,7 +6097,12 @@ bool Verifier::stage_batch(const int* rows, int S, int hbase, const int32_t* tok
             }
             ngram_rows(&tokens[t], prev, 1, ss_->ple.consts, ple_rows + t * PLE_N_HEADS);
         }
-        if (!ss_->ple.table->gather_batch(ple_rows, (size_t) S, h_ple_, err)) return false;
+        static const bool overlap = env_on("STRATA_BATCH_PLE_OVERLAP");
+        if (overlap && allow_ple_overlap && ar_on() && lb_ == 0 && le_ >= g.n_layers && next_ == nullptr &&
+            (peer_ == nullptr || !peer_->valid()) && !peer_autonomous_ && early_ple_flag_mode() == 0) {
+            batch_ple_rows_.assign(ple_rows, ple_rows + (size_t) S * PLE_N_HEADS);
+            batch_ple_pending_ = true;
+        } else if (!ss_->ple.table->gather_batch(ple_rows, (size_t) S, h_ple_, err)) return false;
     }
     // Each slot owns a contiguous group. The default commit keeps all its rows; speculative
     // decoding may change the prefix length after comparing the draft with these picks.

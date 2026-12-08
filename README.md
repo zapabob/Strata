@@ -1,11 +1,12 @@
 # Hakua / Strata 0.11.10
 
-The 0.11.10 release carries the HYPER-PHOTON v8 ultimate 131K kernel set for this PC's two
-cards, the fork-side fixes the upstream intake had dropped, and the desktop-load hardening
-the GSQ work needed. The kernels' numerical contract, regression results, patch baselines and
+The 0.11.10 release merges the upstream 0.2.29 intake through the fork's one-way merge driver,
+ships the v10.1 zero-CE kernel set and the hyper-photon sidecar v5.4 in every engine, restores
+the fork features the intake dropped, and keeps the desktop-load hardening the GSQ work needed.
+The kernels' numerical contract, regression results, patch baselines and
 the remaining GPU/Windows checks are documented in [HYPER_PHOTON_CORRECTIONS.md](HYPER_PHOTON_CORRECTIONS.md);
-the CUDA device harness has since passed on both real GPUs (sm_86 RTX 3080 and sm_120 RTX 5060 Ti,
-Exact=OK, 1.63x/1.34x), while general model quality, full-window
+the CUDA device harness passes on both real GPUs (sm_86 RTX 3080 and sm_120 RTX 5060 Ti,
+Exact=OK), while general model quality, full-window
 inference and GPU concurrency remain unqualified (`releaseQualified=false`) and Windows
 Authenticode signing is absent - the same honest footing as every release of this fork.
 
@@ -34,11 +35,63 @@ Thompson/UCB, a physics-informed residual surrogate) live in `tools/evolution/`.
 engine carries the audited kernel changes; the GSQ kernel binary (`strata-gsq-iq3s.exe`) stays
 untouched beside the optimized build, so the GSQ-RCO IQ3_S recipe is unchanged.
 
-**The fork features the upstream 0.2.26 intake had dropped are restored** (verbatim from the
-fork's own history): `settings.check_qwen4` with the Qwen4 effort/loop/PLE launch fields (the
-config snapshot's 77 failures go green), the serve's `loop_think_id_args` and the Loop
-per-request controls, and the `qwen4_family` engine gate (`ENGINE_FEATURE_MIN`, the parallel
-fit block and friends) that `test_qwen4_parallel` still needs a third wiring round for.
+**The upstream 0.2.29 intake is merged** through the one-way merge driver (10,132 file writes,
+622 adopt_upstream, 764 three-way, 8,886 retain_fork, 3 binary conflicts resolved to the fork
+bytes), and the engine sources are 0.1.77. The fork features the intake dropped are restored and
+re-verified alive after the merge (verbatim from the fork's own history): `settings.check_qwen4`
+with the Qwen4 effort/loop/PLE launch fields, the serve's `loop_think_id_args` and the Loop
+per-request controls, the `qwen4_family` engine gate (`ENGINE_FEATURE_MIN`, the parallel fit
+block and friends) that `test_qwen4_parallel` still needs a third wiring round for, the host's
+startGuard and provider metrics, the streaming GGUF splitter, the photon serve parts with the
+evolution tools, and the fork's CMake blocks (the q38 and ergo subdirs, the loop-adapter stub,
+the fork tests). The drafter's `df2_gemm` takes upstream's prefer_tc contract inside the fork's
+own TC gate, and the merged headers carry the fork's depth-aware calibration, mixed multi-GPU
+defaults and fused router top-8 back.
+
+**The v10.1 zero-CE kernel set and the hyper-photon sidecar v5.4 ship in every engine**: the
+evolved QSA select and decode attention, the q4lite kernel family, the MTP and nv-defaults
+updates, the strict dual-basis upper bounds with the Higham FP32 FWHT forward-error certificate,
+and the HP5-CE-4 FWHT counterexample guard. **Wiring status, measured honestly.** The sidecar's
+retrieval stack (the dual-basis bounds, the FWHT forward-error certificate and the in-register
+128-dim FWHT kernel) is exercised by its standalone harness, not by the serving path: none of
+the five photon headers is included from engine sources, and `hyper_photon_fwht128_cuda` has
+zero callers in the tree. The 1M-token temporal benchmark re-run on the release machine
+(RTX 5060 Ti, intake-merged tree, `tests/hyper_photon/hyper_photon_v5_int8_temporal_cuda.cu`
+rebuilt with CUDA 13.5) confirms **Exact=OK on every step** — and does **not** reproduce the
+draft-stage speedup figures recorded in the r2v5 apply log (1.63x at K=64, 1.34x at K=512):
+the corrected zero-CE path measures 0.11-0.12x of the brute-force comparison with the temporal
+pruning and L0 compression never engaging. The earlier figures are recorded as non-reproducing;
+the sidecar remains a research component whose serving-path integration (the int8-quantised
+rotated keys the dual-basis gain requires) is future work. **The light-cone QSA decode joins the
+research stack** (`tests/hyper_photon/lightcone/`, a CUDA-Graph-capturable L2 light-cone + exact
+sparse top-K engine combining the linear, sparse and light-cone stages). The v1 benchmark's three
+implementation bugs (a threshold seeded from the too-loose L2 bound so pruning never fired, an
+unfair dense reference whose top-K ran off-GPU, and launch failures swallowed on the PTX-JIT
+3080) are fixed in v2: the seed threshold evaluates the top 16 L1 groups (0.78% of 131K) in
+exact FP32 for a Cauchy-free exact τ, the warp-shuffle binary-lifting top-K replaces the serial
+atomicAdd pass, both sides run the same GPU top-K under CUDA Graph, and both cards get native
+fatbins with a device CLI argument. The v2.1 apples-to-apples 131K run on this PC (v2.1 fixes
+the last Inf root cause: the tail-7-keys FLT_MAX overflow from the FP32 1/cnt rounding, now an
+FP64 division with a clamp and a non-finite fail-open guard, plus __double2float_ru on the query
+norms), with the formally guaranteed point and the empirical point kept explicitly apart: **at
+alpha = 1.0 — the Lean-v26-proven exact setting — Recall@64 = 100.00%, Exact = 16/16 and L0 =
+43.3%, measured at 1.53x on the RTX 3080 (1.875 vs 2.878 ms/step) and 1.46x on the RTX 5060 Ti
+(0.933 vs 1.362 ms/step)**; **at alpha = 0.3 — the empirical Pareto point for this workload,
+where Exact = 16/16 was measured but not formally bounded — 2.62x on the RTX 3080 (1.097 vs
+2.878 ms/step) and 2.10x on the RTX 5060 Ti (0.649 vs 1.362 ms/step)**, the light-cone pruning
+engaging as designed (L0 kept falls 43.3% → 3.4% as alpha drops — the smaller 5 MB L2 of the
+3080 profits more from the L0 zero-read pruning than the 32 MB L2 of the 5060 Ti).
+**The soundness side is machine-checked**:
+the top-K pruning's zero-false-negative guarantee is formally proven in
+[`tests/hyper_photon/lean/HyperPhotonTheory.lean`](tests/hyper_photon/lean/HyperPhotonTheory.lean)
+(v16, 2,564 lines, pure Lean 4 `Init` — zero Mathlib, zero `sorry`, zero axioms; verified on this
+machine with Lean 4.36.0 in 15.3 s, exit 0), and the light-cone extension is proven too:
+[`HyperPhotonTheory_v26.lean`](tests/hyper_photon/lean/HyperPhotonTheory_v26.lean) (3,410 lines,
+verified in 19.2 s) carries the L2 light-cone multi-head pruning, the isotropic-capsule prefilter,
+the tropical ReLU signed residual, the exact top-K invariance and the GDN 75% + QSA 25% hybrid
+layer-exactness theorems. The v16 masters cover the FP32 ULP-grid rounding
+law, the exact top-K soundness, the FTZ/subnormal floor η with concrete non-vacuity witnesses, and
+`temporal_cache_pruning_sound` end-to-end.
 
 **The desktop load is hardened for the big GSQ model**: a start whose owner runtime never
 answers now ends with a plain reason (the startGuard cap at startWait+two minutes plus a
@@ -51,6 +104,17 @@ trunk40 run config takes the proven CLI recipe (`--mmap-experts`, both cards, `-
 `ruff.toml`); it caught a repeated dict key in the MCP model plan, a stale process-count entry
 and an invalid escape sequence. The version is synced to 0.11.10 across every source, and the
 inkling2 photon companions (Patch A/B, opt-in, default off) land with their CPU suites.
+
+**How to read the measured numbers.** Every performance figure below was taken on the
+pre-intake tree (commit 79f7c4502, engine 0.1.75.0, the Q4_K_M model on the CLI serve) — the
+0.2.29 merge came after, and no post-intake model-quality number exists yet. The clean-state
+figures (prefill 1,003.9 tok/s, decode 117.21 / 57.04 tok/s, 98.4% expert residency) are direct
+single-request timings, not the standard suite. The standard-suite run committed to the tree
+measured a MOCK engine ("Hello from the mock engine." in every response; status nonconforming),
+so its TTFT numbers are harness latency only. The four pagoda attempts on the inkling engine
+all stopped at init with zero output tokens; the codebase has no pelican bench. The one-run
+anecdotes (pagoda 41.4 tok/s, pelican 69.7 tok/s on the Q4_K_M serve) passed the tool's own
+gates and are not suite results.
 
 
 ## What changed in 0.11.9b
