@@ -61,7 +61,7 @@ Models 画面のモデル一覧（*Model* → *Model family*）に Qwen4-35B-A3B
 ### 2. Control の更新
 まず Qwen4 の import 閉包を確認：
 ```
-from strata_control import qwen4_family, qwen4_fit, qwen4_35b
+from terminal.strata_control import qwen4_family, qwen4_fit, qwen4_35b
 ```
 Control 同梱インタープリタで実行し `import OK` を確認。次に `strata_control` の差分（16 diff + 7 missing）と `tools` の差分（5 diff、バンドル対象のみ）を投入。結果 **strata_control same=148 diff=0 missing=0**、**tools 5/5 MATCH**。
 
@@ -81,7 +81,7 @@ node -e "<ハッシュ比較>"                 # 差分特定
 Copy-Item <26 files>                    # 投入 + 検証 same=222 diff=0 missing=0
 
 # Control
-& control\python\python.exe -c "from strata_control import qwen4_family..."   # import OK
+& control\python\python.exe -c "from terminal.strata_control import qwen4_family..."   # import OK
 & control\python\python.exe -m py_compile setup.py tools/strata_mcp.py       # exit 0
 Copy-Item <23 files>                    # 投入 + 検証 same=148, tools 5/5
 
