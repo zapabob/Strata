@@ -146,7 +146,7 @@ gh release create control-0.8.0-windows-x86_64-20261206 \
 
 **ビルドスクリプト**: `C:\Users\downl\AppData\Local\Temp\opencode\build-hakua-0116-engine.mjs` + `run-engine-build.cmd`（vcvars + CUDA 13.5 を PATH 先頭に）。ログ: `H:\Strata\builds\hakua-0116-engine-build-r3.log`。
 
-**注意**: `tools/build_hakua_engine.mjs`（repo の helper）はレイアウト移動後も `../apps/host/...` を import しており**現状は壊れている**。今回はその helper を使わず、同等の identity レコード（schema/version/entrypoint/sha256/sources/recipe）を直接生成した。
+**注意**: `tools/build_hakua_engine.mjs`（repo の helper）はレイアウト移動後も `../app/host/...` を import しており**現状は壊れている**。今回はその helper を使わず、同等の identity レコード（schema/version/entrypoint/sha256/sources/recipe）を直接生成した。
 
 ## シェル再ビルド（① はガードで停止）
 

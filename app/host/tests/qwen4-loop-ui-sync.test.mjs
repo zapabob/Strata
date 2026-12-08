@@ -1,9 +1,9 @@
 /**
- * 0.2.28, owner's top item "why cant loop be turned off": the Loop choice of the Models page and the app's setup.
- *  (a) the page shows the SAVED Loop: the select starts from installed.q4Loop (a saved On used to show Off after a restart, because the state started at 'off' and was never synced);
- *  (b) a re-prepare (context, KV, pictures change) passes `--loop on` to setup when the Loop is On, and nothing when it is Off: setup's Loop is opt-in
- *      (Control: a setup run that does not say `--loop on` leaves Loop Off), so a re-prepare that forgot it would turn a saved On off.
- * The fixture is fix0215-drafting-off.test.mjs's (fake Control, fake installer over MCP).
+ * 0.2.14.x follow-ups of the app side (phaseA-tests notes-ctrl-fix-2.md):
+ *  (a) Drafting Off in the app reaches setup as `--mtp off` (the installer's `mtp` word), so no draft layer is fetched, on a Mac too (the Terminal's 1821f298d);
+ *  (b) the offline words (owner 11-15, the Terminal's drafting.MTP_OFFLINE_NOTE) are said where the app says its drafter notes (the job's drafterNote), and only when
+ *      no other drafter stands in: when Control's plan names a drafter that runs, the sentence "The model starts without it." would be wrong.
+ * The fixture is applin-0214-drafter.test.mjs's (fake Control, fake installer over MCP).
  */
 import './helpers/isolate-profile.mjs';   // a test run never writes the owner's real Strata profile
 import test from 'node:test';
@@ -84,54 +84,83 @@ const installs = f => f.state.rpc.filter(p => p.name === 'strata_install' && p.a
 const atInstall = choice => (options) => (!options.configPath ? { ok: true, serves: true, split: false, choice, drafter: choice, needed: false, mtp_needed: false, gb: 0 } :
   { ok: true, serves: true, split: false, choice, drafter: choice, needed: false, mtp_needed: false, gb: 0, line: 'x' });
 
-
-const qwen4Install = async (f, extra) => finish(f.native, f.native.operation('install', { family: 'qwen4-35b-a3b', model: 'UD_Q4_K_XL', gguf_dir: f.modelFolder, ...extra }).id);
-
-test('(b) a re-prepare with Loop On passes --loop on to setup; Off or nothing passes no loop word', async () => {
-  for (const [given, want] of [['on', 'on'], ['off', undefined], [undefined, undefined]]) {
-    const f = fixture({ plan: atInstall('mtp') });
-    try {
-      await f.native.refresh(true);
-      const job = await qwen4Install(f, given === undefined ? {} : { loop: given });
-      assert.equal(job.state, 'done', job.error);
-      assert.equal(installs(f)[0].arguments.loop, want, `loop ${given}`);
-    } finally { await f.native.close(); f.cleanup(); }
-  }
-});
-
-test('(b) a context, KV or pictures change on a model whose saved Loop is On still carries loop on (the page sends it from the synced select)', async () => {
-  for (const change of [{ context: 65536 }, { kv: 'k8v4' }, { vision: 'no' }]) {
-    const f = fixture({ plan: atInstall('mtp') });
-    try {
-      await f.native.refresh(true);
-      const job = await qwen4Install(f, { ...change, loop: 'on' });
-      assert.equal(job.state, 'done', job.error);
-      assert.equal(installs(f)[0].arguments.loop, 'on', JSON.stringify(change));
-    } finally { await f.native.close(); f.cleanup(); }
-  }
-});
-
-test('(b) another family never gets a loop word', async () => {
-  const f = fixture({ plan: atInstall('mtp') });
+test('(a) Drafting Off at the install: setup is told --mtp off (no draft layer), and no drafter word', async () => {
+  const f = fixture({ plan: atInstall('off') });
   try {
     await f.native.refresh(true);
-    const job = await finish(f.native, f.native.operation('install', { family: 'qwen', model: 'UD_Q4_K_XL', gguf_dir: f.modelFolder, loop: 'on' }).id);
+    const job = await finish(f.native, f.native.operation('install', { family: 'qwen', model: 'UD_Q4_K_XL', gguf_dir: f.modelFolder, drafting: 'off' }).id);
     assert.equal(job.state, 'done', job.error);
-    assert.equal(installs(f)[0].arguments.loop, undefined);
+    const call = installs(f)[0].arguments;
+    assert.equal(call.mtp, 'off');
+    assert.equal(call.drafter, undefined);
   } finally { await f.native.close(); f.cleanup(); }
 });
 
-const card = readFileSync(join(import.meta.dirname, '../src/components/NativeModels.tsx'), 'utf8');
-
-test('(a) the Loop select starts from the saved value and follows it', () => {
-  assert.match(card, /setQ4Loop\(installed\.q4Loop === 'on' \? 'on' : 'off'\);/, 'an installed model: the saved Loop');
-  assert.match(card, /setQ4Loop\('off'\);\s*\/\/ a model that is not installed/, 'a model that is not installed: Off, never the last model\'s');
-  assert.match(card, /installed\?\.drafting, installed\?\.q4Loop, installed\?\.resourceProfile\]\)/, 'the effect follows a saved Loop that changes (a Load or a Settings save wrote it)');
+test('(a) Auto and the MTP keep the installer as before: no mtp word', async () => {
+  for (const [drafting, choice] of [['auto', 'dflash2'], ['mtp', 'mtp'], ['auto', 'mtp']]) {
+    const f = fixture({ plan: atInstall(choice) });
+    try {
+      await f.native.refresh(true);
+      const job = await finish(f.native, f.native.operation('install', { family: 'qwen', model: 'UD_Q4_K_XL', gguf_dir: f.modelFolder, drafting }).id);
+      assert.equal(job.state, 'done', job.error);
+      assert.equal(installs(f)[0].arguments.mtp, undefined, `${drafting} -> ${choice}`);
+    } finally { await f.native.close(); f.cleanup(); }
+  }
 });
 
-test('(a) what the page sends: the Load only when the choice differs from the saved one, the download with loop on only when On', () => {
-  assert.match(card, /\.\.\.\(q4LoopReady && q4Loop !== \(installed\?\.q4Loop \?\? 'off'\) \? \{ q4_loop: q4Loop \} : \{\}\)/);
-  assert.match(card, /\.\.\.\(q4LoopReady && q4Loop === 'on' \? \{ loop: 'on' \} : \{\}\)/);
+/** The Models screen's Load with the MTP chosen, offline: the layer step comes back without the layer. `standIn`: Control's plan after it names the drafter that runs. */
+const offlineLoad = standIn => (options, state) => (!options.configPath ? { ok: true, serves: true, choice: 'dflash2', split: false } :
+  { ok: true, serves: true, split: false, choice: 'mtp', drafter: state.installs === 0 ? 'off' : standIn, needed: false, gb: 0, mtp_needed: true, mtp_gb: 5.2, line: 'Drafting' });
+
+test('(b) offline with no other drafter: the owner\'s sentence, word for word, in the job\'s drafter note', async () => {
+  const f = fixture({ plan: offlineLoad('off') });
+  try {
+    await f.native.refresh(true);
+    const job = await finish(f.native, f.native.operation('load', { model: 'ud_q4_k_xl', downloadDrafter: true, values: { drafting: 'mtp' } }).id);
+    assert.equal(job.state, 'done', job.error);
+    assert.equal(installs(f).length, 1, 'the layer step ran once');
+    assert.equal(job.drafterNote, "There is no internet connection, so the draft layer can't be downloaded now. The model starts without it.");
+    assert.equal(MTP_OFFLINE_NOTE, job.drafterNote);
+  } finally { await f.native.close(); f.cleanup(); }
+});
+
+test('(b) offline but the DFlash2 drafter on this computer stands in: the sentence is not said', async () => {
+  const f = fixture({ plan: offlineLoad('dflash2') });
+  try {
+    await f.native.refresh(true);
+    const job = await finish(f.native, f.native.operation('load', { model: 'ud_q4_k_xl', downloadDrafter: true, values: { drafting: 'mtp' } }).id);
+    assert.equal(job.state, 'done', job.error);
+    assert.equal(installs(f).length, 1);
+    assert.notEqual(job.drafterNote, MTP_OFFLINE_NOTE);
+  } finally { await f.native.close(); f.cleanup(); }
+});
+
+/** Item 7 (owner 11-15): a drafter chosen in the app's Drafting setting stays chosen at later loads with no new choice, and the fallback a start takes (Control's plan
+ * names the other drafter: the chosen one's file is not here) is never written over it. */
+test('a chosen MTP stays the saved choice over a later plain load, even when the start falls back to DFlash2', async () => {
+  const seen = [];
+  const plan = (options) => {
+    if (!options.configPath) return { ok: true, serves: true, choice: 'dflash2', split: false };
+    seen.push(JSON.parse(readFileSync(options.configPath, 'utf8')).drafting ?? null);
+    return { ok: true, serves: true, split: false, choice: 'mtp', drafter: 'dflash2', needed: false, gb: 0, mtp_needed: false, mtp_gb: 0, line: 'Drafting: DFlash2 (the MTP drafter isn\'t downloaded yet)' };
+  };
+  const f = fixture({ plan });
+  try {
+    await f.native.refresh(true);
+    let job = await finish(f.native, f.native.operation('load', { model: 'ud_q4_k_xl', downloadDrafter: true, values: { drafting: 'mtp' } }).id);
+    assert.equal(job.state, 'done', job.error);
+    assert.equal(JSON.parse(readFileSync(f.configPath, 'utf8')).drafting, 'mtp', 'the choice is saved as the person set it, not the fallback');
+    job = await finish(f.native, f.native.operation('load', { model: 'ud_q4_k_xl', downloadDrafter: true }).id);
+    assert.equal(job.state, 'done', job.error);
+    assert.equal(JSON.parse(readFileSync(f.configPath, 'utf8')).drafting, 'mtp', 'a plain load keeps it');
+    assert.equal(seen.at(-1), 'mtp', 'and asks Control about the chosen MTP, not Auto');
+    assert.equal(installs(f).length, 0, 'nothing was fetched for it');
+  } finally { await f.native.close(); f.cleanup(); }
+});
+
+test('(b) the Terminal and the app hold the same words', () => {
+  const py = readFileSync(new URL('../../../terminal/strata_control/drafting.py', import.meta.url), 'utf8');
+  assert.ok(py.includes(`MTP_OFFLINE_NOTE = "${MTP_OFFLINE_NOTE}"`));
 });
 
 // A Stop can complete (or its RPC can still be pending) while the initial engine probe awaits.
