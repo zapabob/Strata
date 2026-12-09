@@ -439,7 +439,14 @@ bool NativeDense::load(const std::vector<std::string>& shards, WeightTable& tabl
                 if (!eligible(tensor, include_ple_key) || outside(tensor.name)) continue;
                 if (!in_range(tensor.name) && tensor.name.find("ple") == std::string::npos) continue;
                 if (!seen.insert(tensor.name).second) {
-                    err = "native dense: duplicate tensor " + tensor.name; return false;
+                    // The v2-AD custom config passes the trunk40 native AND the full PLE,
+                    // and blk.*.ffn_down_shexp.weight is exported by both with identical
+                    // bytes; the 0.11.10 component build warned and kept the first
+                    // occurrence, the 0.2.29 intake made it fatal.  First wins.
+                    std::fprintf(stderr,
+                                 "strata generate: native dense projections: duplicate tensor %s (kept the first)\n",
+                                 tensor.name.c_str());
+                    continue;
                 }
                 auto found = table.table_.find(tensor.name);
                 if (found == table.table_.end()) {
