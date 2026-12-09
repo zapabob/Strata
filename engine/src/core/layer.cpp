@@ -1329,7 +1329,7 @@ if (!normalize_rotate(b.q_idx, w_iqn, (int) g.idx_q_heads, (int) g.idx_key_dim))
 int64_t max_blocks = (st.max_cells / s.idx_block) + 2;
     if (hp_lightcone_gate() && strata::kernels::hp_lightcone_eligible(s) &&
         strata::kernels::hp_lightcone_select(st.hp_lc_state, st.idx_pooled, b.q_idx, st.step,
-                                             b.ids, cap, stream, err)) {
+                                             b.ids, cap, (cudaStream_t) stream, err)) {
         // the light-cone selected the cells; b.ids is filled, the flow continues at the KV resolve
     } else if (g_fast_select) {
         // Plan v0.3 P7: block-level FP32 scores and a radix selection over blocks (qsa_select.hpp).
