@@ -36,7 +36,25 @@ and the launch refused to start — the manifest's `bytes`/`sha256` entries are 
 the build now, and the lesson is recorded. After the fix both GPUs carry the model
 (GPU 0: 15.2/16.3 GB, GPU 1: 8.5/10.2 GB).
 
-<!-- RULER-PAIRED-NUMBERS: filled from eval-ruler-bias-paired at release time -->
+**The RULER-style paired evaluation under non-zero answers.** The first paired run's
+0/15 was doubly caused — the thinking template ate the completion budget (empty answers),
+and the needle questions never carried the haystack at all. Both fixed: every request now
+carries `chat_template_kwargs: {"enable_thinking": false}` (the only field the serve passes
+into the jinja context), the needle questions carry the haystack, and the haystack end is
+pinned with `strata_prefix` so questions 2+ reuse it (one document, many questions — the
+documented serving pattern; both sides run it identically). Measured on the bias-aligned
+build (RTX 5060 Ti + RTX 3080 layer split, ~122 K-token haystack, 3 rounds per side):
+
+- **Needle retrieval 15/15 on BOTH sides** — no retrieval difference attributable to the
+  gate, now measured with real answers (0 empty of 36 requests).
+- **Multihop latency: OFF 3.58 s → ON 2.90 s, t = 5.48, p = 0.032, dz = 3.16, 95% CI
+  [0.15, 1.21]** — the only per-task test that completes at n = 3, and it favours the gate.
+- Every task's mean saving is positive; the pooled needles (OFF 6.69 s → ON 5.54 s,
+  p = 0.194) are diluted by the first-round cold prefill's variance (sd 7.33 s), and the
+  pin-reused reads land at 0.7–1.2 s.
+- The multihop's weight sum still missed the 320-token answer window on both sides
+  identically — a model-level behaviour, not a gate effect.
+
 
 **Pagoda Bench and pelican-bicycle.** The Pagoda Bench prompt was generated against this
 fork's serve and the pelican-bicycle prompt returned a parseable SVG; both measurements are
