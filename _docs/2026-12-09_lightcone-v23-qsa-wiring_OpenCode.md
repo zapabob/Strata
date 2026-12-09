@@ -237,6 +237,22 @@ max_bias[c] + Tier 2 への加算) は次イテレーションの整合作業と
 先に同一設定の 2 実行で非決定性を測定し、その分散より大きい差分のみをシグナルとして
 扱うべきだった。
 
+
+## 追記: v0.11.11 リリース完了 (2026-12-09 夜)
+
+配線 + エンジン修正 + v31 証明を v0.11.11 としてリリース:
+
+- **tauri ビルド通過** (verify-release の全チェック: バージョン整合 VERSION/package×2/Cargo、
+  バンドル Node 24.22.3、engine-bundle の record/manifest 更新後に通過 — 3 回の失敗は
+  バージョン未整備と Node 26 誤用、 Native engine sources changed)
+- **NSIS 上書きインストール** (exit 0、host 0.11.11 確認)
+- **タグ v0.11.11 + gh release** (6 アセット一発: setup exe 111.5MB + tar.gz 3 種
+  447.2/447.1/7.4MB + feed + sig、Latest、feed 匿名 HTTP 200、setup exe の digest 一致検証済み)
+- **公式 PR**: #8976 (ローダー寛容化) + #8978 (キー env 移行) — 両方 OPEN/MERGEABLE
+- **LC needle 実測**: 5/5 検索、41.8 tok/s 定常、~50 秒/ラウンド (~24x)、SVG + JSON コミット済み
+- **A/B の科学的結論**: 対照実験で非決定性実証 (同一構成 2/6 分岐、3 実行で同一 3 プロンプト
+  が分岐)、バイト同一性基準を精度/速度基準へ訂正
+
 ## 残留リスク
 
 - CUDA Graph キャプチャ経路で lightcone カーネル群がキャプチャされる場合の挙動未検証
