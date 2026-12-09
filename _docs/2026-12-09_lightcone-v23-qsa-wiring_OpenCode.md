@@ -463,3 +463,14 @@ cfg["env"] が空になるのは**設計どおり**で、バグではなかっ�
   読まれることをコード確認済み。フラグ渡しの実 launch (3 分以上のロード) での
   実機確認は、次イテレーションの needle-kvrot 形式ペア再計測に含めて実施する。
 - 検証スクリプト: C:\Users\downl\AppData\Local\Temp\opencode\test-hp-flag2.py
+
+### 追記: ruff 整備 (2026-12-09 深夜 4)
+
+- `H:\Strata\builds\eval-ruler-paired\paired-stats.py` を ruff クリーンに書き直し
+  (E401/E701/E702/E741/E402/F401 の 12 件を解消: import 分離、未使用 sys 削除、
+  単文化、docstring 追加、統計スクリプトのモジュール docstring)。
+  再実行して stats.json が旧版と**バイト同一**であることを確認 (統計値の変化なし)。
+- `H:\Strata\builds\eval-ruler-paired2\kvrot-paired-stats.py`: 新規作成時から
+  ruff クリーン (All checks passed)。`paired()` の機能テスト (ダミー行 n=5、
+  saving +5.0s、t=14.14、p=0.0001) 合格。
+- ruff 0.15.10 使用。
