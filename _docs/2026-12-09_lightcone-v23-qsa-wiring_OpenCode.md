@@ -474,3 +474,40 @@ cfg["env"] が空になるのは**設計どおり**で、バグではなかっ�
   ruff クリーン (All checks passed)。`paired()` の機能テスト (ダミー行 n=5、
   saving +5.0s、t=14.14、p=0.0001) 合格。
 - ruff 0.15.10 使用。
+
+## 追記: インストール済みアプリへの導入 (2026-12-09 深夜 5)
+
+### 概要
+
+Benchmarks スクリーン + host セキュリティ強化を、インストール済み Strata
+(`C:\Users\downl\AppData\Local\Programs\Strata`, host 0.11.11) に導入した。
+デスクトップ アプリは停止中 (47831 にリスナーなし) で、稼働中 host の停止は不要だった。
+
+### 事前確認
+
+- インストール済み `server/index.mjs` (226,790 bytes) とリポジトリ変更前版 (223,297 bytes)
+  の差分 = **0 行** (Compare-Object)。サイズ差 3,493 bytes は行末 (CRLF) のみ。
+  つまりインストール済み = リポジトリの変更前ベースと同一内容で、上書きは退行なし。
+
+### 導入内容
+
+- server: `benchmarks.mjs` (新規) + `index.mjs` + `request-guard.mjs` (更新)
+- dist: 旧 dist を削除してフレッシュ ビルド (95 ファイル, 7.8MB) に置換。
+  新メイン バンドル `index-DSXSIzhs.js` が Benchmarks 実装 (`benchmarks/file/` パス) を含む
+  ことを確認。`index-BeoRn2gJ.js` はセカンダリ エントリ (benchmarks 非含む、正常)。
+
+### バックアップ
+
+- `C:\Users\downl\AppData\Local\Strata\install-preservation-1209-benchmarks\host\`
+  (server-index.mjs, server-request-guard.mjs, dist/ 83 ファイル)
+
+### 検証 (分離プロファイル)
+
+- 導入済み server 3 本をバンドル node (`Programs\Strata\node\node.exe`) で node --check:
+  3 本とも構文 OK。
+- スクラッチ HOME/モデル dir + ポート 47931 でインストール済み host を起動:
+  - `GET /api/benchmarks` → **HTTP 200** (probe.json を一覧)
+  - 主ページ ヘッダ: `x-frame-options: DENY`,
+    `CSP: frame-ancestors 'none'; object-src 'none'; base-uri 'none'`, `nosniff`,
+    strata-token あり
+- 実アプリの起動確認はユーザー操作 (次回起動時に新 UI と API が有効)。
