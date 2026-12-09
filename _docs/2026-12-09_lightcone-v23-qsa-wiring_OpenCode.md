@@ -125,7 +125,32 @@ cmake --build H:\Strata\builds\engine-01110-post229-official --parallel 5
 5. serve は認証なし localhost (キー ファイルは setup 由来で serve は生成しない)。
    A/B・needle スクリプトはキー不在時に空 Bearer で進むよう修正済み。
 
-## 残留リスク
+## 追記: ensure 呼び出し欠落バグの発見と修正 (2026-12-09 午後 2)
+
+自動化チェーン開始直前に、第 3 分岐に `hp_lightcone_state_ensure` 呼び出しが存在しない
+重大バグを発見した。state が null のまま `hp_lightcone_select` が毎ステップ失敗し、
+ゲート ON でも密経路にサイレント フォールバックする — A/B が「一致」を報告しても
+ライトコーン経路を一度も実行していない空振り PASS になる危険だった。
+
+修正 (コミット ae48379fc 前後の 3 コミット):
+
+1. `hp_lightcone_state_ensure(&st.hp_lc_state, ...)` を分岐の select の前に追加。
+   初回呼び出しで state を確保 + L1 メタデータ構築、以降は max_blocks 成長チェックで
+   短絡する。
+2. `st` は `const QsaState&` のため `&st.hp_lc_state` が `void* const*` になり
+   C2664 — フィールドを `mutable` にして遅延初期化の意図を型に表現。
+3. 判定強化: A/B に長文プロンプト (~3.3K トークン、512 QSA ブロック超) を追加。
+   短文では v2.3 stage-0 が dense にバイパス (n_bid < 閾値) するため、ゲート ON でも
+   ライトコーン経路が実行されず空振りになる。ブリッジは `vram_crossover_blocks=0`
+   でバイパス無効にしているが、長文 1 本で実働を確実にする二重保険。
+4. ライトコーン state はセッション単位の cudaMalloc で、アリーナに個別解放サイトが
+   ないためプロセス終了時の OS 回収に任せる (下記残留リスクに記載)。
+
+教訓: 「ゲート ON/OFF で一致」だけの判定は、ゲート ON が実は何も実行していなくても
+成立する。長文プロンプト (バイパス閾値超) の追加と、分岐の前条件 (ensure) の
+コードレビューが両方あって初めて検証として意味を持つ。
+
+
 
 - CUDA Graph キャプチャ経路で lightcone カーネル群がキャプチャされる場合の挙動未検証
   (ゲートはプロセス単位なので、グラフ利用設定との併用時は要確認)。
