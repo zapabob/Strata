@@ -570,3 +570,57 @@ needle-kvrot-paired.ps1 (回転針) は**pin なしを維持** — 新鮮 prefil
 1. prefill 2.8K tok/s 自体のエンジン最適化 (chunk サイズ/attention カーネル) —
    新鮮 prefill が律速になるワークロード向け。次イテレーション。
 2. bench スクリプトに pin モード (haystack 共有の複数質問用) を追加。
+
+## 追記: bias[b] 整合の実装と単体確認 (2026-12-10)
+
+### 概要
+
+BIAS_ALIGNMENT_NEXT.md を実装し、単体テスト (qsa_parity) で qsa_index_kernel との
+スコア差が消えることを確認した。
+
+### 実装 (4 ファイル, +171/-20, コミット 21e96fd4c)
+
+- `hp_lightcone_qsa_decode_v23.hpp`: HpDeviceStateV23 に `d_bias` (借用、null 可) と
+  `d_l1_max_bias` (所有、[max_l1]) を追加。seed の検証/ブロック スコア、L1 中心推定
+  (+max_bias)、exact pass (+bias[b]) を biased スケールに統一。空間ボール境界は
+  tau 比較の前に max_bias[c] を折り込み、発行する境界 (と次ステップの Tier 0/1
+  prev_ub) を一貫して biased に。
+- `hp_lightcone_bridge.cu`: state_ensure が bias を受け取り (D2H して metadata 構築、
+  H2D で max_bias)、state は d_bias を借用。free で d_l1_max_bias を解放。
+- `hp_lightcone_bridge.hpp`: 署名 + 契約文書。
+- `layer.cpp`: 現行モデルは indexer bias テンソルを持たないため null を渡す
+  (wired 挙動は不変)。
+
+### 単体確認 (qsa_parity 新セクション)
+
+合成 bias (+500) を「クラスタのドット スコアがほぼゼロで seed から遠いブロック」に
+置いたフィクスチャ (NB=2048, n_kv=8192, width=515):
+
+- 整合後 lightcone が biased dense top-K をカバー (ゼロ偽陰性, 0 missing)
+- **+500-bias ブロックが剪定を生き残る** (非整合ビルドなら剪定される)
+- 剪定は機能し続ける (513/2048 kept)
+- null-bias 経路は従来どおりの no-op (unbiased dense top-K をカバー)
+
+`qsa_parity` 全体: **0 failures, exit 0** (既存セクション含む)。
+
+### フィクスチャ調整の記録
+
+- 自然スコア分布は ReLU 和 ~54±40 で bias 30 では順位に入らなかったため 500 に。
+- バリデータが `n_bid == n_kv / r` を要求 (2047 ではなく 2048)。
+- state の pooled D2H は max_blocks 行を読むため、フィクスチャのバッファは
+  max_blocks+1 行で確保 (エンジンの容量レイアウトと一致)。
+- `Dev<float> dsc0(size_t(n_kv));` は vexing parse (関数宣言) になったため
+  alloc() に分離。
+
+### ビルド + 上書きインストール
+
+- wired ビルドツリー (H:\Strata\builds\engine-post229-v10-q4lite, sm_86+sm_120a,
+  Ninja, Release) で `ninja -j 5 strata` → strata.exe 82.2MB (12-10 01:14)。
+- コンポーネント (`...\q4_lite\engine\0.11.10-windows-x86_64-cuda-cuda13\`) へ
+  strata.exe + strata-q4-lite.exe を上書き (バックアップ:
+  install-preservation-1210-bias)。
+- **manifest 教訓**: exe を差し替えると engine-component.json の bytes+sha256 が
+  不一致になり、Terminal がエンジン再ダウンロードを試みて失敗した。manifest の
+  該当 2 エントリを新ビルドの実測ハッシュに更新 (build_id を
+  bias-aligned-q4lite-20261210-sm86-sm120a に) して解消 — 次回からは exe と
+  manifest をセットで更新する。
