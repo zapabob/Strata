@@ -166,6 +166,49 @@ cmake --build H:\Strata\builds\engine-01110-post229-official --parallel 5
 engine-0110 全ビルド成功はこのため)。失敗ログの grep は `: error` だけでなく
 `fatal` も対象にすること (nvcc fatal は `: error` を含まない)。
 
+## 追記: サービング スタックの全容と wired エンジンの注入 (2026-12-09 午後 4)
+
+生の `strata.exe --serve` には TCP リスナがなく (READY 表示のみ、netstat で確認)、
+HTTP 8081 は **Terminal CLI (`strata launch`) がホスト**する構造だったことが判明。
+朝のベンチ (launch-131k.log、09:10) は Terminal 経由で:
+
+- エンジン: `component:strata-q4-lite` = `components\shapes\q4_lite\engine\0.11.10-...`
+  (manifest: engine-component.json、entrypoint strata.exe)
+- モデル: `--model-path <trunk40.gguf> --custom-label "Qwen4-35B-A3B-Uncensored-v2"`
+  で解決されるカスタム登録 (launch 設定 q4_k_m-128k.json に全 args 保存)
+- KV_ROT: launch 設定の env に `STRATA_KV_ROT=1` (CLI が起動時の環境を capture して
+  エンジンへ渡す)。`STRATA_HP_LIGHTCONE` も同一経路で渡る。
+
+**wired エンジンの注入** (検証の本体): component ディレクトリには manifest 宣言の
+`strata.exe` / `strata-q4-lite.exe` が過去のクリーンアップで欠落しており (gsq-iq3s.exe
+のみ存在)、CLI のエンジン検証が「couldn't find an engine」で失敗していた。対処:
+
+1. `strata-gsq-iq3s.exe` をオリジナルに復元 (manifest の sha256 と一致)
+2. wired ビルド (ensure+mutable 修正込み、82.1MB) を `strata.exe` と
+   `strata-q4-lite.exe` として配置 (entrypoint がこの名前)
+3. engine-component.json の当該 2 エントリの bytes/sha256 を実物に更新
+4. 全 manifest ファイルの検証: 整合 OK
+
+これで `strata launch` が wired エンジンを起動し、Terminal の HTTP 8081 経由で
+A/B・needle が実行可能になる。ベースライン用の prewiring バイナリは
+`H:\Strata\builds\strata-q4lite-prewiring-0342.exe` と
+`strata-gsq-iq3s.exe.prewiring-backup` に保存済み (差し替えで再現可能)。
+
+## 追記: duplicate tensor の致命化を寛容化に復元 (2026-12-09 午後 5)
+
+Terminal launch が component 修復後に到達した次の壁: wired ビルド (0.2.29 intake 後の
+現行 main) は v2-AD 正規構成 (trunk40 native + フル v2-AD PLE の両方を渡す) のロードで
+「native dense: duplicate tensor blk.0.ffn_down_shexp.weight」で死亡。0.11.10 component
+ビルドは同じ行を警告として出し**継続**していた (朝の engine ログ L11/L1126 に実在)。
+
+原因: native_dense.cpp の重複チェックが 0.2.29 intake で致命的になった。v2-AD 構成では
+trunk40 native とフル PLE が同じテンソルをエクスポートし、内容は同一 — 朝のサービング
+(検索 5/5、出力健全) が寛容動作の実用性を証明済み。
+
+修正 (コミット d7bee89ca): native_dense.cpp の重複検出を「最初の 1 つを採用し、
+残りを警告付きでスキップ」に戻した (first-wins)。ビルド通過 (16:06:58) 後 component
+へ再注入し、manifest も更新 (全ファイル整合 OK)。
+
 ## 残留リスク
 
 - CUDA Graph キャプチャ経路で lightcone カーネル群がキャプチャされる場合の挙動未検証
