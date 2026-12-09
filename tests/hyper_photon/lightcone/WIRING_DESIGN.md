@@ -73,3 +73,34 @@ The light-cone's `expand_block_to_token_ids_kernel` output is the
    sequenced exactly as the bench's `run_part_a` does).
 3. The ids-equivalence harness (the gate on vs off, the same inputs).
 4. The five-round A/B on the real serve.
+
+## Implementation status (2026-12-09, on the fork's main)
+
+The wiring landed on the fork's main (commits 8ccf1693a, e3d460884, 1318301df, with the
+ensure-lifecycle fix and the `mutable` field) with these deltas from this design, all
+measured:
+
+- The keys need no conversion: the engine's `pooled` [n_bid, 128] fp32 buffer IS the
+  light-cone's key layout, so the conversion kernel this design listed as risk #1 is gone
+  entirely.
+- The L1 metadata is built on the host from the pooled keys when the block pool grows
+  (the bench's `build_l1_metadata` ported verbatim, the FP64 division kept), not per step.
+- The step layout difference (the engine's token width vs the kernels' block width) is
+  absorbed on device by a one-thread adapter kernel (block width = ceil(token width / 4)),
+  zero D2H sync.
+- The selection is a block-granularity superset of the token top-K; the block-id ->
+  token-id expansion uses the v2.3 kernels' own adapter, preserving the topk_512 token-id
+  contract.
+- The serving engine for this model family is the q4lite build; the wiring is compiled
+  into that engine and the gate (`STRATA_HP_LIGHTCONE=1`) is read once per process. The
+  default path stays byte-identical.
+
+Serving-environment findings, recorded because they cost hours: the expert arena for this
+model wants 19.08 GiB of host RAM and the serve gives up after ~20 s waits when less is
+available; a force-killed serve can leave the arena RAM held, and a renamed engine binary
+slips a `Get-Process -Name "strata"` check. The verification plan below runs only when the
+RAM floor is met (20+ GiB free measured).
+
+Verification status: the ids-equivalence A/B (item 3) and the five-round serve A/B
+(item 4) were still running when this was written; their numbers land in PR #8925 when
+done, and if the wired path diverges or loses, the claim is corrected or withdrawn there.
