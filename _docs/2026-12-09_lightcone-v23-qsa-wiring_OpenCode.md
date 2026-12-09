@@ -271,6 +271,23 @@ run-baseline-needle.ps1 は manifest 追随修正済みで再実行可能)。既
 PR #8925 に打ち切り記録を追記済み。Phase 2 の残要素: RULER 形式評価
 (eval-ruler-128k.ps1、OFF/ON) は環境が静かになった時点で実施。
 
+
+## 追記: RULER 形式評価の開始と Perplexity の見送り記録 (2026-12-09 21 時)
+
+**RULER 形式評価** (eval-ruler-128k.ps1、OFF/ON、~122K トークン) を開始:
+
+- **Part A (multi-needle)**: 5 針を depths 900/1900/3014/4100/5300 に配置、
+  6,029 レコードの haystack、針毎の検索率 (RULER nneedle_vary 形式)
+- **Part B (multi-hop)**: record 700 (4711kg) + record 5100 (8292kg) の合計 13,503kg
+  を同一コンテキストから導出 (RULER qa_hop 形式)
+- 判定: 検索率の OFF/ON 差 = 0 なら精度保持
+
+**Perplexity は今回見送り** (記録): serve API が生成トークンの logprobs のみ対応
+(server.py の LP 行は生成トークンに付与、teacher-forced prompt NLL に必要な
+prompt logprobs は未対応)。Perplexity (WikiText-2/PG-19) の計測にはエンジンの
+prompt-logprobs 拡張が必要で、次イテレーションの作業として記録する。
+代替として、上記 RULER 形式の QA 精度で長文脈の精度保持を検証する。
+
 ## 残留リスク
 
 - CUDA Graph キャプチャ経路で lightcone カーネル群がキャプチャされる場合の挙動未検証
