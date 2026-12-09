@@ -253,6 +253,24 @@ max_bias[c] + Tier 2 への加算) は次イテレーションの整合作業と
 - **A/B の科学的結論**: 対照実験で非決定性実証 (同一構成 2/6 分岐、3 実行で同一 3 プロンプト
   が分岐)、バイト同一性基準を精度/速度基準へ訂正
 
+
+## 追記: baseline needle の打ち切り (2026-12-09 21 時、ユーザー決定)
+
+baseline (light-cone OFF) KV_ROT needle ×5 は 4 回の起動失敗 (厳格ローダー回帰 +
+component-manifest ハッシュ不整合の二重問題) の後、寛容オリジナル exe に修正したが
+マシン負荷 (デスクトップ アプリ + ビルド チェーン稼働中) で serve のロードが起動予算内に
+完了せず、ユーザーが打ち切りを決定。
+
+打ち切り後の状態: LC needle (5/5 検索、41.8 tok/s 定常、~50 秒/ラウンド、~24x) が
+サービング経路の実測として確定。baseline 比較は環境が静かになった時点で再実施
+(wired 寛容ローダーの component は復元済み、スクリプト run-baseline-auto2.ps1 と
+run-baseline-needle.ps1 は manifest 追随修正済みで再実行可能)。既知のスコア公式差
+(dense FP64 + bias[b] vs lightcone FP32) は次イテレーションの整合作業
+(BIAS_ALIGNMENT_NEXT.md)。
+
+PR #8925 に打ち切り記録を追記済み。Phase 2 の残要素: RULER 形式評価
+(eval-ruler-128k.ps1、OFF/ON) は環境が静かになった時点で実施。
+
 ## 残留リスク
 
 - CUDA Graph キャプチャ経路で lightcone カーネル群がキャプチャされる場合の挙動未検証
