@@ -101,6 +101,30 @@ cmake --build H:\Strata\builds\engine-01110-post229-official --parallel 5
   greedy 固定プロンプトで出力完全一致)、性能計測、PR #8925 への追記。
 - 推測での完了宣言はしない。ビルド通過後に同等性検証を実施し、結果を本ログに追記する。
 
+## 追記: serve 検証環境の確立 (2026-12-09 午後)
+
+配線検証の serve 環境で連鎖した問題と、その解決を記録する。
+
+1. **serve 失敗の根本原因は RAM 不足**: expert arena は 19.08 GiB を要求するが、
+   重複実行していた serve (リネーム exe のため `Get-Process -Name "strata"` の
+   逐一致チェックをすり抜け、11.5 GB を保持し続けた) と WSL (vmmemWSL 1.6 GB) で
+   可用 RAM が ~15 GB まで落ち、serve は 20 秒 x 複数回の待機の後に終了していた。
+   対処: 停滞プロセス停止 + `wsl --shutdown` で 20.6 GB 確保 → **READY 131072 到達**。
+2. **serve 構成の修正**: 初手の `serve-v2ad-131k.cmd` は正規構成ではなかった。
+   正規は「q4lite エンジン (engine-post229-v10-q4lite) + --native trunk40 +
+   **--ple-gguf ngram-IQ4_NL.gguf (qwen4-gsq-rco-iq3s\ngram\)** + --pack +
+   **--spec 4** + pack 同梱 profile.bin」。v2-AD フル GGUF を PLE にすると
+   「duplicate tensor blk.0.ffn_down_shexp.weight」で死ぬ。
+3. **engine-01110-post229-official の strata.exe はこの構成で serve 不可**
+   (ngram PLE でも「expert geometry is not whole blocks」で終了) — q4lite 形式の
+   エキスパート搭載モデルは q4lite 専用エンジンが管轄。よって配線の A/B は
+   **q4lite エンジンを配線込みで再ビルド**して実施する (進行中)。
+4. **バイナリ分離**: KV_ROT needle の朝のベースライン比較は prewiring q4lite exe
+   (03:42:52 ビルド、配線前) の複製 `strata-q4lite-prewiring-0342.exe` で実施
+   (配線非介入の完全一致ベースライン)。A/B は配線込み q4lite exe。
+5. serve は認証なし localhost (キー ファイルは setup 由来で serve は生成しない)。
+   A/B・needle スクリプトはキー不在時に空 Bearer で進むよう修正済み。
+
 ## 残留リスク
 
 - CUDA Graph キャプチャ経路で lightcone カーネル群がキャプチャされる場合の挙動未検証
