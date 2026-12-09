@@ -52,9 +52,11 @@ bias 整合済みビルドで実測 (RTX 5060 Ti + RTX 3080 layer split、~122K 
   ゲート効果ではない。
 
 
-**Pagoda Bench とペリカン自転車**。本フォークの serve に対して Pagoda Bench の
-公開プロンプトを生成し、ペリカン自転車プロンプトは解析可能な SVG を返しました。
-両測定は生アーティファクト付きで記録しています。
+**Pagoda Bench とペリカン自転車**。公開 Pagoda Bench プロンプト (digest が記録値と一致)
+を本フォークの serve で生成: prompt 1,651 トークン、completion 10,404 トークンを 168.3 秒、
+finish 理由は stop、candidate パーサーが strict-fenced の完全 HTML 文書として受理
+(29,354 バイト)。ペリカン自転車プロンプトは 36.65 秒で解析可能な SVG を返しました
+(3,114 トークン、全チェック合格)。両アーティファクトは測定記録とともに保存。
 
 `releaseQualified` は false のまま、Windows Authenticode 署名もなし — 本フォークの
 全リリースと同じ誠実な土台です。

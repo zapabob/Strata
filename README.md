@@ -56,9 +56,12 @@ build (RTX 5060 Ti + RTX 3080 layer split, ~122 K-token haystack, 3 rounds per s
   identically — a model-level behaviour, not a gate effect.
 
 
-**Pagoda Bench and pelican-bicycle.** The Pagoda Bench prompt was generated against this
-fork's serve and the pelican-bicycle prompt returned a parseable SVG; both measurements are
-recorded with the raw artifacts.
+**Pagoda Bench and pelican-bicycle.** The published Pagoda Bench prompt (the digest matched
+the record) was generated against this fork's serve: 1,651 prompt tokens, 10,404 completion
+tokens in 168.3 s, finish reason stop, and the candidate parser accepted the output as a
+strict-fenced complete HTML document (29,354 bytes). The pelican-bicycle prompt returned a
+parseable SVG in 36.65 s (3,114 tokens; all checks passed). Both artifacts are saved with the
+measurement records.
 
 `releaseQualified` stays false and Windows Authenticode signing remains absent — the same
 honest footing as every release of this fork.

@@ -703,3 +703,14 @@ OFF/ON 両側が同一の pin 条件なので比較は公正。評価 v3 を再�
 
 - 針の質問には必ず haystack を含める (裸の質問は「アクセスできない」と正答する)
 - thinking 切り替えは chat_template_kwargs のみが serve の jinja コンテキストに届く
+
+## 追記: パゴダベンチマーク実測完了 (2026-12-10)
+
+- 公開プロンプト (digest 一致確認済み) を 8081 serve で生成:
+  prompt 1,651 tok、completion 10,404 tok、wall 168.3s、finish_reason=stop
+- candidate パーサー: **strict_html_envelope=True / complete_document=True**
+  (29,354 バイトの strict-fenced 完全 HTML 文書)
+- 経緯: 8192 トークンでは length 打ち切りで文書未完了 → ハーネス既定の 14000 で完走
+- モデル広告チェック (SC117 inkling 用) は他セッションの確立済み手順
+  (run-pagoda.py) に従い回避、serve 実 ID は手動確認と記録
+- 成果物: pagoda-output.txt / pagoda-answer.json を bench-results に保存
