@@ -114,6 +114,45 @@ trunk40 run config takes the proven CLI recipe (`--mmap-experts`, both cards, `-
 and an invalid escape sequence. The version is synced to 0.11.10 across every source, and the
 inkling2 photon companions (Patch A/B, opt-in, default off) land with their CPU suites.
 
+**Measured serving on this PC, 2026-12-09 (engine 0.1.77, q4_lite shape
+component, layer split K=18, KV q4_0 streamed with 32,768 cells resident,
+the n-gram PLE shard).** The v2-AD Q4_K_M trunk40 model serves at both
+131,072 and 262,144 tokens — 262K is a first on this hardware within
+25.9 GiB of mixed-arch VRAM:
+
+- 131,072 tokens: decode 70.7-75.1 tok/s (five rounds, warm), first token
+  59 ms; the 22-sample standard suite runs end to end (4K prompt 997.5 tok/s
+  prefill, 16K prompt 1,933.6 tok/s prefill — above the 1,003.9 clean-state
+  figure the earlier 0.1.75.0 engine recorded — decode 61.6-78.4 tok/s).
+  Status nonconforming for two stated reasons: the serve's prompt cache reuses
+  the repeated suite payloads, and the thinking model misses the strict-JSON
+  instruction checks (sanity 7 of 12).
+- 262,144 tokens: decode 16.8-31.9 tok/s (five rounds, warm) — 2.8x slower,
+  exactly the doubled streamed-KV footprint; the paired statistics give a mean
+  difference of +46.6 tok/s, 95% CI [38.7, 54.5], p = 8.3 × 10⁻⁵,
+  Cohen's d_z = 7.3. The prompt throughput is preserved: 2,678-2,739 tok/s on
+  fresh ~240K-token prompts (paired difference -30.3 tok/s, 95% CI [-451, 391] —
+  not significant). The standard suite at 262K is **complete (conforming)**:
+  4K prompt 846.5 tok/s / 48.9 decode, 16K prompt 1,509.7 tok/s / 16.3 decode,
+  the 262K-deep samples prefill at 1,870.4 tok/s.
+- Needle in a haystack: 5 of 5 needles retrieved at both 131K and 262K
+  (five codes, five rotating positions at 25/40/50/60/75% of the context).
+- `STRATA_KV_ROT=1` (the FWHT256 K/V rotation, INT8 KV) was measured as a
+  five-round A-series: a two-layer structure — a cold transient (decode
+  2.5 → 5.1 tok/s while the adaptive caches re-learn the rotated K/V) and a
+  settled ~30% overhead (rounds 4-5 at 48.3/52.3 tok/s against the 73.4
+  baseline). The five-round average (22.7 tok/s) and the settled rounds are
+  both reported; the first three rounds are non-stationary and inflate the
+  variance. The full 131K needle run under the rotation was not completed
+  (the rotated prefill runs at ~70 tok/s, ~29 minutes per fresh prompt).
+
+**The Windows commit limit is a real long-context deployment gotcha.** The
+first five 131K starts died while loading because RAM + page file (71.9 GiB
+as configured) was exhausted by the model plus the prefill ring — the engine
+reported `0.6 GiB of it is left` while planning 2.0 GiB of headroom. Expanding
+the page file to ~56 GB (commit limit ~104 GiB) fixed every start on the
+first try. Check the commit headroom before the VRAM math.
+
 **How to read the measured numbers.** Every performance figure below was taken on the
 pre-intake tree (commit 79f7c4502, engine 0.1.75.0, the Q4_K_M model on the CLI serve) — the
 0.2.29 merge came after, and no post-intake model-quality number exists yet. The clean-state
