@@ -150,7 +150,23 @@ cmake --build H:\Strata\builds\engine-01110-post229-official --parallel 5
 成立する。長文プロンプト (バイパス閾値超) の追加と、分岐の前条件 (ensure) の
 コードレビューが両方あって初めて検証として意味を持つ。
 
+## 追記: 再起動後のビルド失敗の根本原因 — cmd の %PATH% 展開タイミング (2026-12-09 午後 3)
 
+再起動後の q4lite 再ビルドが「nvcc fatal : Cannot find compiler 'cl.exe' in PATH」で
+連続失敗した。原因はビルド起動方式だった:
+
+- 失敗していた形式: 単一行 `cmd /c "call vcvars64.bat ... && set PATH=CUDA\bin;%PATH% && cmake ..."`
+  — cmd は `&&` で繋いだ単一行の %VAR% を**行解析時に一度だけ展開**するため、
+  %PATH% が vcvars 実行**前**の値に展開され、vcvars が追加した cl.exe パスが
+  `set PATH=` の瞬間に消える。
+- 正しい形式: バッチ ファイル内の複数行構造 — 各行は**実行時に**展開されるため、
+  vcvars の後の `set PATH=CUDA\bin;%PATH%` が cl.exe パスを保持する。
+
+教訓: vcvars64.bat を使うビルドは必ずバッチ ファイル経由 (本セッション 13:22 の
+engine-0110 全ビルド成功はこのため)。失敗ログの grep は `: error` だけでなく
+`fatal` も対象にすること (nvcc fatal は `: error` を含まない)。
+
+## 残留リスク
 
 - CUDA Graph キャプチャ経路で lightcone カーネル群がキャプチャされる場合の挙動未検証
   (ゲートはプロセス単位なので、グラフ利用設定との併用時は要確認)。
