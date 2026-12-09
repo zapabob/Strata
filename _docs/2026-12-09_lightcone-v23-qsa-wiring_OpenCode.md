@@ -922,3 +922,38 @@ tests/hyper_photon/ に保存してレビューした (レビュー付記を同�
 2. 系列 2 (入力 3,089 固定、設定 131K/262K/524K/1M) — 既存 JSON + 追測
 3. STRATA_PREFILL_TIMING プロファイル (124K) — フェーズ別の原因特定
 4. split / lightcone / KV 配置の一段階切り替え A/B
+
+## 追記: STRATA_PREFILL_TIMING プロファイルの結果 - ボトルネック確定 (2026-12-10)
+
+### 124K prefill のフェーズ別内訳 (GPU timeline 94,708 ms, wall 95,935 ms)
+
+| フェーズ | ms | % |
+|---|---|---|
+| **ple** (n-gram 表の行読み) | **56,070** | **59.2%** |
+| **wait copy** (転送待ち) | **15,080** | **15.9%** |
+| gemm gate/up (MoE) | 8,359 | 8.8% |
+| embed+steps | 1,896 | 2.0% |
+| gdn | 1,743 | 1.8% |
+| qsa select | 1,528 | 1.6% |
+| kv stage | 1,609 | 1.7% |
+| qsa attn | 1,163 | 1.2% |
+| qsa proj | 1,095 | 1.2% |
+| gdn recurrence | 1,005 | 1.1% |
+| その他 (17 フェーズ) | ~2,300 | ~2.4% |
+| **qsa indexer** | **39** | **0.04%** |
+
+### 結論
+
+1. **prefill の 75% が PLE 行読み (59%) + 転送待ち (16%)** — PCIe 2.9 GB/s での
+   PLE 1 トークン 16 行読みが壁。アドバイス側の「split/常駐境界」分析が正確に的中。
+2. **QSA インデクサは 39 ms (0.04%) で最適化対象ではない** — two-pass スコアラーの
+   効果上限は全体の 0.03%。「QSA prefill インデクサはまだ最適化できる」への
+   実測ベースの回答: インデクサではなく PLE 経路が最適化対象。
+3. MoE GEMM (gate/up 8.8%) と attention 系 (qsa select+attn 2.8%) も小さい。
+
+### 最適化候補 (プロファイルに基づく)
+
+- **--prefill-pipe** (layer split のチャンク パイプライン化、opt-in、既定 OFF):
+  第 1 段が次セグメントの PLE 行を読みながら後段が計算 — ple 59% + wait copy 16% の
+  重複を狙う。`STRATA_PREFILL_PIPE` env または `pipe=` リクエストキー。
+- PLE ホット行の VRAM 常駐キャッシュ (設計書 §6 の適用候補)。
