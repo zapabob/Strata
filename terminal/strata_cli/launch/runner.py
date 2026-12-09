@@ -869,6 +869,8 @@ def derive_config(base: dict, s: S.LaunchSettings, *, bool_flags: frozenset[str]
     if s.split_engine:                                       # strata_control/split_engine.py: read by apply_split_engine; "off" survives every update
         cfg["split_engine"] = s.split_engine
     cfg.setdefault("exe", "component:strata-engine")
+    if s.hp_lightcone in ("on", "off"):                      # the explicit toggle rides the environment to
+        cfg.setdefault("env", {})["STRATA_HP_LIGHTCONE"] = "1" if s.hp_lightcone == "on" else "0"
     cfg["open_browser"] = False                              # strata launch never opens a browser by itself (only `--open` does, after the start)
     if isinstance(cfg.get("args"), list):
         cfg["args"] = [a for a in cfg["args"] if a != "--open"]

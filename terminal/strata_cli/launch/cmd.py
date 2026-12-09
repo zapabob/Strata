@@ -138,6 +138,10 @@ def add_parsers(sp: argparse._SubParsersAction) -> list[argparse.ArgumentParser]
                    help="with --data-dir: move the models you already have into the new folder. Without it nothing is moved: your models stay "
                         "where they are and stay usable, and the new folder gets the new downloads")
     g.add_argument("--context", type=_context, metavar="SIZE", help="how much text it remembers at once: 32k, 64k, 128k, 256k or a number of tokens (DeepSeek-V4.1-Flash: up to 512k and 1m)")
+    g.add_argument("--hp-lightcone", type=_choice("a light-cone setting", S.HP_LIGHTCONE_MODES), metavar="on|off|auto",
+    help="the light-cone's exact sparse selection for the QSA decode (the fork's PR #8925 work). on forces it, off "
+    "forces the dense selection, auto (the default) rides the STRATA_HP_LIGHTCONE environment as before. The Qwen4-35B-A3B "
+    "q4_lite engine only; other engines ignore it")
     g.add_argument("--kv", type=_choice("a memory format", S.KV_MODES), metavar="FORMAT", help="conversation memory format: int8 (default), q4_0, k8v4, fp16 (Inkling-2-Mini: fp16, fp8, k8v8, k8v4; dense native: auto, f16, spin8_k8v4, f16_turbo2/3/4)")
     g.add_argument("--output-language", choices=("ja", "model-default"), help="owned dense native output language preference")
     g.add_argument("--vision", type=_choice("a picture setting", S.VISION_MODES), metavar="off|on|gpu|cpu",

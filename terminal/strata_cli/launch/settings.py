@@ -48,6 +48,7 @@ DRAFTING_MODES = ("auto", "mtp", "dflash2", "off")
 #: setup.py DRAFT_VOCABS (tests/terminal/test_launch_draft_vocab.py keeps the two the same)
 DRAFT_VOCAB_MODES = ("cjk", "en", "cyrillic", "fr", "latin", "arabic")
 KV_MODES = ("int8", "q4_0", "k8v4", "fp16", "fp8", "k8v8")
+HP_LIGHTCONE_MODES = ("on", "off", "auto")
 INKLING_KV_MODES_CUDA = ("fp16", "fp8", "k8v8", "k8v4")
 INKLING_KV_MODES_SAFE = ("fp16", "fp8")        # #6681: HIP/Metal/SYCL support fp16 and fp8 only (k8v4/k8v8 OOM on HIP)
 
@@ -177,6 +178,9 @@ class LaunchSettings:
     gpu_roles: dict[str, str] | None = None    # {"1": "main", "0": "helper", "2": "off"}: a role for every card; None = the recommendation
     context: int | None = None
     kv: str | None = None                      # None = int8 above 8K, as setup
+    hp_lightcone: str | None = None            # Qwen4-35B-A3B: on | off | auto (None = auto: the
+                                               # light-cone's exact sparse selection rides the
+                                               # STRATA_HP_LIGHTCONE environment as before)
     output_language: str | None = None         # owned dense only: ja or model-default
     vision: str | None = None                  # None = the default (on when the model can read pictures and the engine has the reader), off | on | gpu | cpu
     parallel: int | None = None                # None = fit to the card
