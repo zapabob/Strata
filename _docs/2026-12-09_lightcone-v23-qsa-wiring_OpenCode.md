@@ -653,3 +653,28 @@ content が空になった。
 
 このモデル系列の thinking 切り替えは必ず `chat_template_kwargs` 経由で送る
 (top-level は無視される)。bench/eval スクリプトは全てこの形に統一。
+
+## 追記: 評価 v2 中止 - 針の質問に haystack が欠落 (2026-12-10)
+
+### 発見
+
+非ゼロ正答条件の評価 v2 で、回答は空でなくなったが全針が「I don't have access to a
+specific document」と正しく (正しく!) 答えた — **針の質問プロンプトに haystack を
+含めていなかった** (裸の質問)。v1 から引き継いだバグで、v1 の 0/15 は
+(a) thinking が予算を食って空 + (b) そもそも haystack が質問に無い、の二重だった。
+multihop (haystack あり) は文書を見て回答を始めていたが、max_tokens 160 では
+4 問の回答が途中で切れて 13503 に届かず。
+
+### 修正 (v3)
+
+- 針の質問 = haystack + 針質問 (すべての針リクエストに文書を含める)
+- haystack 末端を `strata_prefix` {message: 0, chars} で pin — 質問 2 以降は
+  文書を再利用 (1 文書多質問の文書化されたサービング パターン)
+- multihop max_tokens 160 → 320
+
+### 単発検証 (v3 フィクスチャ, LC OFF, 実機)
+
+- 新鮮 prefill: 48.08s, **hit=True** ("RULER-A7-Q3" を正答)
+- pin 再利用 (同一リクエスト 2 回目): **0.94s, hit=True** (51x)
+
+OFF/ON 両側が同一の pin 条件なので比較は公正。評価 v3 を再実行。
