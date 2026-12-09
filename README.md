@@ -90,6 +90,17 @@ p < 0.001 everywhere; the Wilcoxon two-sided minimum at n = 5 is 0.0625). The ex
 (Recall@64 = 100.00%, Exact = 16/16, both cards, every alpha) stands; the speed case for the
 light-cone remains the DRAM/NVMe-zero-read regime of real 131K+ serving, which this
 L2-resident micro-benchmark does not exercise.
+**The v2.3 off-load regime proves the light-cone's speed case** (2026-12-09,
+both cards, Exact = 16/16 at every condition): against the same strong dense,
+when the keys stream over PCIe (`pcie=1`, the DRAM/NVMe-zero-read regime that
+real 131K+ serving exercises) the strong dense collapses to ~6.0 ms/step while
+the light-cone stays at 0.53-0.87 ms — **10.35x on the RTX 3080 and 11.35x on
+the RTX 5060 Ti at alpha = 1.0, and 6.92x / 7.03x at the alpha = 0.3 Pareto
+point**. In the VRAM-resident regime (`pcie=0`) the strong dense still wins
+(0.28-0.41x) — the two-regime boundary is now measured, not assumed. The SAW
+INT4 K/V rotation variant and the 1M-context conversion architecture ship
+alongside; `HyperPhotonTheory_v30.lean` (3,684 lines) extends the formal
+proofs (verified with Lean 4.36.0 in 11.5 s, exit 0).
 **The soundness side is machine-checked**:
 the top-K pruning's zero-false-negative guarantee is formally proven in
 [`tests/hyper_photon/lean/HyperPhotonTheory.lean`](tests/hyper_photon/lean/HyperPhotonTheory.lean)
