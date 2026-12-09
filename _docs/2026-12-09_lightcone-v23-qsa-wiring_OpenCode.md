@@ -714,3 +714,13 @@ OFF/ON 両側が同一の pin 条件なので比較は公正。評価 v3 を再�
 - モデル広告チェック (SC117 inkling 用) は他セッションの確立済み手順
   (run-pagoda.py) に従い回避、serve 実 ID は手動確認と記録
 - 成果物: pagoda-output.txt / pagoda-answer.json を bench-results に保存
+
+## 追記: タグ v0.11.13 + GitHub リリース (2026-12-10)
+
+- タグ v0.11.13 (= c59ce1c16) を push、GitHub Release を作成:
+  https://github.com/zapabob/Strata/releases/tag/v0.11.13
+- ノート: bias[b] 整合 + 単体確認、wired リビルド + コンポーネント導入 (manifest 教訓)、
+  非ゼロ回答条件のペア評価 (15/15 両側、multihop p=0.032)、thinking テンプレートの教訓、
+  パゴダ (10,404 tok / 168.3s / strict 完全 HTML)、ペリカン (36.65s / SVG 合格)。
+- インストーラー資産は 0.11.12 時点のまま (本リリースはソース + タグ、ノートに明記の
+  方針を 0.11.13 でも継承)。
