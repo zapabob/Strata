@@ -17,6 +17,7 @@ import { MOD, handleAppShortcut, runCommand } from '../lib/commands';
 import { useMedia } from '../lib/responsive';
 import { Btn, Dialog, IconBtn, Toasts } from '../components/ui';
 import { Brand } from '../components/Brand';
+import { BenchmarksScreen } from '../screens/Benchmarks';
 import { ChatScreen } from '../screens/Chat';
 import { SubagentRow } from '../components/SubagentRow';
 import { api } from '../lib/client';
@@ -220,6 +221,8 @@ function RouteView({ route }: {
             return <MonitorScreen />;
         case 'tasks':
             return <TasksScreen />;
+        case 'benchmarks':
+            return <BenchmarksScreen />;
         case 'skills':
             return <SkillsScreen />;
         default:

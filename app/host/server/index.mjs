@@ -217,6 +217,7 @@ if (control) {
     return answer && !answer.usable && bundledWrongMake ? { ...answer, notice: bundledWrongMake, wrongMake: true } : answer;
   };
 }
+import * as benchmarks from './benchmarks.mjs';
 const native=createNativeControl({control,beforeUpdate:()=>agent.prepareForUpdate(),afterUpdate:()=>agent.resumeAfterUpdate(),ready:bundledEngine,appUpdater,hardwareProbe:()=>(hardware.cachedHardware()?.gpus??[]).map((g,n)=>({index:g.index??n,vram_gb:g.vramGb})),directory:store.DATA_DIR,modelsDirectory:()=>store.MODELS_DIR,nativeDataDirectory:store.nativeDataDirectory,providersFile:join(store.DATA_DIR,'model-providers.json'),beforeLoad:async()=>{if(models.REAL&&models.library().loaded){if(serving.state().requests.some(r=>runtimeModels.state().instances.some(i=>i.id===r.instanceId)&&["queued","generating"].includes(r.state)))throw new Error("Finish requests before switching engines.");await models.unload();runtimeState();}},requests:()=>serving.state().requests,changed:value=>hub.send('native',value)});
 /* The agent: chats become DeepSeek Harness sessions when that component is installed. It is a separate
    pinned component (STRATA_HARNESS_DIR), not part of this host, so its absence is a visible capability
@@ -1598,7 +1599,21 @@ async function api(req, res, path, method, url) {
       return error(res, 400, e.message ?? 'Workspace search failed.');
     }
   }
-  if(path.startsWith('/api/native')){try{
+  if(path==='/api/benchmarks'&&method==='GET'){
+    try{const r=benchmarks.listBenchmarks(store.MODELS_DIR);return json(res,200,r)}
+    catch(e){return error(res,500,String(e&&e.message||e))}
+  }
+  if(path.startsWith('/api/benchmarks/file/')&&method==='GET'){
+    try{const name=decodeURIComponent(path.slice('/api/benchmarks/file/'.length));
+      const r=benchmarks.readBenchmark(store.MODELS_DIR,name);return json(res,200,r)}
+    catch(e){return error(res,404,String(e&&e.message||e))}
+  }
+  if(path.startsWith('/api/benchmarks/pair/')&&method==='GET'){
+    try{const rest=decodeURIComponent(path.slice('/api/benchmarks/pair/'.length));
+      const [off,on]=rest.split('..');
+      const r=benchmarks.pairedStats(store.MODELS_DIR,off,on);return json(res,200,r)}
+    catch(e){return error(res,400,String(e&&e.message||e))}
+  }  if(path.startsWith('/api/native')){try{
   if(path==='/api/native'&&method==='GET')return json(res,200,await native.refresh(url.searchParams.get('refresh')==='1'));
   if(path==='/api/native'&&method==='PATCH')return json(res,200,await native.configure(await readBody(req)));
   if(path==='/api/native/ram-reserve'&&method==='GET')return json(res,200,native.ramReserve());
@@ -3383,7 +3398,15 @@ const MIME = {
 
 async function staticFile(req, res, path) {
   if (!existsSync(DIST)) {
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.writeHead(200, {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-frame-options': 'DENY',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+      'cross-origin-opener-policy': 'same-origin',
+      'content-security-policy': "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+    });
     res.end(
       `<!doctype html><meta charset="utf-8"><title>Strata</title>
        <body style="font:16px/1.6 -apple-system,system-ui;background:#0e1113;color:#eef1f3;padding:48px">
@@ -3413,13 +3436,24 @@ async function staticFile(req, res, path) {
     // #7130: the page carries this launch's token (only for the host's own page) and may not be framed by another site (a click on a framed page).
     const html = readFileSync(file, 'utf8');
     const body = Buffer.from(guard.mayHaveToken(req) ? guard.inject(html) : html, 'utf8');
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-length': body.length, 'x-frame-options': 'SAMEORIGIN', 'content-security-policy': "frame-ancestors 'self'" });
+    res.writeHead(200, {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'content-length': body.length,
+      // #7130 hardening: the token-bearing page frames nothing and is framed by nothing (the shell navigates
+      // top-level), blocks plugin and <base> hijacks, never leaks a referrer, and isolates its browsing group.
+      'x-frame-options': 'DENY',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+      'cross-origin-opener-policy': 'same-origin',
+      'content-security-policy': "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+    });
     res.end(req.method === 'HEAD' ? undefined : body);
     return;
   }
   const type = MIME[extname(file)] ?? 'application/octet-stream';
   const size=statSync(file).size;
-  const headers={'content-type':type,'cache-control':file.endsWith('index.html')?'no-store':'public, max-age=3600','accept-ranges':'bytes'};
+  const headers={'content-type':type,'cache-control':file.endsWith('index.html')?'no-store':'public, max-age=3600','accept-ranges':'bytes','x-content-type-options':'nosniff'};
   if(req.headers.range) {
     const match=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
     const start=match?.[1]?Number(match[1]):match?.[2]?Math.max(0,size-Number(match[2])):NaN;

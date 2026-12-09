@@ -11,6 +11,7 @@ export const ROUTES = [
   'serving',
   'monitor',
   'tasks',
+  'benchmarks',
   'skills',
   'settings',
 ] as const;

@@ -101,7 +101,7 @@ export function createRequestGuard({ port, bind, env = process.env, token = rand
     },
     /** The CORS headers for this response: only /v1 answers any page; /api answers its own page's origin (needed by none today). */
     cors(req, path) {
-      if (path.startsWith('/v1/')) return { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, authorization, x-api-key, x-strata-client', 'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS' };
+      if (path.startsWith('/v1/')) return { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, authorization, x-api-key, x-strata-client', 'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS', 'access-control-max-age': '600' };
       const origin = req.headers?.origin;
       if (path.startsWith('/api/') && origin !== undefined && originKind(origin, req)) return { 'access-control-allow-origin': String(origin), vary: 'Origin', 'access-control-allow-headers': `content-type, x-strata-client, x-strata-window, x-strata-base-rev, ${TOKEN_HEADER}`, 'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS' };
       return {};

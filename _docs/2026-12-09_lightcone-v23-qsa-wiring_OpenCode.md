@@ -312,3 +312,154 @@ prompt-logprobs 拡張が必要で、次イテレーションの作業として�
    `v0.11.10c` が失効したため、リポジトリ前例 (v0.11.8a/v0.11.9a) に倣い **`v0.11.10d`**
    として公開 (6 アセット、Latest、feed 匿名 HTTP 200、エンジン tar.gz 3 種と feed+sig
    は v0.11.10b から再アップロードの同一バイト)。
+
+## 追記: RULER 形式対応評価の完了と統計検定 (2026-12-09 深夜)
+
+### 概要
+
+RULER 形式の対応のある評価 (light-cone OFF × 3 ラウンド vs ON × 3 ラウンド) を完了し、
+scipy による統計検定 (対応のある t 検定 + Cohen's dz + 95% CI) まで実施した。
+Phase 2 の Exit Criteria のうち「ids 同等性検証」「serve 実測」「baseline 比較 (打ち切り)」
+「RULER 形式評価」が揃い、Phase 2 を完了とする。
+
+### 評価内容
+
+- haystack: 出典ログ 6,029 レコード (~122K トークン)、3 語フィラー
+- 針: dispatch code 5 本 (レコード 0000900 / 0001900 / 003014 / 004100 / 005300)
+- multi-hop: 重量 4,711 kg (レコード 700) + 8,292 kg (レコード 5,100) = 13,503 kg
+- 両側同一構成 (`STRATA_KV_ROT=1`)、ゲート `STRATA_HP_LIGHTCONE=0|1`、temperature 0 (greedy)
+- モデル: Qwen4-35B-A3B-Uncensored-v2-AD Q4_K_M (serve 8081)
+
+### 統計結果 (scipy ttest_rel, stats.json)
+
+| task | n | OFF 平均 | ON 平均 | 差 | t | p | dz | 95% CI |
+|---|---|---|---|---|---|---|---|---|
+| needle1 | 3 | 7.79 s | 3.65 s | -4.14 s | 2.32 | 0.146 | 1.34 | [-3.54, 11.82] |
+| needle2 | 3 | 3.81 s | 1.41 s | -2.40 s | 2.34 | 0.145 | 1.35 | [-2.02, 6.83] |
+| needle3 | 3 | 3.61 s | 1.61 s | -2.00 s | 1.19 | 0.355 | 0.69 | [-5.21, 9.21] |
+| needle4 | 3 | 3.06 s | 2.14 s | -0.92 s | 0.52 | 0.655 | 0.30 | [-6.67, 8.50] |
+| needle5 | 3 | 2.97 s | 1.94 s | -1.03 s | 0.66 | 0.580 | 0.38 | [-5.74, 7.80] |
+| multihop | 3 | 70.61 s | 57.17 s | -13.44 s | 3.76 | 0.064 | 2.17 | [-1.94, 28.83] |
+| 針プール | 15 | 4.25 s | 2.15 s | -2.10 s | 3.10 | **0.0078** | 0.80 | [0.65, 3.55] |
+
+### 正直な読み取り
+
+- プールした針レイテンシは ON が有意に速い (p = 0.0078、CI が 0 を跨がない)。
+- タスク別の検定は n = 3 で検出力不足 — タスク別 CI はすべて 0 を跨ぐ。完了した検定はプールのみ。
+- 検索ヒット: このプロンプト形式では両側 0/15。両側同一なのでゲートに起因する検索差はなし。
+  (別形式の needle-kvrot ランナーでの 5/5 検索・41.8 tok/s・~24x は別計測であり、直接比較していない)
+- Perplexity は見送り (前述の通り serve API は生成トークンの logprobs のみ対応)。
+
+### 証跡
+
+- `H:\Strata\builds\eval-ruler-paired\off.json` / `on.json` (各 18 行) / `stats.json`
+- `H:\Strata\models\bench-results\ruler-paired-{off,on,stats}.json` (GUI 表示用コピー)
+- PR #8925 コメント: https://github.com/Niko1221/Strata/pull/8925#issuecomment-7553084768
+
+## 追記: ベンチマーク結果の GUI 表示 + 出力 (2026-12-09 深夜)
+
+### 概要
+
+LLM 性能評価・ベンチマーク測定とその統計検定・要約統計量をデスクトップ GUI 内で表示し、
+JSON/CSV で出力できるようにした。
+
+### 変更対象ファイル (app/host)
+
+- `server/benchmarks.mjs` (新規): 結果レジストリ — 一覧 / 1 ファイル読み取り / 対応のある統計
+  (プロセス内計算: 平均差・sd・Cohen's dz・95% CI、t 検定の臨界値は小 n テーブル)。
+  PowerShell が書いた BOM 付き JSON も `parseJsonLoose` で吸収。
+- `server/index.mjs`: `/api/benchmarks` (GET 一覧)・`/api/benchmarks/file/{name}` (GET 1 件)・
+  `/api/benchmarks/pair/{off}..{on}` (GET 対応統計) の 3 ルートを `guard.refusal` 通過後に追加。
+  最初 `/api/native` ブロックの内側に誤挿入して 404 になり、ブロック直前へ移動して修正。
+  モデル ディレクトリは `store.MODELS_DIR` を使用。
+- `src/screens/Benchmarks.tsx` (新規): スクリーン — ファイル選択、ペア比較選択、
+  統計テーブル (OFF/ON/差/dz/95% CI/ヒット率)、ラウンド行テーブル、JSON/CSV エクスポート。
+- `src/app/App.tsx`: `case 'benchmarks'` を RouteView に追加 (誤ってリテラル `\n` を混入、修正)。
+- `src/app/Sidebar.tsx`: `Benchmarks` ナビ項目 (アイコン gauge) を Skills の隣に追加。
+- `src/lib/router.ts`: `ROUTES` に `'benchmarks'` を追加 (型ユニオン)。
+
+### 検証
+
+- `node --check` 3 ファイル構文 OK。
+- `npx tsc --noEmit` OK。
+- host 単独起動 (8791) で 3 エンドポイント実測: 一覧 HTTP 200 (4 ファイル)、
+  pair HTTP 200 (pairs 18, OFF 15.31 s → ON 11.32 s, dz 0.76, CI95 [1.38, 6.6])、file HTTP 200。
+
+## 追記: host のセキュリティ強化 (CORS/XRF 等) (2026-12-09 深夜)
+
+### 監査結果 (既存の防御は request-guard.mjs に集約されており堅牢)
+
+1. Host ヘッダ検証 (DNS rebinding 対策) — 既存。
+2. /api の Origin 検証 (self / dev のみ) — 既存。
+3. Fetch metadata (Sec-Fetch-Site cross-site/same-site 拒否) — 既存。
+4. 変更系リクエストのトークン必須 (x-strata-token, timing-safe 比較) — 既存。
+5. CORS 分離 (/v1 のみ wildcard、/api は同一オリジンのみ、ページはなし) — 既存。
+
+### 追加でつぶしたギャップ
+
+- トークンを載せる主ページ (dist/index.html 配信): `x-frame-options: SAMEORIGIN` → `DENY`、
+  CSP `frame-ancestors 'self'` → `frame-ancestors 'none'; object-src 'none'; base-uri 'none'`、
+  `x-content-type-options: nosniff`・`referrer-policy: no-referrer`・
+  `cross-origin-opener-policy: same-origin` を追加。
+  Tauri シェルはトップレベル ナビゲーション (main.rs L75) なので 'none' で破綻しないことを確認。
+- no-dist フォールバック ページ: 同一の強化ヘッダ セットを追加。
+- 静的アセット配信: `x-content-type-options: nosniff` を追加。
+- /v1 preflight: `access-control-max-age: 600` を追加 (/v1 の CORS wildcard は
+  ローカル Web UI 向けの文書化された設計のため維持、キー未設定時の警告は既存)。
+
+### テスト
+
+- `tests/request-guard.test.mjs` に HTTP レベルの強化ヘッダ テストを追加
+  (主ページ 6 ヘッダ、静的アセット nosniff、/v1 preflight の ACAO/* + max-age、
+  外部オリジンに /api の ACAO を出さない)。
+- 既存テストの期待値を SAMEORIGIN → DENY / frame-ancestors 'none' に更新。
+- `node --test tests/request-guard.test.mjs`: **6/6 合格** (新テスト含む)。
+
+
+### 追記: PR #8925 コメントの査読指摘修正 (2026-12-09 深夜 2)
+
+投稿済みコメント (#issuecomment-7553084768) を編集し、3 点を修正した:
+
+1. 符号の統一: 表の差列を「saving (OFF - ON)」(正の値 = ON 側が速い) に改名し、
+   t と 95% CI (scipy ttest_rel は OFF - ON を計算) と符号を一致させた。
+2. 非決定性の数値訂正: 「4/6 diverge」は誤り。対照実験の記録 (L218-225) どおり
+   「同一 OFF 構成の 2 連行で 2/6 が pairwise に不一致 (4/6 一致)、3 連行全体では
+   同一の 3/6 (プロンプト 1, 4, 5) が不一致」に修正。
+3. フロア効果の先回り: 0/15 ヒットはこのプロンプト形式のフロア効果であり、
+   非ゼロ正答の出る needle-kvrot 形式でのペア再計測を次イテレーションで実施する旨を追記。
+
+## 追記: --hp-lightcone フラグ経路の検証完了 (env null 謎の解決) (2026-12-09 深夜 3)
+
+### 概要
+
+これまで「CLI --hp-lightcone フラグを渡しても実際の起動で env が null のまま」が未解決だった。
+純 Python のエンドツーエンド検証 (実パーサ使用) で解決した。
+
+### 検証方法
+
+実パーサ (cmd.add_parsers) → argv 解析 → settings_from_args (cmd.py L309, L316-317 で
+a.hp_lightcone → s.hp_lightcone) → derive_config (runner.py L851, L872-873 で env 設定) を
+実行し cfg["env"] を確認。モデル引数は model_path のみ使用 (a.model を None にして
+カタログ不要の経路にした)。
+
+### 結果 (実測)
+
+- `--hp-lightcone on`  → cfg["env"]["STRATA_HP_LIGHTCONE"] = '1'
+- `--hp-lightcone off` → '0'
+- `--hp-lightcone auto` → env キーなし (設計どおり: OS 環境変数に乗る)
+
+### 解決した謎
+
+従来の serve 起動 (eval-ruler-paired のスクリプト等) はフラグを渡しておらず、
+OS 環境変数 STRATA_HP_LIGHTCONE を設定していた。auto モード (フラグ未指定) では
+cfg["env"] が空になるのは**設計どおり**で、バグではなかった。実際の launch config
+(q4_k_m-128k.json, 22:17) の env が空なのはこのため。OS 環境変数は runner.py L1202
+(dict(os.environ, ...)) 経由で子プロセスに伝播し、評価の ON/OFF 動作はこれで動いていた。
+
+### 残存確認事項 (次イテレーション)
+
+- cfg["env"] → エンジン プロセスの env への実マージは strata_control 側
+  (amd_four_card.py L71-91, autotune.py L953, hipblaslt_tuning.py L190/286-288) で
+  読まれることをコード確認済み。フラグ渡しの実 launch (3 分以上のロード) での
+  実機確認は、次イテレーションの needle-kvrot 形式ペア再計測に含めて実施する。
+- 検証スクリプト: C:\Users\downl\AppData\Local\Temp\opencode\test-hp-flag2.py

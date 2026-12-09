@@ -19,6 +19,7 @@ async function startHost() {
   const home = await mkdtemp(join(tmpdir(), 'strata-host-guard-'));
   await mkdir(join(home, 'dist'));
   await writeFile(join(home, 'dist', 'index.html'), '<!doctype html><html><head><title>Strata</title></head><body><div id="root"></div></body></html>');
+    await writeFile(join(home, 'dist', 'test-asset.js'), 'export const probe = 1;');
   const port = await freePort();
   const env = {
     ...process.env, STRATA_HOME: home, STRATA_MODELS_DIR: join(home, 'models'), STRATA_PORT: String(port), STRATA_DIST: join(home, 'dist'), STRATA_AGENT: 'off',
@@ -69,8 +70,8 @@ test('the host refuses other sites, other localhost ports and rebound names; its
     assert.equal(page.status, 200);
     const token = /<meta name="strata-token" content="([0-9a-f]{64})">/.exec(page.body)?.[1];
     assert.ok(token, 'the served page carries the launch token');
-    assert.equal(page.headers['x-frame-options'], 'SAMEORIGIN');
-    assert.match(page.headers['content-security-policy'], /frame-ancestors 'self'/);
+    assert.equal(page.headers['x-frame-options'], 'DENY');
+    assert.match(page.headers['content-security-policy'], /frame-ancestors 'none'/);
     assert.equal(page.headers['access-control-allow-origin'], undefined, 'the page answers no other origin');
     assert.equal((await request(h.port, 'GET', '/', { Origin: 'https://evil.example' })).body.includes('strata-token'), false, 'a page of another site is not given the token');
     assert.equal((await request(h.port, 'GET', '/', { 'Sec-Fetch-Site': 'cross-site' })).body.includes('strata-token'), false);
@@ -211,4 +212,31 @@ test('#7425/#7426: /v1/* accepts host.docker.internal with Serving API key or ST
   });
   assert.equal(dockerOptIn.refusal(req({ host: 'host.docker.internal:47831' }, 'GET'), '/v1/models', 'GET'), null);
   assert.equal(dockerOptIn.refusal(req({ host: 'host.docker.internal:47831' }, 'GET'), '/api/models', 'GET')?.code, 'bad-host');
+});
+
+test('the token page and the static assets carry the hardening headers; /v1 preflight stays open but bounded', async () => {
+  const host = await startHost();
+  try {
+    const page = await request(host.port, 'GET', '/');
+    assert.equal(page.status, 200);
+    assert.equal(page.headers['x-frame-options'], 'DENY');
+    assert.equal(page.headers['x-content-type-options'], 'nosniff');
+    assert.equal(page.headers['referrer-policy'], 'no-referrer');
+    assert.equal(page.headers['cross-origin-opener-policy'], 'same-origin');
+    assert.match(page.headers['content-security-policy'], /frame-ancestors 'none'/);
+    assert.match(page.headers['content-security-policy'], /object-src 'none'/);
+    assert.match(page.headers['content-security-policy'], /base-uri 'none'/);
+
+    const asset = await request(host.port, 'GET', '/test-asset.js');
+    assert.equal(asset.status, 200);
+    assert.equal(asset.headers['x-content-type-options'], 'nosniff');
+
+    const pre = await request(host.port, 'OPTIONS', '/v1/models', { Origin: 'https://example.app', 'Access-Control-Request-Method': 'POST' });
+    assert.equal(pre.status, 204);
+    assert.equal(pre.headers['access-control-allow-origin'], '*');
+    assert.equal(pre.headers['access-control-max-age'], '600');
+
+    const foreign = await request(host.port, 'GET', '/api/health', { Origin: 'https://evil.example' });
+    assert.equal(foreign.headers['access-control-allow-origin'], undefined, 'a foreign page reads no /api body');
+  } finally { await host.done(); }
 });
