@@ -1,0 +1,72 @@
+﻿[
+    {
+        "round":  0,
+        "code":  "XK-4291-Q",
+        "needle_line":  1507,
+        "lines":  6029,
+        "prompt_tokens":  124044,
+        "completion_tokens":  115,
+        "ttft_s":  108.285,
+        "prefill_tok_s":  1145.5,
+        "decode_tok_s":  39.0,
+        "retrieved":  true,
+        "answer":  "The dispatch code appears in record 0001507, which breaks the pattern of the surrounding \"continues the sequence without",
+        "wall_s":  112.3
+    },
+    {
+        "round":  1,
+        "code":  "MR-7734-D",
+        "needle_line":  3014,
+        "lines":  6029,
+        "prompt_tokens":  124002,
+        "completion_tokens":  105,
+        "ttft_s":  44.914,
+        "prefill_tok_s":  2760.9,
+        "decode_tok_s":  44.1,
+        "retrieved":  true,
+        "answer":  "Record 0003014 breaks the pattern of the surrounding entries â instead of a three-glyph sequence, it reads:\n\n\u003e **Recor",
+        "wall_s":  47.6
+    },
+    {
+        "round":  2,
+        "code":  "PL-1028-V",
+        "needle_line":  4521,
+        "lines":  6029,
+        "prompt_tokens":  124027,
+        "completion_tokens":  163,
+        "ttft_s":  44.160,
+        "prefill_tok_s":  2808.6,
+        "decode_tok_s":  37.3,
+        "retrieved":  true,
+        "answer":  "The dispatch code is **PL-1028-V**.\n\nThe exact line reads:\n\n\u003e Record 0004521: NOTE the dispatch code is PL-1028-V.\n\nThis",
+        "wall_s":  48.8
+    },
+    {
+        "round":  3,
+        "code":  "ZT-6641-K",
+        "needle_line":  2411,
+        "lines":  6029,
+        "prompt_tokens":  124017,
+        "completion_tokens":  110,
+        "ttft_s":  47.18,
+        "prefill_tok_s":  2628.6,
+        "decode_tok_s":  46.8,
+        "retrieved":  true,
+        "answer":  "Record 0002411 breaks the pattern â instead of a Greek-letter triple, it contains a note. The exact line reads:\n\n\u003e **R",
+        "wall_s":  50
+    },
+    {
+        "round":  4,
+        "code":  "HW-5512-B",
+        "needle_line":  3617,
+        "lines":  6029,
+        "prompt_tokens":  124012,
+        "completion_tokens":  156,
+        "ttft_s":  43.947,
+        "prefill_tok_s":  2821.9,
+        "decode_tok_s":  2.8,
+        "retrieved":  true,
+        "answer":  "The dispatch code is **HW-5512-B**.\n\nThe exact line reads:\n\n\u003e Record 0003617: NOTE the dispatch code is HW-5512-B.\n\nThis",
+        "wall_s":  99.7
+    }
+]
