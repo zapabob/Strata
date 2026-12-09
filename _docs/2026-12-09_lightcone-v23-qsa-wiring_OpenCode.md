@@ -119,5 +119,9 @@ cmake --build H:\Strata\builds\engine-01110-post229-official --parallel 5
 2. 通過後、`layer.cpp` の第 3 分岐を含む状態で KV_ROT needle ×5 を再実行
    (serve 8081、新キー、~2.4 時間)。
 3. PR #8925 本文に配線完了状況と実測を追記。
-4. v0.11.10c (tauri setup exe ビルド済み 111.5MB) の上書きインストール + タグ + リリース
-   (エンジン tar.gz は 45439a0a を流用)。
+4. ~~v0.11.10c の上書きインストール + タグ + リリース~~ → **完了 (2026-12-09)**:
+   setup exe 上書きインストール済み (control/host/harness 更新、installed_with_files
+   L846 存在確認)。リリースは immutable release 設定により初回 attempt のタグ名
+   `v0.11.10c` が失効したため、リポジトリ前例 (v0.11.8a/v0.11.9a) に倣い **`v0.11.10d`**
+   として公開 (6 アセット、Latest、feed 匿名 HTTP 200、エンジン tar.gz 3 種と feed+sig
+   は v0.11.10b から再アップロードの同一バイト)。
