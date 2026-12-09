@@ -1,0 +1,123 @@
+# light-cone v2.3 の QSA サービング経路への配線 (OpenCode)
+
+日付: 2026-12-09
+実装AI: OpenCode
+状態: ビルド検証中 (ids 同等性・serve A/B は未実施)
+
+## 概要
+
+light-cone v2.3 (Lean v30 形式証明済みの exact sparse selection) を、エンジンの QSA step
+decode 経路 (`qsa_index_step` + `topk_512_step`) に opt-in ゲート付きで配線した。
+ゲート `STRATA_HP_LIGHTCONE=1` が無い場合の既定経路はバイト同一 (第 3 分岐は追加だが、
+分岐条件が偽のときの実行パスは変更なし)。
+
+## 背景・要求
+
+- v0.11.10 リリース後の継続タスク「lightcone 配線終わらせる」。
+- PR Niko1221/Strata#8925 の lightcone v2.3 実測 (PCIe-Offload 10.35x / 11.35x @ alpha=1.0、
+  Exact=16/16) は bench 単体であり、サービング経路への本配線が未着手だった。
+- 配線設計は `tests/hyper_photon/lightcone/WIRING_DESIGN.md` に確定済み:
+  qsa.cu の step 経路で選択カーネルを置き換え、`kv_gather_step` 以降は無変更。
+
+## 前提・判断
+
+- **ゲートはリクエスト単位でなくプロセス単位**: env を初回参照時に静的初期化
+  (`hp_lightcone_gate()` の function-local static)。デコード中にフリップ不可。
+  CUDA Graph 再キャプチャのリスクを避けるための単純化。
+- **キー変換ゼロ**: エンジンの `pooled` [n_bid, 128] fp32 は lightcone keys とレイアウト
+  完全一致。fp16→fp32 変換カーネルは不要 (設計時の懸念を排除)。
+- **step レイアウト差はデバイス上で吸収**: エンジン step は `[pos, n_kv, n_bid, width_tokens]`、
+  lightcone カーネルは `[_, _, n_bid, width_blocks]` を読む。`hp_bridge_step_adapt_kernel`
+  (1 スレッド) が `width_blocks = ceil(width_tokens / R)` に変換。D2H 同期はゼロ。
+- **ID 契約はトークン ID**: `d_out_ids` はブロック ID で出力されるため、
+  `hp_v2_3_expand_block_to_token_ids_kernel` (R=4 + 末尾トークン処理、v2.3 カーネル同梱の
+  アダプタ) を経由して呼び出し側の `b.ids` に書く。`topk_512_step` と同一契約。
+- **L1 メタデータはプール成長時のみ再構築**: `hp_lightcone_state_ensure` は
+  `max_blocks` が成長したときだけ state を再確保し、pooled keys を D2H → ホストで
+  `build_l1_metadata` (bench からの逐語移植、FP64 除算は v2.1 Tail-7 fix) → H2D。
+  デコード毎ステップの再計算・H2D 転送は発生しない。
+- **選択はブロック粒度のスーパーセット**: Lean v30 の soundness (zero false negatives) に
+  より、exact top-K ブロック集合は dense exact top-512 と同一 (tie 順序を除く)。
+  ids を同一集合の昇順で返す限り attention 結果は不変。
+- **radius_scale は 1.0** (Lean v30 Exact Top-K 設定)。Pareto alpha は bench の管轄。
+- **エラー時フォールバック**: state 確保や CUDA エラー時は `hp_lightcone_select` が false を
+  返し、既存の `g_fast_select` 分岐に落ちる (デコード継続、機能は劣化しない)。
+
+## 変更対象ファイル
+
+| ファイル | 変更 |
+|---|---|
+| `engine/include/strata/kernels/hp_lightcone_qsa_decode_v23.hpp` | 新規 (v2.3 カーネル ヘッダーのエンジン取り込み) |
+| `engine/include/strata/kernels/hp_lightcone_bridge.hpp` | 新規 (ホスト API 契約: eligible / state_ensure / select / state_free) |
+| `engine/src/kernels/cuda/hp_lightcone_bridge.cu` | 新規 (状態ライフサイクル + L1 メタデータ ホスト計算 + launch + ブロック→トークン展開) |
+| `engine/src/core/layer.cpp` | 第 3 分岐 (L1330) + ゲート関数 (L1188) + include |
+| `engine/include/strata/core/layer.hpp` | `QsaState.hp_lc_state` フィールド追加 |
+| `engine/cmake/strata_gpu_engine.cmake` | bridge.cu を strata_kernels に登録 (L69) |
+| `tests/hyper_photon/lightcone/WIRING_DESIGN.md` | 配線設計書 (既コミット) |
+
+## 実装詳細
+
+### 呼び出しシーケンス (layer.cpp L1330、1 ステップあたり)
+
+```
+if (hp_lightcone_gate() && hp_lightcone_eligible(s) &&
+    hp_lightcone_select(st.hp_lc_state, st.idx_pooled, b.q_idx, st.step,
+                        b.ids, cap, (cudaStream_t) stream, err)) {
+    // b.ids にトークン ID 昇順で選択結果。KV resolve 以降は無変更
+} else if (g_fast_select) { ... 既存経路 (バイト同一) }
+```
+
+- `stream` はエンジン内部では `void*` のため明示キャスト。
+- eligible 条件: `idx_n_head == 4 && idx_dim == 128 && idx_block == 4` (Lean v30 モデル)。
+
+### bridge state (HpBridgeState)
+
+- `HpDeviceStateV23` (v2.3 ヘッダー) + `d_step_bridge` [4] + ホスト側 L1 scratch。
+- alloc は `hp_lightcone_state_ensure` で max_blocks 成長時のみ。全 27 バッファを
+  bench の alloc シーケンス (run_part_a L155-260) と同じ内容で確保。
+- `vram_crossover_blocks = 0` + `pcie_offload_mode = 0`: ゲート ON は lightcone 選択を
+  明示的に望む呼び出しなのでバイパスしない (131K VRAM 常駐でも光円錐経路で測定可能)。
+
+### 既知の実装上の注意
+
+- `HpDeviceStateV23` の `d_keys_ready_check_ok()` 的な検証メソッドは実在しないことが
+  実装中に判明し、削除済み (state ポインタの null チェックのみ)。
+- `rel` ラムダは `void*` 値渡しに修正 (`void*&` 参照渡しは別型ポインタを渡せない)。
+
+## 実行コマンド
+
+```
+git add engine/... && git commit  (3 コミット: 配線本体 / bridge 修正 / call site キャスト)
+cmake --build H:\Strata\builds\engine-01110-post229-official --parallel 5
+  (build-wired2.cmd: vcvars64 + CUDA v13.5 PATH、ログ H:\Strata\builds\wired-build2.log)
+```
+
+## テスト・検証結果
+
+- **未完了 (ビルド実行中)**: 増分ビルド。layer.cpp C2664 (void* → cudaStream_t) を
+  修正後の単一クリーン ビルド。過去 2 回の FAILED はビルド インスタンスの重複実行による
+  ログ競合 (修正前ソースを読んだ古いインスタンスのエラーが新ログに混在) だった。
+- **未実施**: ids 同等性 (lightcone ids == topk_512 ids、5 プロンプト serve A/B、
+  greedy 固定プロンプトで出力完全一致)、性能計測、PR #8925 への追記。
+- 推測での完了宣言はしない。ビルド通過後に同等性検証を実施し、結果を本ログに追記する。
+
+## 残留リスク
+
+- CUDA Graph キャプチャ経路で lightcone カーネル群がキャプチャされる場合の挙動未検証
+  (ゲートはプロセス単位なので、グラフ利用設定との併用時は要確認)。
+- `max_blocks` 容量: 262K ctx で state が約 2 倍 (d_l0_active_ids / d_scores / d_out_ids が
+  n_bid 比例)。VRAM 常駐構成での 262K は未測定。
+- L1 メタデータ再構築のタイミング: プール成長時のみのため、KV 削除や再圧縮で
+  pooled 内容が変わってもメタデータは追従しない (bench と同じ前提)。
+- 末尾トークン (n_kv % 4 != 0) の expand 経路は bench で検証済みだが、エンジン経由での
+  実機確認は未実施。
+
+## 次の推奨アクション
+
+1. ビルド通過確認 → serve A/B (STRATA_HP_LIGHTCONE=1 on/off、同一 5 プロンプト、
+   greedy で出力完全一致) を ids 同等性検証として実施。
+2. 通過後、`layer.cpp` の第 3 分岐を含む状態で KV_ROT needle ×5 を再実行
+   (serve 8081、新キー、~2.4 時間)。
+3. PR #8925 本文に配線完了状況と実測を追記。
+4. v0.11.10c (tauri setup exe ビルド済み 111.5MB) の上書きインストール + タグ + リリース
+   (エンジン tar.gz は 45439a0a を流用)。
