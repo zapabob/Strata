@@ -313,6 +313,8 @@ def settings_from_args(a: argparse.Namespace, catalog=None) -> tuple[S.LaunchSet
     s = store.load(a.preset) if a.preset else S.LaunchSettings()
     if getattr(a, "output_language", None) is not None:
         s.output_language = a.output_language
+    if getattr(a, "hp_lightcone", None) is not None:
+        s.hp_lightcone = a.hp_lightcone
     if a.preset and s.family == "hy4-flash" and getattr(a, "resident_experts", None) is not None:
         s.extra.pop("--expert-host", None)
     if a.preset and getattr(a, "dfly_model", None):
