@@ -256,7 +256,7 @@ struct QsaState {
 
     float* idx_tail = nullptr;       ///< (idx_block - 1, idx_dim): the raw tail of the block being filled
     float* idx_dead = nullptr;       ///< (idx_dim,): the spare slot's key, CONSTANT for the sequence
-    void* hp_lc_state = nullptr;     ///< the opt-in light-cone state (STRATA_HP_LIGHTCONE=1)
+    mutable void* hp_lc_state = nullptr; ///< the opt-in light-cone state (STRATA_HP_LIGHTCONE=1); mutable: the lazy alloc happens through the const-ref step API
     float* idx_pooled = nullptr;     ///< (max_cells/idx_block + 2, idx_dim)
     float* idx_pooled_allocation = nullptr;
     size_t idx_pooled_allocation_bytes = 0;
