@@ -145,6 +145,10 @@ the n-gram PLE shard).** The v2-AD Q4_K_M trunk40 model serves at both
   both reported; the first three rounds are non-stationary and inflate the
   variance. The full 131K needle run under the rotation was not completed
   (the rotated prefill runs at ~70 tok/s, ~29 minutes per fresh prompt).
+  One needle round was observed before the machine became unstable: the rotated
+  KV retrieved its needle correctly (the code XK-4291-Q at the 25% position) with
+  the prefill at 210.7 tok/s on the warmed caches - the round was lost to the
+  reboot and is reported as an observation, not a completed round.
 
 **The Windows commit limit is a real long-context deployment gotcha.** The
 first five 131K starts died while loading because RAM + page file (71.9 GiB
