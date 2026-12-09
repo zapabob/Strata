@@ -511,3 +511,15 @@ Benchmarks スクリーン + host セキュリティ強化を、インストー�
     `CSP: frame-ancestors 'none'; object-src 'none'; base-uri 'none'`, `nosniff`,
     strata-token あり
 - 実アプリの起動確認はユーザー操作 (次回起動時に新 UI と API が有効)。
+
+## 追記: 0.11.12 README リライト + タグ リリース (2026-12-09 深夜 6)
+
+- README 8 言語を 0.11.12 向けにリライト: 英語 (フル) + 日本語 (フル) に
+  0.11.12 セクション (Benchmarks スクリーン、host ヘッダ強化、RULER 対応評価の
+  数値着地、--hp-lightcone 検証、導入記録、インストーラー資産は 0.11.11 のまま
+  という正直な明記) を追加、de/es/fr/pl/pt-BR/zh-CN の 6 サマリを同一構成で更新。
+- バージョン バンプ: app/host package.json, app/desktop package.json,
+  Cargo.toml, Cargo.lock (strata-desktop) → 0.11.12。
+- コミット 7bba78c67 を main に push、タグ v0.11.12 を作成して push。
+- GitHub Release v0.11.12 を作成 (ソース + タグ、アセットなし — ノートに明記):
+  https://github.com/zapabob/Strata/releases/tag/v0.11.12
