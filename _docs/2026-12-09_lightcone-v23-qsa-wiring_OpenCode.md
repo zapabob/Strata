@@ -678,3 +678,28 @@ multihop (haystack あり) は文書を見て回答を始めていたが、max_t
 - pin 再利用 (同一リクエスト 2 回目): **0.94s, hit=True** (51x)
 
 OFF/ON 両側が同一の pin 条件なので比較は公正。評価 v3 を再実行。
+
+## 追記: RULER ペア評価 v3 の確定値 + ペリカン実測 (2026-12-10)
+
+### 評価 v3 (非ゼロ回答条件、bias 整合済みビルド、実機)
+
+- **針の検索: 両側 15/15** (36 リクエスト中 0 空) — ゲート起因の精度差なし
+- **multihop レイテンシ: OFF 3.58s → ON 2.90s, t=5.48, p=0.032, dz=3.16, CI [0.15, 1.21]**
+  (n=3 で完了した唯一のタスク別検定、ゲート側が有利)
+- 全タスクの saving が正方向; プール針 OFF 6.69s → ON 5.54s (p=0.194、初回冷 prefill の
+  分散 sd 7.33s に薄められる); pin 再利用読み 0.7-1.2s
+- multihop の重量和は 320 トークン窓に両側とも不達 (モデル レベル、ゲート効果ではない)
+
+成果物: eval-ruler-bias-paired/{off,on,stats}.json + bench-results へのコピー
+(ruler-bias-*.json、GUI の Benchmarks 画面で表示可能)。
+
+### ペリカン自転車ベンチマーク (実測)
+
+- wall 36.65s、prompt 43 tok、completion 3,114 tok、content 6,156 文字
+- チェック全合格: SVG マークアップあり / XML パース成功 / 要素あり / pelican 言及
+- **verdict: true** — pelican-output.svg を bench-results に保存
+
+### 教訓の追加
+
+- 針の質問には必ず haystack を含める (裸の質問は「アクセスできない」と正答する)
+- thinking 切り替えは chat_template_kwargs のみが serve の jinja コンテキストに届く
