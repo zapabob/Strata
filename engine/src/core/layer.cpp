@@ -1331,14 +1331,32 @@ int64_t max_blocks = (st.max_cells / s.idx_block) + 2;
         strata::kernels::hp_lightcone_state_ensure(&st.hp_lc_state, st.idx_pooled, max_blocks, 1.0f,
                                                    (cudaStream_t) stream, err) &&
         strata::kernels::hp_lightcone_select(st.hp_lc_state, st.idx_pooled, b.q_idx, st.step,
-                                             b.ids, cap, (cudaStream_t) stream, err)) {
+                                              b.ids, cap, (cudaStream_t) stream, err)) {
+        // the selection path's trace: the actually-taken branch, once per session.  The
+        // gate's env value is echoed so a launch's mode is provable from its own log.
+        static bool lc_path_logged = false;
+        if (!lc_path_logged) {
+            lc_path_logged = true;
+            const char* env = std::getenv("STRATA_HP_LIGHTCONE");
+            std::fprintf(stderr, "strata generate: QSA selection path: light-cone (STRATA_HP_LIGHTCONE=%s)\n",
+                         env ? env : "unset");
+        }
         // the light-cone selected the cells; b.ids is filled, the flow continues at the KV resolve
     } else if (g_fast_select) {
+        static bool fast_path_logged = false;
+        if (!fast_path_logged) {
+            fast_path_logged = true;
+            std::fprintf(stderr, "strata generate: QSA selection path: dense fast-select (the gate off or the state/eligibility fell through)\n");
+        }
         // Plan v0.3 P7: block-level FP32 scores and a radix selection over blocks (qsa_select.hpp).
         qsa_block_scores(st.idx_pooled, st.idx_dead, b.q_idx, st.step, 1, max_blocks, s, b.cell_scores, stream);
         qsa_block_topk(b.cell_scores, st.step, 1, max_blocks, cap, s, b.ids, stream);
     } else {
-    qsa_index_step(st.idx_pooled, b.q_idx, nullptr, s, st.step, max_blocks, b.cell_scores, stream);    topk_512_step(b.cell_scores, s, cap, st.step, b.ids, stream);
+        static bool orig_path_logged = false;
+        if (!orig_path_logged) {
+            orig_path_logged = true;
+            std::fprintf(stderr, "strata generate: QSA selection path: original (qsa_index + topk_512)\n");
+        }
     }
     // KV streaming: every block the selection names is made resident before anything reads it
 #if defined(STRATA_WITH_NATIVE_CACHE)
