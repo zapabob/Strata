@@ -523,3 +523,50 @@ Benchmarks スクリーン + host セキュリティ強化を、インストー�
 - コミット 7bba78c67 を main に push、タグ v0.11.12 を作成して push。
 - GitHub Release v0.11.12 を作成 (ソース + タグ、アセットなし — ノートに明記):
   https://github.com/zapabob/Strata/releases/tag/v0.11.12
+
+## 追記: 実機最適化 - prefix 再利用の実測 (2026-12-10)
+
+### 概要
+
+「この実機に最適高速化」の調査で、ボトルネックは decode (41.8-107 tok/s) ではなく
+**prefill (~2.8K tok/s、ラウンド 48-50 秒の 90%)** と判定。さらにエンジン内蔵の
+conversation cache / pinned prefix 機構がこの実機で実際にどれだけ効くかを実測した。
+
+### 実測 (RTX 5060 Ti + RTX 3080 layer split、q4_k_m-128k serve、12-10)
+
+| ケース | 初回 (新鮮 prefill) | 2 回目以降 | 倍率 |
+|---|---|---|---|
+| 31,120 トークン同一プロンプト反復 | 14.5 s (2,142 tok/s) | **0.46 s** (31,116 reused + 4 read) | **31x** |
+| 123,954 トークン同一プロンプト反復 | 45.3 s (2,738 tok/s) | **0.49-0.52 s** (123,950 reused) | **89x** |
+| 同一 haystack + 末尾のみ異なる質問 (strata_prefix pin) | 44 s/質問 | 9.4 s (114,688 reused)、その後 **1.3 s** (123,923 reused) | **34x** |
+
+`strata_prefix` の正形式は `{"message": I, "chars": N}` または `{"tokens": N}`
+(`{"chars": N}` 単独は 400 invalid_request)。
+
+### なぜ eval で 0 reused だったか
+
+paired RULER 評価の各質問は「同一 haystack + 末尾の質問のみ異なる」構成で、
+チェックポイントはプロンプト末尾にしか落ちないため一致しなかった。
+`strata_prefix` で haystack 境界を pin すれば解くケース (上表 3 行目で実証)。
+
+### 回転針ベンチへの適用判断
+
+needle-kvrot-paired.ps1 (回転針) は**pin なしを維持** — 新鮮 prefill と KV 読みを
+測るのが目的で、再利用を効かせると測定対象が変わる。pin の効能は上表の独立測定
+として記録し、複数質問を同一 haystack に投げるワークロード (RAG 再照会、長文
+チャットの追質問) では実運用で 34-89 倍になる。
+
+### その他の実機事実
+
+- 両 GPU は layer split auto で使用中 (25.9 GiB 合計)。PCIe プローブは
+  host→device 2.9 GB/s (CUDA1 3.3 GB/s) と貧弱で、エンジンは pcie_frac を
+  0.08 まで自動低下済み — さらなる expert 追い出しは PCIe が律速になるため
+  現構成 (expert cache hit 95-99%) がこの実機の最適点。
+- decode は drafting で 86-108 tok/s (serve 実測)。旧記録 41.8 tok/s は
+  drafting 前の測定。
+
+### 次の推奨アクション
+
+1. prefill 2.8K tok/s 自体のエンジン最適化 (chunk サイズ/attention カーネル) —
+   新鮮 prefill が律速になるワークロード向け。次イテレーション。
+2. bench スクリプトに pin モード (haystack 共有の複数質問用) を追加。
