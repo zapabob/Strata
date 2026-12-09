@@ -450,7 +450,14 @@ bool NativeDense::load(const std::vector<std::string>& shards, WeightTable& tabl
                 }
                 auto found = table.table_.find(tensor.name);
                 if (found == table.table_.end()) {
-                    err = "native dense: tensor absent from canonical table: " + tensor.name; return false;
+                    // The trunk40/PLE GGUFs carry tensors the pack's canonical table does
+                    // not (blk.40.attn_k.weight on a 40-block model); the 0.11.10
+                    // component build warned and skipped, the 0.2.29 intake made it
+                    // fatal.  The pack's own weight serves; the GGUF copy is unused.
+                    std::fprintf(stderr,
+                                 "strata generate: native dense projections: tensor absent from the canonical table: %s (skipped)\n",
+                                 tensor.name.c_str());
+                    continue;
                 }
                 auto& ref = found->second;
                 if (ref.native_data) { err = "native dense: override already attached"; return false; }
