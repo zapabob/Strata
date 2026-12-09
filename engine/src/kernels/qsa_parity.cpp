@@ -47,6 +47,7 @@
 //     1e-3 for FP16 paths.  That difference is the FP16 CACHE's cost, not the kernel's, and it is kept
 //     separate so a kernel bug cannot hide inside it.
 #include "strata/kernels/qsa.hpp"
+#include "strata/kernels/hp_lightcone_bridge.hpp"
 #include "strata/kernels/native_qsa_indexer.hpp"
 
 #include "strata/kernels/f16_bits.hpp"
@@ -1627,6 +1628,111 @@ int main(int argc, char** argv) {
             }
         }
         check(cudaStreamDestroy(cs), "csd");
+    }
+
+
+    // ================= N. the light-cone's exact score carries bias[b] (the bias[b] alignment) =================
+    // BIAS_ALIGNMENT_NEXT.md: the dense qsa_index_kernel scores a block as
+    // sum_h ReLU(dot_h) + bias[b] (FP64 dots); the light-cone v2.3 computed the same
+    // structure in FP32 WITHOUT the bias, so a block whose bias carries it into the dense
+    // top-K could be pruned.  The fixture: a +30 bias on a block whose cluster's dot scores
+    // sit near zero and far from the seed - the dense ranking puts it in the top-K, and the
+    // bias-less light-cone would prune it.  The aligned build keeps it (zero false
+    // negatives against the biased dense set), and the null-bias path stays the no-op.
+    if (strata::kernels::hp_lightcone_eligible(S)) {
+        const int64_t NB = 2048;                    // > kBypassMinBlocks (512): the real path, not the bypass
+        const int64_t R = S.idx_block, D = S.idx_dim, NH = S.idx_n_head;
+        const int64_t n_kv = NB * R;
+        const int64_t width = strata::kernels::qsa_selection_width(n_kv, S);
+        // The state is sized for the pool CAPACITY (the engine sizes pooled for max_blocks
+        // rows plus the spare), so the fixture's buffers hold max_blocks + 1 rows.
+        const int64_t max_blocks = NB + 2;
+
+        std::vector<float> pooled(size_t(max_blocks + 1) * D, 0.0f);   // the spare rows, zeroed
+        for (int64_t b = 0; b < NB; ++b)
+            for (int64_t d = 0; d < D; ++d) pooled[size_t(b) * D + d] = rnd(3.0f);
+        std::vector<float> q(size_t(NH) * D);
+        for (auto& x : q) x = rnd(3.0f);
+        std::vector<float> bias(size_t(max_blocks + 1), 0.0f);
+        const int64_t TB = 51;
+        for (int64_t b = 48; b < 64; ++b)          // TB's whole cluster: dot scores near zero
+            for (int64_t d = 0; d < D; ++d) pooled[size_t(b) * D + d] = rnd(0.05f);
+        bias[TB] = 500.0f;                         // the bias carries TB into the dense top-K
+                                                   // (the natural ReLU sums land ~54 +- 40, so 500 is
+                                                   // decisively above every unbiased score)
+        bias[100] = -2.0f; bias[2000] = -5.0f;     // and the sign is exercised too
+
+        Dev<float> dpp; dpp.alloc(pooled.size()); dpp.put(pooled);
+        Dev<float> dqq; dqq.alloc(q.size()); dqq.put(q);
+        Dev<float> dbb; dbb.alloc(bias.size()); dbb.put(bias);
+        Dev<float> dss; dss.alloc(size_t(n_kv));
+        Dev<int32_t> dstp; dstp.alloc(strata::kernels::kStepCount);
+        Dev<int32_t> dsel; dsel.alloc(size_t(width));
+        std::vector<int32_t> stepv(strata::kernels::kStepCount);
+        stepv[0] = int32_t(n_kv); stepv[1] = int32_t(n_kv);
+        stepv[2] = int32_t(NB); stepv[3] = int32_t(width);
+        dstp.put(stepv);
+
+        // 1) the dense ranking with the bias (qsa_index_kernel's formula + topk_512's tie rule).
+        strata::kernels::qsa_index(dpp.p, NB, dqq.p, dbb.p, S, n_kv, dss.p, nullptr);
+        strata::kernels::topk_512(dss.p, n_kv, S, width, dsel.p, nullptr);
+        const auto dense_ids = dsel.get(size_t(width));
+        std::vector<char> dense_block(size_t(NB + 1), 0);
+        for (auto id : dense_ids) dense_block[size_t(id) / size_t(R)] = 1;
+
+        // 2) the light-cone with the same bias.
+        void* lc = nullptr;
+        std::string err;
+        const bool up = strata::kernels::hp_lightcone_state_ensure(&lc, dpp.p, max_blocks, dbb.p, 1.0f, nullptr, err);
+        require("  lc: the state came up with a bias", up, err);
+        if (up) {
+            const bool sel = strata::kernels::hp_lightcone_select(lc, dpp.p, dqq.p, dstp.p, dsel.p, width, nullptr, err);
+            require("  lc: the select launched", sel, err);
+            if (sel) {
+                const auto lc_ids = dsel.get(size_t(width));
+                std::vector<char> lc_block(size_t(max_blocks + 1), 0);
+                for (auto id : lc_ids) if (id >= 0) lc_block[size_t(id) / size_t(R)] = 1;
+                int64_t miss = 0, first = -1;
+                for (int64_t b = 0; b < NB; ++b)
+                    if (dense_block[size_t(b)] && !lc_block[size_t(b)]) { ++miss; if (first < 0) first = b; }
+                require("  lc: the selected blocks cover the biased dense top-K (zero false negatives)",
+                        miss == 0, std::to_string(miss) + " missing, first " + std::to_string(first));
+                require("  lc: the +500-bias block survives the pruning", lc_block[size_t(TB)] != 0,
+                        "block " + std::to_string(TB) + " pruned");
+                int64_t kept = 0;
+                for (int64_t b = 0; b < NB; ++b) kept += lc_block[size_t(b)];
+                require("  lc: the selection actually pruned (not everything)", kept < NB,
+                        std::to_string(kept) + " of " + std::to_string(NB) + " kept");
+            }
+        }
+        strata::kernels::hp_lightcone_state_free(&lc);
+
+        // 3) the null-bias behaviour is the no-op it has always been: the same fixture
+        // without the bias array, the dense top-K likewise unbiased.
+        void* lc2 = nullptr;
+        const bool up2 = strata::kernels::hp_lightcone_state_ensure(&lc2, dpp.p, max_blocks, nullptr, 1.0f, nullptr, err);
+        require("  lc: the state came up with a null bias", up2, err);
+        if (up2) {
+            Dev<float> dsc0; dsc0.alloc(size_t(n_kv));
+            strata::kernels::qsa_index(dpp.p, NB, dqq.p, nullptr, S, n_kv, dsc0.p, nullptr);
+            strata::kernels::topk_512(dsc0.p, n_kv, S, width, dsel.p, nullptr);
+            const auto dense0 = dsel.get(size_t(width));
+            std::vector<char> dense0_block(size_t(max_blocks + 1), 0);
+            for (auto id : dense0) dense0_block[size_t(id) / size_t(R)] = 1;
+            const bool sel2 = strata::kernels::hp_lightcone_select(lc2, dpp.p, dqq.p, dstp.p, dsel.p, width, nullptr, err);
+            require("  lc: the null-bias select launched", sel2, err);
+            if (sel2) {
+                const auto lc0 = dsel.get(size_t(width));
+                int64_t miss = 0;
+                std::vector<char> lc0_block(size_t(max_blocks + 1), 0);
+                for (auto id : lc0) if (id >= 0) lc0_block[size_t(id) / size_t(R)] = 1;
+                for (int64_t b = 0; b < NB; ++b)
+                    if (dense0_block[size_t(b)] && !lc0_block[size_t(b)]) ++miss;
+                require("  lc: the null-bias selection covers the unbiased dense top-K (the no-op path)",
+                        miss == 0, std::to_string(miss) + " missing");
+            }
+        }
+        strata::kernels::hp_lightcone_state_free(&lc2);
     }
 
     std::printf("\nqsa: %d failures\n", g_bad);

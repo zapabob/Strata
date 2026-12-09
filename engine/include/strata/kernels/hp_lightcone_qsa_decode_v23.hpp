@@ -85,6 +85,14 @@ struct HpDeviceStateV23 {
     // Exact FP32 scores & output IDs
     float*   d_scores = nullptr;        // [max_blocks]
     int32_t* d_out_ids = nullptr;       // [max_blocks]
+
+    // The bias[b] alignment (BIAS_ALIGNMENT_NEXT.md): the dense qsa_index_kernel scores
+    // a block as sum_h ReLU(dot_h) + bias[b], so the light-cone's exact pass carries the
+    // same bias and the spatial-ball bound carries the cluster's max_bias[c].  `d_bias`
+    // is BORROWED (the engine's weight tensor outlives the session) and may be null -
+    // a null bias is the current wired build's exact behaviour, every max_bias 0.
+    const float* d_bias = nullptr;      // [max_blocks], borrowed
+    float*  d_l1_max_bias = nullptr;    // [max_l1], owned
 };
 
 __device__ __forceinline__ double hp23_add_up(double a, double b) { return __dadd_ru(a, b); }
@@ -246,8 +254,9 @@ __global__ void hp_v2_3_seed_threshold_kernel(const float* __restrict__ keys,
             if (b < 0 || b >= n_bid) {
                 my_ok = 0;
             } else {
-                const float sc = hp23_warp_exact_fp32_score(keys + size_t(b) * HpLightConeV23Config::kDim,
-                                                            q_heads, st.n_heads, lane);
+                float sc = hp23_warp_exact_fp32_score(keys + size_t(b) * HpLightConeV23Config::kDim,
+                                                      q_heads, st.n_heads, lane);
+                if (st.d_bias) sc = __fadd_rn(sc, st.d_bias[b]);   // the biased scale (Tier 2)
                 if (!isfinite(sc)) my_ok = 0;
                 else if (sc < my_min) my_min = sc;
             }
@@ -287,7 +296,8 @@ __global__ void hp_v2_3_seed_threshold_kernel(const float* __restrict__ keys,
     int   b0_id = warp,  b1_id = warp + 8;
     for (int g1 = warp; g1 < n_l1; g1 += 8) {
         const float* c1 = st.d_l1_center + size_t(g1) * HpLightConeV23Config::kDim;
-        const float est = hp23_warp_exact_fp32_score(c1, q_heads, st.n_heads, lane);
+        float est = hp23_warp_exact_fp32_score(c1, q_heads, st.n_heads, lane);
+        if (st.d_l1_max_bias) est = __fadd_rn(est, st.d_l1_max_bias[g1]);   // the biased scale
         if (isfinite(est)) {
             if (est > b0_sc) {
                 if (g1 != b0_id) { b1_sc = b0_sc; b1_id = b0_id; }
@@ -316,6 +326,7 @@ __global__ void hp_v2_3_seed_threshold_kernel(const float* __restrict__ keys,
         if (b < n_bid) {
             sc = hp23_warp_exact_fp32_score(keys + size_t(b) * HpLightConeV23Config::kDim,
                                             q_heads, st.n_heads, lane);
+            if (st.d_bias) sc = __fadd_rn(sc, st.d_bias[b]);   // the biased scale (Tier 2)
             if (!isfinite(sc) && lane == 0) s_seed_ok = 0;
         }
         if (lane == 0) s_seed_sc[idx] = sc;
@@ -492,6 +503,11 @@ __global__ void hp_v2_3_directional_lightcone_filter_kernel(const float* __restr
         sp_ub = INFINITY;
     }
 
+    // Tier 1 of the bias[b] alignment: a member of this cluster may add up to max_bias[c]
+    // (the largest bias any member carries), so the spatial bound - the only tier computed
+    // on the bias-less dot scale - grows by it before the tau comparison and the publish.
+    // Without it a block whose bias carries it into the dense top-K could be pruned.
+    sp_ub = hp23_add_up(sp_ub, double(st.d_l1_max_bias ? st.d_l1_max_bias[g1] : 0.0f));
     best_ub = (isfinite(best_ub) && isfinite(sp_ub)) ? fmin(best_ub, sp_ub)
                                                      : (isfinite(best_ub) ? best_ub : sp_ub);
     const float ub_f = isfinite(best_ub) ? __double2float_ru(best_ub) : INFINITY;
@@ -528,8 +544,9 @@ __global__ void hp_v2_3_exact_score_kernel(const float* __restrict__ keys,
 
     for (int idx = global_warp; idx < n_eval; idx += total_warps) {
         const int b = bypass ? idx : st.d_l0_active_ids[idx];
-        const float sc = hp23_warp_exact_fp32_score(keys + size_t(b) * HpLightConeV23Config::kDim,
-                                                    q_heads, st.n_heads, lane);
+        float sc = hp23_warp_exact_fp32_score(keys + size_t(b) * HpLightConeV23Config::kDim,
+                                              q_heads, st.n_heads, lane);
+        if (st.d_bias) sc = __fadd_rn(sc, st.d_bias[b]);   // Tier 2: the dense formula's bias[b]
         if (lane == 0) {
             st.d_scores[idx] = sc;
             if (!bypass) {

@@ -26,7 +26,7 @@ struct HpBridgeState {
     float radius_scale = 1.0f;
     // the host-side L1 metadata scratch (rebuilt on the growth)
     int32_t* d_step_bridge = nullptr;  // [4] the adapted step for the light-cone kernels
-    std::vector<float> l1_center;
+    std::vector<float> l1_center, l1_max_bias;
     std::vector<double> l1_res_rad, l1_key_norm;
 };
 
@@ -39,13 +39,15 @@ bool cuda_ok(cudaError_t e, const char* what, std::string& err) {
 // The bench's build_l1_metadata, ported verbatim (the host-side L1 centers/radii/norms
 // from the per-block pooled keys; the FP64 division is the v2.1 Tail-7 fix).
 void build_l1_metadata(const float* keys, int n_bid, std::vector<float>& l1_center,
-                       std::vector<double>& l1_res_rad, std::vector<double>& l1_key_norm) {
+                       std::vector<double>& l1_res_rad, std::vector<double>& l1_key_norm,
+                       const float* bias, std::vector<float>& l1_max_bias) {
     constexpr int D = HpLightConeV23Config::kDim;
     constexpr int L1 = HpLightConeV23Config::kL1Size;
     const int n_l1 = (n_bid + L1 - 1) / L1;
     l1_center.assign(size_t(n_l1) * D, 0.0f);
     l1_res_rad.assign(n_l1, 0.0);
     l1_key_norm.assign(n_l1, 0.0);
+    l1_max_bias.assign(n_l1, 0.0f);
     for (int g1 = 0; g1 < n_l1; ++g1) {
         const int b0 = g1 * L1;
         const int b1 = std::min(n_bid, b0 + L1);
@@ -55,7 +57,7 @@ void build_l1_metadata(const float* keys, int n_bid, std::vector<float>& l1_cent
             for (int b = b0; b < b1; ++b) s += double(keys[size_t(b) * D + d]);
             l1_center[size_t(g1) * D + d] = float(s / double(cnt));
         }
-        double max_r2 = 0.0, max_k2 = 0.0;
+        double max_r2 = 0.0, max_k2 = 0.0, max_bias_c = 0.0;
         for (int b = b0; b < b1; ++b) {
             double r2 = 0.0, k2 = 0.0;
             for (int d = 0; d < D; ++d) {
@@ -67,10 +69,12 @@ void build_l1_metadata(const float* keys, int n_bid, std::vector<float>& l1_cent
             }
             max_r2 = std::max(max_r2, r2);
             max_k2 = std::max(max_k2, k2);
+            if (bias) max_bias_c = std::max(max_bias_c, double(bias[b]));
         }
-        l1_res_rad[g1] = std::sqrt(max_r2) * 1.0001 + 1e-6;
-        l1_key_norm[g1] = std::sqrt(max_k2);
-    }
+    l1_res_rad[g1] = std::sqrt(max_r2) * 1.0001 + 1e-6;
+    l1_key_norm[g1] = std::sqrt(max_k2);
+    l1_max_bias[g1] = float(max_bias_c);
+}
 }
 
 }  // namespace
@@ -80,7 +84,8 @@ bool hp_lightcone_eligible(const QsaShapes& s) {
 }
 
 bool hp_lightcone_state_ensure(void** statep, const float* idx_pooled, int64_t max_blocks,
-                               float radius_scale, cudaStream_t stream, std::string& err) {
+                               const float* bias, float radius_scale, cudaStream_t stream,
+                               std::string& err) {
     (void) stream;
     auto* st = static_cast<HpBridgeState*>(*statep);
     if (st && st->max_blocks >= max_blocks && st->radius_scale == radius_scale) return true;
@@ -95,6 +100,7 @@ bool hp_lightcone_state_ensure(void** statep, const float* idx_pooled, int64_t m
     st->st.radius_scale = radius_scale;
     st->st.vram_crossover_blocks = 0;    // the gate means the caller wants the light-cone
     st->st.pcie_offload_mode = 0;
+    st->st.d_bias = bias;              // borrowed; may be null (the no-bias behaviour)
 
     const auto& cfg = HpLightConeV23Config{};
     const size_t mb = size_t(max_blocks), ml1 = size_t(st->st.max_l1);
@@ -124,6 +130,7 @@ bool hp_lightcone_state_ensure(void** statep, const float* idx_pooled, int64_t m
         !cuda_ok(cudaMalloc(&st->st.d_topk_cand_cnt, sizeof(int32_t)), "topk_cand_cnt", err) ||
         !cuda_ok(cudaMalloc(&st->st.d_scores, mb * sizeof(float)), "scores", err) ||
         !cuda_ok(cudaMalloc(&st->st.d_out_ids, mb * sizeof(int32_t)), "out_ids", err) ||
+        !cuda_ok(cudaMalloc(&st->st.d_l1_max_bias, ml1 * sizeof(float)), "l1_max_bias", err) ||
         !cuda_ok(cudaMalloc(&st->d_step_bridge, 4 * sizeof(int32_t)), "step_bridge", err)) {
         hp_lightcone_state_free(statep);
         *statep = st;  // the caller frees via hp_lightcone_state_free
@@ -142,13 +149,28 @@ bool hp_lightcone_state_ensure(void** statep, const float* idx_pooled, int64_t m
         *statep = st;
         return false;
     }
-    build_l1_metadata(keys.data(), int(max_blocks), st->l1_center, st->l1_res_rad, st->l1_key_norm);
+    std::vector<float> bias_host;
+    const float* bias_h = nullptr;
+    if (bias) {
+        bias_host.assign(mb, 0.0f);
+        if (!cuda_ok(cudaMemcpy(bias_host.data(), bias, bias_host.size() * sizeof(float),
+                                cudaMemcpyDeviceToHost), "bias D2H", err)) {
+            hp_lightcone_state_free(statep);
+            *statep = st;
+            return false;
+        }
+        bias_h = bias_host.data();
+    }
+    build_l1_metadata(keys.data(), int(max_blocks), st->l1_center, st->l1_res_rad, st->l1_key_norm,
+                      bias_h, st->l1_max_bias);
     if (!cuda_ok(cudaMemcpy(st->st.d_l1_center, st->l1_center.data(), st->l1_center.size() * sizeof(float),
                             cudaMemcpyHostToDevice), "l1_center H2D", err) ||
         !cuda_ok(cudaMemcpy(st->st.d_l1_res_rad, st->l1_res_rad.data(), st->l1_res_rad.size() * sizeof(double),
                             cudaMemcpyHostToDevice), "l1_res_rad H2D", err) ||
         !cuda_ok(cudaMemcpy(st->st.d_l1_key_norm, st->l1_key_norm.data(), st->l1_key_norm.size() * sizeof(double),
-                            cudaMemcpyHostToDevice), "l1_key_norm H2D", err)) {
+                            cudaMemcpyHostToDevice), "l1_key_norm H2D", err) ||
+        !cuda_ok(cudaMemcpy(st->st.d_l1_max_bias, st->l1_max_bias.data(), st->l1_max_bias.size() * sizeof(float),
+                            cudaMemcpyHostToDevice), "l1_max_bias H2D", err)) {
         hp_lightcone_state_free(statep);
         *statep = st;
         return false;
@@ -209,7 +231,7 @@ void hp_lightcone_state_free(void** statep) {
     rel(st->st.d_tau_cutoff);
     rel(st->st.d_pruned_iso_cnt); rel(st->st.d_pruned_dir_cnt); rel(st->st.d_pruned_sp_cnt);
     rel(st->st.d_topk_cand_scores); rel(st->st.d_topk_cand_ids); rel(st->st.d_topk_cand_cnt);
-    rel(st->st.d_scores); rel(st->st.d_out_ids); rel(st->d_step_bridge);
+    rel(st->st.d_scores); rel(st->st.d_out_ids); rel(st->st.d_l1_max_bias); rel(st->d_step_bridge);
     delete st;
     *statep = nullptr;
 }

@@ -22,11 +22,16 @@ struct QsaShapes;
 bool hp_lightcone_eligible(const QsaShapes& s);
 
 /// Allocate/extend the per-layer light-cone state and (re)build the L1 metadata from
-/// `idx_pooled` when the block count grew.  `state` starts nullptr and is owned by the
-/// caller's session; free it with hp_lightcone_state_free.  Returns false on a CUDA
-/// error with `err` filled (the caller falls back to the dense selection).
+/// `idx_pooled` when the block count grew.  `bias` is the WeightTable's QSA index bias
+/// (device, [max_blocks], may be null: a null bias is the current no-bias behaviour) -
+/// the state borrows it, and the L1 metadata gains each cluster's max_bias[c] so the
+/// published bounds stay sound against the dense formula's biased scores
+/// (BIAS_ALIGNMENT_NEXT.md).  `state` starts nullptr and is owned by the caller's
+/// session; free it with hp_lightcone_state_free.  Returns false on a CUDA error with
+/// `err` filled (the caller falls back to the dense selection).
 bool hp_lightcone_state_ensure(void** state, const float* idx_pooled, int64_t max_blocks,
-                               float radius_scale, cudaStream_t stream, std::string& err);
+                               const float* bias, float radius_scale, cudaStream_t stream,
+                               std::string& err);
 
 /// One decode step: the light-cone seed + directional filter + exact scores + the
 /// two-stage top-K, then `cap` ascending selected-cell ids into `ids_out` (the
