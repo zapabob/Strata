@@ -1,24 +1,20 @@
-# Hakua / Strata 0.11.12
+# Hakua / Strata 0.11.13
 
 > To tumaczenie jest streszczeniem. Pelne zmiany znajdziesz w [README po angielsku](README.md).
 
 Fork Straty dla Windows: lokalne czaty, analiza plikow i zadania agentowe.
 
-To wydanie czyni zapisane pomiary benchmarkow pelnoprawna czescia aplikacji desktopowej: host
-udostepnia rejestr wynikow (`/api/benchmarks`, pojedynczy plik, sparowane statystyki dwoch
-plikow), a nowy ekran Benchmarks wymienia pomiary, pokazuje statystyki sparowane (sparowany
-test t, dz Cohena, 95% CI) i eksportuje widok do JSON lub CSV. To samo wydanie wzmacnia naglowki
-hosta (strona z tokenem niczego nie ramkuje i niczym nie jest ramkowana: XFO DENY, CSP
-`frame-ancestors 'none'`, nosniff, no-referrer, COOP same-origin), a liczby sparowanej ewaluacji
-w stylu RULER trafiaja do [PR #8925](https://github.com/Niko1221/Strata/pull/8925) (igly pulowane:
-4,25 s -> 2,15 s, p = 0.0078, dz = 0.80, ~1.98x). Sciezka flagi `strata launch --hp-lightcone`
-zostala zweryfikowana end-to-end. `releaseQualified` pozostaje false; brak podpisu Authenticode -
-ta sama uczciwa podstawa co w kazdym wydaniu tego forka.
+To wydanie zamyka udokumentowana luke poprawnosci light-cone i dowodzi jej testem jednostkowym:
+selekcja light-cone v2.3 ocenia teraz bloki dokladnie tak jak gesty `qsa_index_kernel` -
+`sum_h ReLU(dot_h) + bias[b]` - wiec blok, ktorego bias wprowadza go do gestego top-K, nie moze
+zostac przyciety. Silnik wired zostal przebudowany i zainstalowany nad komponentem (hashy
+manifestu zaktualizowane razem z nim - lekcja z tego wdrozenia), sparowana ewaluacja w stylu
+RULER zostala powtorzona w warunkach odpowiedzi niezerowych, a Pagoda Bench i proba
+pelican-bicycle dolaczaja do zarejestrowanych pomiary tego forka. `releaseQualified` pozostaje
+false; brak podpisu Authenticode - ta sama uczciwa podstawa co w kazdym wydaniu tego forka.
 
 ## Instalacja i aktualizacja
 
-Pliki instalatora ponizej pozostaja z 0.11.11 - to wydanie to zrodlo i tag; nastepny build
-instalatora przejmie nowy host. Zakoncz biezace zadania, zamknij Strate z zasobnika i porownaj
-sume SHA-256.
+Zakoncz biezace zadania, zamknij Strate z zasobnika i porownaj sume SHA-256.
 
 {links} - [Poradnik instalacji](docs/HAKUA_INSTALL.md)

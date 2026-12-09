@@ -1,25 +1,20 @@
-# Hakua / Strata 0.11.12
+# Hakua / Strata 0.11.13
 
 > Esta traducao e um resumo. As mudancas completas estao no [README em ingles](README.md).
 
 O fork do Strata orientado a Windows para chats locais, analise de arquivos e tarefas de agente.
 
-Esta versao transforma as medicoes de benchmark salvas em parte integrante do aplicativo desktop:
-o host serve o registro de resultados (`/api/benchmarks`, um arquivo, as estatisticas pareadas de
-dois arquivos), e a nova tela Benchmarks lista as medicoes, exibe as estatisticas pareadas
-(teste t pareado, dz de Cohen, IC de 95%) e exporta o que e mostrado como JSON ou CSV. O mesmo
-release endurece os cabecalhos do host (a pagina do token nao emoldura nada nem e emoldurada:
-XFO DENY, CSP `frame-ancestors 'none'`, nosniff, no-referrer, COOP same-origin), e os numeros da
-avaliacao pareada estilo RULER pousam em
-[PR #8925](https://github.com/Niko1221/Strata/pull/8925) (agulhas agrupadas: 4,25 s -> 2,15 s,
-p = 0.0078, dz = 0.80, ~1.98x). O caminho da flag `strata launch --hp-lightcone` esta verificado
-de ponta a ponta. `releaseQualified` continua false; sem assinatura Authenticode do Windows - a
-mesma base honesta de todo release deste fork.
+Esta versao fecha a lacuna de correcao documentada do light-cone e a prova no nivel de teste
+unitario: a selecao light-cone v2.3 agora pontua os blocos exatamente como o `qsa_index_kernel`
+denso - `sum_h ReLU(dot_h) + bias[b]` - de modo que um bloco cujo bias o leva ao top-K denso nao
+pode mais ser podado. O engine wired foi recompilado e instalado sobre o componente (os hashes do
+manifesto atualizados junto - licao que este deploy ensinou), a avaliacao pareada estilo RULER foi
+refeita em condicoes de resposta nao nula, e o Pagoda Bench e a prova do pelican-bicycle entram
+nas medicoes registradas deste fork. `releaseQualified` continua false; sem assinatura
+Authenticode do Windows - a mesma base honesta de todo release deste fork.
 
 ## Instalacao e atualizacao
 
-Os arquivos do instalador abaixo continuam sendo os da 0.11.11 - este release e o codigo e a tag;
-a proxima compilacao do instalador incorpora o novo host. Conclua as solicitacoes em andamento,
-feche o Strata pela bandeja e compare o hash SHA-256.
+Conclua as solicitacoes em andamento, feche o Strata pela bandeja e compare o hash SHA-256.
 
 {links} - [Guia de instalacao](docs/HAKUA_INSTALL.md)

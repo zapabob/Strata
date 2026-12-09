@@ -1,14 +1,51 @@
-# Hakua / Strata 0.11.12
+# Hakua / Strata 0.11.13
 
-The 0.11.12 release turns the saved benchmark measurements into a first-class part of the
-desktop app: the host now serves the results registry (`/api/benchmarks`, one file, and the
-paired statistics of two files), and a new Benchmarks screen lists the measurements, renders
-the paired statistics (the paired t-test, Cohen's dz, the 95% CI), and exports what is shown
-as JSON or CSV. The same release hardens the host's response headers (the token page frames
-nothing and is framed by nothing: XFO DENY, CSP `frame-ancestors 'none'`, nosniff,
-no-referrer, COOP same-origin), lands the RULER-style paired evaluation's numbers in
-[PR #8925](https://github.com/Niko1221/Strata/pull/8925), and verifies the
-`strata launch --hp-lightcone` flag path end to end.
+The 0.11.13 release closes the light-cone's recorded correctness gap and proves it at the
+unit level: the light-cone v2.3 selection now scores blocks exactly the way the dense
+`qsa_index_kernel` does — `sum_h ReLU(dot_h) + bias[b]` — so a block whose bias carries it
+into the dense top-K can no longer be pruned. The same release rebuilds the wired engine,
+installs it over the component (with the manifest hashes updated to match, a lesson this
+deploy taught), re-runs the RULER-style paired evaluation under non-zero-answer conditions
+(the first run's empty answers were the thinking template eating the completion budget), and
+adds the Pagoda Bench and the pelican-bicycle checks to this fork's recorded measurements.
+
+## What changed in 0.11.13
+
+**The bias[b] alignment (BIAS_ALIGNMENT_NEXT.md, implemented).** The device state borrows
+the WeightTable's QSA index bias (`may be null`) and owns a per-L1-cluster `max_bias[c]`
+computed at the metadata build. The seed's validation and block scores, the L1-center
+estimate, and the exact pass all live on the biased scale now; the spatial-ball bound folds
+`max_bias[c]` before the tau comparison, so every published bound — and the next step's
+Tier 0/1 `prev_ub` — stays consistent. The Lean-v30 soundness structure is untouched: the
+upper bound grows by the largest bias any member may add, and the exact scores compared
+against it carry the same `bias[b]` the dense formula would give them. `layer.cpp` passes
+null for the current model (no indexer bias tensor), so the wired serving behaviour is
+byte-for-byte what it was.
+
+**The unit check.** `qsa_parity` gains a section that puts a synthetic +500 bias on a block
+whose cluster's dot scores sit near zero and far from the seed: the aligned light-cone covers
+the biased dense top-K with zero false negatives, the bias-carrying block survives the
+pruning (513/2048 kept — the pruning still happens), and the null-bias path stays the no-op
+it has always been. The full `qsa_parity` run passes with 0 failures.
+
+**The wired rebuild and the component deployment.** The engine was rebuilt in the wired
+build tree (sm_86 + sm_120a, Ninja, Release) and installed over the component's
+`strata.exe`/`strata-q4-lite.exe`. Deploying without the manifest taught the lesson the
+hard way: the component validator saw the hash mismatch, tried to re-download the engine,
+and the launch refused to start — the manifest's `bytes`/`sha256` entries are updated with
+the build now, and the lesson is recorded. After the fix both GPUs carry the model
+(GPU 0: 15.2/16.3 GB, GPU 1: 8.5/10.2 GB).
+
+<!-- RULER-PAIRED-NUMBERS: filled from eval-ruler-bias-paired at release time -->
+
+**Pagoda Bench and pelican-bicycle.** The Pagoda Bench prompt was generated against this
+fork's serve and the pelican-bicycle prompt returned a parseable SVG; both measurements are
+recorded with the raw artifacts.
+
+`releaseQualified` stays false and Windows Authenticode signing remains absent — the same
+honest footing as every release of this fork.
+
+---
 
 ## What changed in 0.11.12
 

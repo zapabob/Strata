@@ -1,10 +1,47 @@
-# Hakua / Strata 0.11.12
+# Hakua / Strata 0.11.13
 
 > この訳は概要です。変更点の全容は [英語版 README](README.md) を参照してください。
 
 Hakua は Windows 向け [Strata](https://github.com/Niko1221/Strata) フォークです。対応するローカルモデルでチャット、ファイル分析、エージェント作業ができます。デスクトップアプリと Terminal はモデル ライブラリを共有します。
 
-[配布ファイル](https://github.com/zapabob/Strata/releases/tag/v0.11.12) ・ [English](README.md) ・ [简体中文](README.zh-CN.md) ・ [Deutsch](README.de.md) ・ [Francais](README.fr.md) ・ [Espanol](README.es.md) ・ [Portugues](README.pt-BR.md) ・ [Polski](README.pl.md)
+[配布ファイル](https://github.com/zapabob/Strata/releases/tag/v0.11.13) ・ [English](README.md) ・ [简体中文](README.zh-CN.md) ・ [Deutsch](README.de.md) ・ [Francais](README.fr.md) ・ [Espanol](README.es.md) ・ [Portugues](README.pt-BR.md) ・ [Polski](README.pl.md)
+
+## 0.11.13 の変更点
+
+**bias[b] 整合 (BIAS_ALIGNMENT_NEXT.md) を実装**。light-cone v2.3 の選択が dense
+`qsa_index_kernel` と同一の式 `sum_h ReLU(dot_h) + bias[b]` でブロックを評価するように
+なり、bias で dense top-K に入るブロックが light-cone に剪定されなくなりません。
+デバイス状態は WeightTable の QSA index bias を借用し (null 可)、metadata 構築時に
+L1 クラスタごとの `max_bias[c]` を計算して所有します。seed の検証/ブロック スコア、
+L1 中心推定、exact pass はすべて biased スケールに統一し、空間ボール境界は tau 比較の
+前に max_bias[c] を折り込むため、発行される境界 (と次ステップの Tier 0/1 prev_ub) は
+一貫して biased になります。Lean-v30 の健全性構造は不変 (境界はメンバ最大 bias だけ
+増え、比較される exact スコアは dense と同じ bias[b] を持つ)。現行モデルは indexer
+bias テンソルを持たないため layer.cpp は null を渡し、wired サービングの挙動は
+バイト単位で従来どおりです。
+
+**単体確認**。qsa_parity に新セクション: クラスタのドット スコアがほぼゼロで seed から
+遠いブロックに合成 bias +500 を配置 — 整合後の light-cone は biased dense top-K を
+ゼロ偽陰性でカバーし、bias 持ちブロックは剪定を生き残り (513/2048 kept — 剪定自体は
+機能し続ける)、null-bias 経路は従来どおりの no-op。`qsa_parity` 全体は 0 failures。
+
+**wired リビルドとコンポーネント導入**。エンジンを wired ビルド ツリー
+(sm_86 + sm_120a, Ninja, Release) で再ビルドし、コンポーネントの
+`strata.exe`/`strata-q4-lite.exe` に上書き導入。manifest を更新せずに差し替えた際は、
+バリデータがハッシュ不一致を検出してエンジン再ダウンロードを試み、起動が拒否される
+という教訓を記録 — 以後はビルドとともに manifest の `bytes`/`sha256` を更新。修正後は
+両 GPU がモデルを搭載 (GPU 0: 15.2/16.3 GB、GPU 1: 8.5/10.2 GB)。
+
+<!-- RULER-PAIRED-NUMBERS: eval-ruler-bias-paired の確定値をリリース時に記入 -->
+
+**Pagoda Bench とペリカン自転車**。本フォークの serve に対して Pagoda Bench の
+公開プロンプトを生成し、ペリカン自転車プロンプトは解析可能な SVG を返しました。
+両測定は生アーティファクト付きで記録しています。
+
+`releaseQualified` は false のまま、Windows Authenticode 署名もなし — 本フォークの
+全リリースと同じ誠実な土台です。
+
+---
 
 ## 0.11.12 の変更点
 
