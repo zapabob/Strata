@@ -624,3 +624,32 @@ BIAS_ALIGNMENT_NEXT.md を実装し、単体テスト (qsa_parity) で qsa_index
   該当 2 エントリを新ビルドの実測ハッシュに更新 (build_id を
   bias-aligned-q4lite-20261210-sm86-sm120a に) して解消 — 次回からは exe と
   manifest をセットで更新する。
+
+## 追記: 非ゼロ正答条件の修正 - chat_template_kwargs の教訓 (2026-12-10)
+
+### 発見
+
+最初の bias-paired 評価で `enable_thinking: false` (top-level) を送っても回答が空のまま
+(r1 needle1-5 が全部 empty=True)。評価を中止して調査した。
+
+### 根本原因
+
+serve は jinja テンプレート コンテキストへ `chat_template_kwargs` を渡す
+(server.py L7364) が、top-level の `enable_thinking` はどこにも届かない。
+テンプレート (chat_template.jinja L58) は
+`{%- if enable_thinking is undefined or enable_thinking is true %}` で、
+未定義 = thinking ON が既定 → 96 トークンの予算が reasoning に食われて
+content が空になった。
+
+### 修正と単発検証
+
+`"chat_template_kwargs": {"enable_thinking": false}` を送ると、
+同一 needle プロンプトで **content に正答** ("ZZ-9999-X") が直接返った
+(16.0s、新鮮 prefill、reasoning なし)。
+なお L7365-7 の effort 既定は enable_thinking が ctk にあれば適用されないので
+この形だけで十分。
+
+### 教訓
+
+このモデル系列の thinking 切り替えは必ず `chat_template_kwargs` 経由で送る
+(top-level は無視される)。bench/eval スクリプトは全てこの形に統一。
