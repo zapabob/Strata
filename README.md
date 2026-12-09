@@ -1,4 +1,63 @@
-# Hakua / Strata 0.11.10
+# Hakua / Strata 0.11.11
+
+The 0.11.11 release wires the light-cone v2.3 exact sparse selection into the QSA serving
+path behind the opt-in `STRATA_HP_LIGHTCONE=1` gate, ships the HyperPhotonTheory v31 Lean
+proof (verified: Lean 4.36.0, 11.8 s, exit 0, zero errors and zero warnings), and restores
+the serving-loader tolerances the 0.2.29 intake had made fatal — the canonical v2-AD
+serving configuration loads again. The engine fixes and the wiring are on `main`
+(d7bee89ca, 094df0666, ae48379fc and the wiring series); the serving-path A/B and the
+needle measurements are running and their numbers land in
+[PR #8925](https://github.com/Niko1221/Strata/pull/8925) when done — the throughput claims
+remain the standalone bench's (10.35x/11.35x PCIe-offload at alpha=1.0, Exact=16/16) until
+then.
+
+## What changed in 0.11.11
+
+**The light-cone v2.3 selection is wired into the QSA step-decode path** as a third branch
+at the selection point (`qsa_index_step` + `topk_512_step` replaced, the KV gather and
+everything after it untouched). The gate is process-level and defaults OFF: without
+`STRATA_HP_LIGHTCONE=1` the serving path is byte-identical to the release. The bridge
+carries the engine's `pooled` keys straight through (the fp32 `[n_bid, 128]` layout matches
+the light-cone's with no conversion), adapts the step vector on device (block width =
+ceil(token width / 4), zero D2H sync), and expands the selected block ids to the topk_512
+token-id contract with the v2.3 kernels' own expansion adapter. The L1 cluster metadata is
+built from the pooled keys when the block pool grows, not per step. The branch allocates
+its state lazily through a `mutable` field and falls back to the dense selection on any
+error.
+
+**The HyperPhotonTheory v31 formal proof ships** with the implementation plan
+(`tests/hyper_photon/lean/HyperPhotonTheory_v31.lean`, 4,043 lines, Pure Lean 4 Core, zero
+Mathlib, `HyperPhotonTheory_v31.lean` verified at 11.8 s with exit 0; the Layer 1-9
+contract matrix and the Phase 1-5 roadmap in
+[IMPLEMENTATION_PLAN_v31.md](tests/hyper_photon/IMPLEMENTATION_PLAN_v31.md)). The v31
+contracts this wiring implements: the exact top-K preservation under the IEEE-754/FTZ error
+closure, the directional time-vector light-cone pruning soundness, and the Stage 0
+auto-bypass exactness for the VRAM-resident regime.
+
+**The serving loader tolerances are restored.** The 0.2.29 intake had made two conditions
+fatal that the canonical v2-AD serving configuration hits legitimately: a tensor exported
+by both the trunk40 native GGUF and the full PLE (`blk.*.ffn_down_shexp.weight`), and a
+GGUF tensor absent from the pack's canonical table (`blk.40.attn_k.weight` on a 40-block
+model). The 0.11.10 component build warned and continued on both — the morning's serving
+with perfect needle retrieval is the recorded evidence the tolerance is sound. The loader
+keeps the first occurrence and skips the unknown tensor with a warning. The light-cone
+state's lazy allocation through the const-ref step API is fixed the same way.
+
+**The engine component carries the wired build as its single entrypoint** (`strata.exe`,
+with the manifest hashes updated to match); the unused `strata-q4-lite.exe` duplicate is
+dropped and `strata-gsq-iq3s.exe` stays only for the IQ3_S records that reference it
+directly.
+
+**Limits, stated plainly.** The ids-equivalence serve A/B (gate on vs off, six fixed
+greedy prompts including one ~5.7 K-token >512-block prompt) and the KV_ROT needle
+measurements were still running when this README was written; their numbers land in PR
+#8925, and a divergence there corrects or withdraws the claims here. `releaseQualified`
+stays false and Windows Authenticode signing remains absent — the same honest footing as
+every release of this fork.
+
+---
+
+## What changed in 0.11.10
 
 The 0.11.10 release merges the upstream 0.2.29 intake through the fork's one-way merge driver,
 ships the v10.1 zero-CE kernel set and the hyper-photon sidecar v5.4 in every engine, restores

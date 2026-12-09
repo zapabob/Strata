@@ -1,13 +1,14 @@
-# Hakua / Strata 0.11.9
+# Hakua / Strata 0.11.11
 
-> This translation describes an earlier release. See the [English README](README.md) for 0.11.9 changes.
+> Esta traducao e um resumo. As mudancas completas estao no [README em ingles](README.md).
 
-Uma versão do Strata para Windows, com conversa local, análise de arquivos e tarefas de agente.
+O fork do Strata orientado a Windows para chats locais, analise de arquivos e tarefas de agentes.
 
-Esta versão incorpora o Strata 0.2.25, incluindo o catálogo e a API de Ling-3.2-Air. O Hakua mantém a importação de GGUF, as funções das GPUs e a autorização de leitura da memória por turno.
+Esta versao cableia a selecao exata Light-Cone v2.3 no caminho de servico QSA (o gate opt-in STRATA_HP_LIGHTCONE=1; sem o gate, o caminho e identico em bytes ao release), inclui a prova Lean HyperPhotonTheory v31 (4,043 linhas, Lean 4.36.0, verificada em 11,8 s, exit 0) e restaura as tolerancias do carregador de servico que o intake 0.2.29 havia tornado fatais - a configuracao canonica v2-AD volta a carregar. As medicoes A/B e needle estao em andamento; seus numeros chegam a PR #8925.
 
-## Instalação e atualização
+## Instalacao e atualizacao
 
-Conclua as solicitações em andamento e saia do Strata pela bandeja. Confira o SHA-256 e execute o instalador com sua conta habitual do Windows. Os modelos e os motores adicionais são baixados separadamente.
+Deixe as solicitacoes em andamento terminarem, feche o Strata pela bandeja e compare a soma SHA-256. Em seguida, execute o Setup com a sua conta habitual do Windows. Modelos e motores adicionais sao fornecidos separadamente.
 
-[Arquivos da versão](https://github.com/zapabob/Strata/releases/tag/v0.11.9) · [Guia de instalação](docs/HAKUA_INSTALL.md) · [English](README.md) · [日本語](README.ja.md)
+[Release files](https://github.com/zapabob/Strata/releases/tag/v0.11.11) - [English](README.md) - [日本語](README.ja.md)
+ - [Guia de instalacao](docs/HAKUA_INSTALL.md)

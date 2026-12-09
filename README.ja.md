@@ -1,12 +1,22 @@
-# Hakua / Strata 0.11.10
+# Hakua / Strata 0.11.11
 
-> この翻訳は概要です。変更点の全文は [英語版 README](README.md) をご覧ください。
+> この訳は概要です。変更点の全容は [英語版 README](README.md) を参照してください。
 
-Hakua は Windows 向けの [Strata](https://github.com/Niko1221/Strata) フォークです。対応するローカルモデルでチャット、ファイル分析、エージェント作業ができます。デスクトップアプリと Terminal はモデルライブラリを共有し、メモリ文書をエージェントが読むタイミングは利用者が選べます。
+Hakua は Windows 向け [Strata](https://github.com/Niko1221/Strata) フォークです。対応するローカルモデルでチャット、ファイル分析、エージェント作業ができます。デスクトップアプリと Terminal はモデル ライブラリを共有します。
 
-[配布ファイル](https://github.com/zapabob/Strata/releases/tag/v0.11.10) · [English](README.md) · [简体中文](README.zh-CN.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Português](README.pt-BR.md) · [Polski](README.pl.md)
+[配布ファイル](https://github.com/zapabob/Strata/releases/tag/v0.11.11) ・ [English](README.md) ・ [简体中文](README.zh-CN.md) ・ [Deutsch](README.de.md) ・ [Francais](README.fr.md) ・ [Espanol](README.es.md) ・ [Portugues](README.pt-BR.md) ・ [Polski](README.pl.md)
 
-## 0.11.10 の変更点
+## 0.11.11 の変更点
+
+**light-cone v2.3 の厳密スパース選択を QSA サービング経路に配線**しました。選択点 (qsa_index_step + 	opk_512_step) に第 3 分岐を置き、KV 収集以降は無変更。ゲート STRATA_HP_LIGHTCONE=1 はプロセス単位で既定 OFF — ゲート無しのサービング経路はリリースとバイト同一です。ブリッジはエンジンの pooled キーを変換なしで通し (fp32 [n_bid, 128] は light-cone とレイアウト完全一致)、step ベクトルをデバイス上で変換 (ブロック幅 = ceil(トークン幅 / 4)、D2H 同期ゼロ)、選択ブロック ID を v2.3 カーネル同梱の展開アダプタで topk_512 のトークン ID 契約へ展開します。L1 クラスタ メタデータはブロック プールの成長時に構築し、ステップ毎には再計算しません。
+
+**HyperPhotonTheory v31 形式証明を同梱** (	ests/hyper_photon/lean/HyperPhotonTheory_v31.lean、4,043 行、Pure Lean 4 Core、Lean 4.36.0 で 11.8 秒・exit 0 検証済み)。Layer 1-9 契約マトリクスと Phase 1-5 ロードマップは 	ests/hyper_photon/IMPLEMENTATION_PLAN_v31.md。
+
+**サービング ローダーの寛容性を復元**しました。0.2.29 intake が致命的にした 2 条件 — trunk40 native GGUF とフル PLE の両方がエクスポートするテンソル (lk.*.ffn_down_shexp.weight)、および正準表にない GGUF テンソル (40 ブロック モデルでの lk.40.attn_k.weight) — は正規 v2-AD 構成が合法的に通る条件です。0.11.10 component は両方を警告して継続し、朝のサービング (針検索完全一致) がその健全性を記録しています。ローダーは最初の 1 つを採用し、未知テンソルを警告付きでスキップします。
+
+**正直な限界**: ids 同等性 A/B と KV_ROT needle 実測は執筆時点で実行中です。数値は PR #8925 に追記され、逸脱があれば本セクションの主張を修正または撤回します。
+
+---
 
 上流 0.2.29 をフォーク独自の片方向マージドライバーで取り込みました（10,132 ファイル書き込み、バイナリ競合 3 件はフォーク側を保持）。エンジン ソースは 0.1.77 です。取り込みで欠落したフォーク機能（`check_qwen4` の起動フィールド、Loop 制御、`qwen4_family` エンジン ゲート、startGuard、provider metrics、ストリーミング分割器、q38/ergo サブディレクトリの CMake ブロック）は、マージ後に生存確認の上で復元しました。ドラフターの `df2_gemm` はフォークの TC ゲート内で上流の prefer_tc 契約に追従しています。
 
