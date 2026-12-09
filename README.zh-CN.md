@@ -1,13 +1,22 @@
-# Hakua / Strata 0.11.11
+# Hakua / Strata 0.11.12
 
-> 本翻译为概要。完整变更见[英文 README](README.md)。
+> 本翻译为摘要。完整变更请参阅[英文 README](README.md)。
 
-面向 Windows 的 Strata 分支，用于本地聊天、文件分析与代理任务。
+面向 Windows 的 Strata 分支：本地聊天、文件分析与代理任务。
 
-本版本将 light-cone v2.3 精确选择接入 QSA 服务路径（可选门控 STRATA_HP_LIGHTCONE=1；无门控时路径与发布版逐字节一致），附带 HyperPhotonTheory v31 Lean 证明（4,043 行，Lean 4.36.0，11.8 秒验证通过，exit 0），并恢复了 0.2.29 intake 设为致命的服务加载器容错——规范 v2-AD 配置重新可加载。A/B 与 needle 测量正在进行；数据将更新至 PR #8925。
+本版本将已保存的基准测试测量结果提升为桌面应用的一等能力：host 提供结果注册表
+（`/api/benchmarks`、单文件读取、两文件间的配对统计），新的 Benchmarks 屏幕列出测量结果、
+渲染配对统计（配对 t 检验、Cohen's dz、95% 置信区间），并支持将显示内容导出为 JSON 或 CSV。
+同一版本加固了 host 的响应头（令牌页面不嵌套任何内容、也不被任何内容嵌套：XFO DENY、CSP
+`frame-ancestors 'none'`、nosniff、no-referrer、COOP same-origin），RULER 风格配对评估的
+数据已落入 [PR #8925](https://github.com/Niko1221/Strata/pull/8925)（合并探针：4.25 秒 ->
+2.15 秒，p = 0.0078，dz = 0.80，约 1.98 倍）。`strata launch --hp-lightcone` 标志路径已
+端到端验证。`releaseQualified` 保持为 false；无 Windows Authenticode 签名 — 与本分支每个
+发布相同的诚实基准。
 
 ## 安装与更新
 
-等待进行中的请求完成，从托盘退出 Strata 并核对 SHA-256 校验和，然后以常用的 Windows 账户运行安装程序。模型与附加引擎单独提供。
+下方的安装器文件仍为 0.11.11 版 — 本发布为源码与标签；下一次安装器构建将纳入新 host。
+结束进行中的请求，从托盘退出 Strata，并核对 SHA-256 校验值。
 
-[发布文件](https://github.com/zapabob/Strata/releases/tag/v0.11.11) ・ [安装指南](docs/HAKUA_INSTALL.md) ・ [English](README.md) ・ [日本語](README.ja.md)
+{links} - [安装指南](docs/HAKUA_INSTALL.md)

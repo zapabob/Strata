@@ -1,15 +1,66 @@
-# Hakua / Strata 0.11.11
+# Hakua / Strata 0.11.12
 
-The 0.11.11 release wires the light-cone v2.3 exact sparse selection into the QSA serving
-path behind the opt-in `STRATA_HP_LIGHTCONE=1` gate, ships the HyperPhotonTheory v31 Lean
-proof (verified: Lean 4.36.0, 11.8 s, exit 0, zero errors and zero warnings), and restores
-the serving-loader tolerances the 0.2.29 intake had made fatal — the canonical v2-AD
-serving configuration loads again. The engine fixes and the wiring are on `main`
-(d7bee89ca, 094df0666, ae48379fc and the wiring series); the serving-path A/B and the
-needle measurements are running and their numbers land in
-[PR #8925](https://github.com/Niko1221/Strata/pull/8925) when done — the throughput claims
-remain the standalone bench's (10.35x/11.35x PCIe-offload at alpha=1.0, Exact=16/16) until
-then.
+The 0.11.12 release turns the saved benchmark measurements into a first-class part of the
+desktop app: the host now serves the results registry (`/api/benchmarks`, one file, and the
+paired statistics of two files), and a new Benchmarks screen lists the measurements, renders
+the paired statistics (the paired t-test, Cohen's dz, the 95% CI), and exports what is shown
+as JSON or CSV. The same release hardens the host's response headers (the token page frames
+nothing and is framed by nothing: XFO DENY, CSP `frame-ancestors 'none'`, nosniff,
+no-referrer, COOP same-origin), lands the RULER-style paired evaluation's numbers in
+[PR #8925](https://github.com/Niko1221/Strata/pull/8925), and verifies the
+`strata launch --hp-lightcone` flag path end to end.
+
+## What changed in 0.11.12
+
+**The Benchmarks screen** (the sidebar's gauge entry) reads the measurement JSON files from
+the models folder's `bench-results` directory (`STRATA_BENCH_DIR` overrides): the host lists
+them with a light summary, serves one file as stored, and computes the paired statistics of
+an OFF/ON file pair in-process — the mean difference, its standard deviation, Cohen's dz, the
+95% CI (a small-n t table, no shell-out), and the retrieval tally. The screen shows the pair
+table (OFF / ON / saving (OFF − ON) / dz / CI), the round rows, and exports the shown data as
+JSON or CSV. Files without a rounds schema are rendered as-is.
+
+**The host hardening** closes the remaining header gaps: the token-bearing page is served
+with `x-frame-options: DENY`, a CSP of `frame-ancestors 'none'; object-src 'none'; base-uri
+'none'`, `x-content-type-options: nosniff`, `referrer-policy: no-referrer` and
+`cross-origin-opener-policy: same-origin` (the shell navigates top-level, so framing nothing
+breaks nothing); the no-dist fallback page gets the same set; static assets gain nosniff; and
+/v1 preflights carry `access-control-max-age`. The CORS separation itself — only /v1 answers
+other origins, /api answers its own page, the page answers none — was already in place and
+stays. The guard's tests follow: a new HTTP-level test asserts the page's headers, a static
+asset's nosniff, the /v1 preflight and that a foreign origin reads no /api body; the page
+assertions follow DENY/'none'; `node --test tests/request-guard.test.mjs` passes 6/6.
+
+**The RULER-style paired evaluation's numbers landed** (in PR #8925; the comment was edited
+after review to fix the sign convention and the nondeterminism figures): same ~122 K-token
+haystack, OFF × 3 rounds vs ON × 3 rounds, paired t-test on OFF − ON. The pooled needles:
+OFF 4.25 s → ON 2.15 s, saving 2.10 s, t = 3.10, **p = 0.0078**, dz = 0.80, 95% CI
+[0.65, 3.55] — roughly **1.98×** on the pooled mean. The per-task tests are underpowered at
+n = 3 (their CIs all cross 0; only the pooled row is a completed test). Retrieval hit the
+prompt format's floor on both sides (0/15 vs 0/15) — no gate effect either way; the kvrot
+prompt format that produces non-zero correct answers (5/5 standalone, 41.8 tok/s) gets the
+paired re-measurement next, and its runner and statistics script are prepared. The
+run-to-run nondeterminism record stands: the same OFF configuration restarted twice diverges
+pairwise on 2/6 responses (4/6 identical), and the same 3/6 prompts diverge across all three
+OFF runs — the acceptance criteria stay latency, retrieval and crash-freedom, never
+byte-identity.
+
+**The CLI's light-cone flag is verified end to end**: `strata launch --hp-lightcone
+on|off|auto` lands in the settings and the runner injects `STRATA_HP_LIGHTCONE=1/0` into the
+launch's env block (auto leaves it absent, so the environment rides as before) — verified
+through the real parser to the written config. The earlier "env stays null" observation was
+the flag-less auto path working as designed, not a bug.
+
+**Deployed to the installed app**: the running install received the targeted host overwrite
+(the three server files and the fresh dist), verified on an isolated profile (the registry
+answers 200 and the hardened headers are on the page). The installer assets below remain
+0.11.11's — this release is the source and the tag; the next installer build picks the new
+host up.
+
+`releaseQualified` stays false and Windows Authenticode signing remains absent — the same
+honest footing as every release of this fork.
+
+---
 
 ## What changed in 0.11.11
 

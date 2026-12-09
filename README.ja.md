@@ -1,10 +1,53 @@
-# Hakua / Strata 0.11.11
+# Hakua / Strata 0.11.12
 
 > この訳は概要です。変更点の全容は [英語版 README](README.md) を参照してください。
 
 Hakua は Windows 向け [Strata](https://github.com/Niko1221/Strata) フォークです。対応するローカルモデルでチャット、ファイル分析、エージェント作業ができます。デスクトップアプリと Terminal はモデル ライブラリを共有します。
 
-[配布ファイル](https://github.com/zapabob/Strata/releases/tag/v0.11.11) ・ [English](README.md) ・ [简体中文](README.zh-CN.md) ・ [Deutsch](README.de.md) ・ [Francais](README.fr.md) ・ [Espanol](README.es.md) ・ [Portugues](README.pt-BR.md) ・ [Polski](README.pl.md)
+[配布ファイル](https://github.com/zapabob/Strata/releases/tag/v0.11.12) ・ [English](README.md) ・ [简体中文](README.zh-CN.md) ・ [Deutsch](README.de.md) ・ [Francais](README.fr.md) ・ [Espanol](README.es.md) ・ [Portugues](README.pt-BR.md) ・ [Polski](README.pl.md)
+
+## 0.11.12 の変更点
+
+**保存済みベンチマーク測定がデスクトップ アプリの一次機能に**。host が結果レジストリを配信し
+(`/api/benchmarks`、1 ファイル取得、2 ファイル間の対応のある統計)、新しい Benchmarks
+スクリーン (サイドバーの gauge アイコン) が測定一覧・対応のある統計 (対応のある t 検定、
+Cohen's dz、95% CI)・ラウンド行を表示し、表示中のデータを JSON/CSV でエクスポートします。
+測定ファイルはモデル フォルダの `bench-results` ディレクトリ (`STRATA_BENCH_DIR` で上書き)。
+統計はプロセス内計算 (小 n の t 表、外部プロセスなし)。
+
+**host のセキュリティ ヘッダ強化**。トークンを載せるページを `x-frame-options: DENY`、
+CSP `frame-ancestors 'none'; object-src 'none'; base-uri 'none'`、`nosniff`、
+`referrer-policy: no-referrer`、`cross-origin-opener-policy: same-origin` で配信
+(シェルはトップレベル ナビゲーションのため frame なしで破綻しない)。no-dist
+フォールバック ページにも同一セット、静的アセットに nosniff、/v1 preflight に
+`access-control-max-age`。CORS 分離自体 (他オリジンに答えるのは /v1 のみ) は既存どおり。
+ガード テストは HTTP レベルの強化ヘッダ テストを追加し **6/6 合格**。
+
+**RULER 形式対応評価の数値が着地** (PR #8925、査読指摘後にコメントを修正済み)。
+~122K トークンの同一 haystack、OFF × 3 vs ON × 3、OFF − ON の対応のある t 検定。
+針プール: OFF 4.25 秒 → ON 2.15 秒、短縮 2.10 秒、t = 3.10、**p = 0.0078**、dz = 0.80、
+95% CI [0.65, 3.55] — プール平均でおよそ **1.98 倍**。タスク別は n = 3 で検出力不足
+(CI はすべて 0 を跨ぐ。完了した検定はプールのみ)。検索はこのプロンプト形式のフロアに
+両側到達 (0/15 vs 0/15) — ゲート効果なし。非ゼロ正答の出る kvrot 形式 (単独 5/5、
+41.8 tok/s) のペア再計測を次イテレーションで実施、ランナーと統計スクリプトは準備済み。
+非決定性の記録どおり、同一 OFF 構成の 2 連行で 2/6 が pairwise に不一致 (4/6 一致)、
+3 連行全体では同一の 3/6 プロンプトが不一致 — 合格基準はレイテンシ・検索・クラッシュなし
+であってバイト同一性ではない。
+
+**CLI の light-cone フラグを実機検証**。`strata launch --hp-lightcone on|off|auto` は
+設定に着地し、ランナーが起動設定の env ブロックへ `STRATA_HP_LIGHTCONE=1/0` を注入
+(auto は変数なしで環境変数に乗る従来どおり) — 実パーサから書き込み済み設定まで確認。
+以前の「env が null のまま」はフラグなし auto 経路の設計どおりの挙動でバグではなかった。
+
+**インストール済みアプリへ導入済み**。実機インストールにターゲット オーバーライド
+(server 3 本 + フレッシュ dist) を適用し、分離プロファイルで検証 (レジストリ 200、
+強化ヘッダ確認)。下記のインストーラー資産は 0.11.11 のまま — 本リリースはソースと
+タグであり、次回のインストーラー ビルドで新 host を取り込みます。
+
+`releaseQualified` は false のまま、Windows Authenticode 署名もなし — 本フォークの
+全リリースと同じ誠実な土台です。
+
+---
 
 ## 0.11.11 の変更点
 

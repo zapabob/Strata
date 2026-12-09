@@ -1,14 +1,25 @@
-# Hakua / Strata 0.11.11
+# Hakua / Strata 0.11.12
 
 > Cette traduction est un resume. Les changements complets sont dans le [README anglais](README.md).
 
-Le fork de Strata oriente Windows pour les chats locaux, l'analyse de fichiers et les taches d'agentes.
+Le fork de Strata oriente Windows pour les chats locaux, l'analyse de fichiers et les taches d'agent.
 
-Cette version cable la selection exacte Light-Cone v2.3 dans le chemin de service QSA (la porte opt-in STRATA_HP_LIGHTCONE=1 ; sans la porte, le chemin est identique octet par octet au release), embarque la preuve Lean HyperPhotonTheory v31 (4,043 lignes, Lean 4.36.0, verifiee en 11,8 s, exit 0) et restaure les tolerances du chargeur de service que l'intake 0.2.29 avait rendu fatales - la configuration v2-AD canonique se charge a nouveau. Les mesures A/B et needle sont en cours ; leurs chiffres arrivent dans la PR #8925.
+Cette version fait des mesures de benchmark sauvegardees une fonction a part entiere de l'appli de
+bureau : l'hote sert le registre de resultats (`/api/benchmarks`, un fichier, les statistiques
+appariees de deux fichiers), et le nouvel ecran Benchmarks liste les mesures, affiche les
+statistiques appariees (t-test apparie, dz de Cohen, IC a 95 %) et exporte l'affichage en JSON ou
+CSV. Le meme durcit les en-tetes de l'hote (la page du token n'encadre rien et n'est encadree par
+rien : XFO DENY, CSP `frame-ancestors 'none'`, nosniff, no-referrer, COOP same-origin), et les
+chiffres de l'evaluation appariee style RULER atterrissent dans
+[PR #8925](https://github.com/Niko1221/Strata/pull/8925) (aiguilles groupees : 4,25 s -> 2,15 s,
+p = 0.0078, dz = 0.80, ~1,98x). Le chemin du drapeau `strata launch --hp-lightcone` est verifie de
+bout en bout. `releaseQualified` reste false ; pas de signature Authenticode Windows - la meme
+base honnete que chaque release de ce fork.
 
 ## Installation et mise a jour
 
-Laisser les requetes en cours se terminer, quitter Strata depuis la zone de notification et comparer la somme SHA-256. Puis lancer le Setup avec le compte Windows habituel. Les modeles et les moteurs supplementaires sont fournis separement.
+Les fichiers d'installation ci-dessous restent ceux de 0.11.11 - cette release est le code source
+et le tag ; le prochain build de l'installeur integrera le nouvel hote. Terminez les requetes en
+cours, quittez Strata via la zone de notification et comparez l'empreinte SHA-256.
 
-[Release files](https://github.com/zapabob/Strata/releases/tag/v0.11.11) - [English](README.md) - [日本語](README.ja.md)
- - [Guide d'installation](docs/HAKUA_INSTALL.md)
+{links} - [Guide d'installation](docs/HAKUA_INSTALL.md)
