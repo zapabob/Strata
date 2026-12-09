@@ -843,6 +843,21 @@ class Catalog:
                 return p
         return None
 
+    def installed_with_files(self, tag: str) -> bool:
+        """Is this model on this computer, as the list's "(installed)" tag means it (#6240)?  A run config that survived its
+        data folder moved) is not: its weights or its prepared pack are named and not there.  A config that names no weights
+        that cannot be read, still counts, as before; a missing draft layer or picture reader does not matter (they are fetchable)."""
+        path = self.installed_config(tag)
+        if path is None:
+            return False
+        try:
+            from strata_control import discovery
+            cfg = json.loads(path.read_text(encoding="utf-8"))
+            gone = {m.kind for m in discovery.footprint(cfg, path).missing()}
+        except (OSError, ValueError, AttributeError, TypeError):
+            return True
+        return not (gone & {"weights", "pack"})
+
     def data_dir_choice(self) -> tuple[Path, str]:
         """(the data folder, where it came from): the person's own setting, the desktop app's folder, a Documents/Strata that holds models,
         else the default beside the install. The same rule for every command."""
