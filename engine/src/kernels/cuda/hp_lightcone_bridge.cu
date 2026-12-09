@@ -25,6 +25,7 @@ struct HpBridgeState {
     int max_blocks = 0;      // what the device state was sized for
     float radius_scale = 1.0f;
     // the host-side L1 metadata scratch (rebuilt on the growth)
+    int32_t* d_step_bridge = nullptr;  // [4] the adapted step for the light-cone kernels
     std::vector<float> l1_center;
     std::vector<double> l1_res_rad, l1_key_norm;
 };
@@ -122,7 +123,8 @@ bool hp_lightcone_state_ensure(void** statep, const float* idx_pooled, int64_t m
         !cuda_ok(cudaMalloc(&st->st.d_topk_cand_ids, size_t(cfg.kTopKChunks) * cfg.kMaxSeedK * sizeof(int32_t)), "topk_cand_ids", err) ||
         !cuda_ok(cudaMalloc(&st->st.d_topk_cand_cnt, sizeof(int32_t)), "topk_cand_cnt", err) ||
         !cuda_ok(cudaMalloc(&st->st.d_scores, mb * sizeof(float)), "scores", err) ||
-        !cuda_ok(cudaMalloc(&st->st.d_out_ids, mb * sizeof(int32_t)), "out_ids", err)) {
+        !cuda_ok(cudaMalloc(&st->st.d_out_ids, mb * sizeof(int32_t)), "out_ids", err) ||
+        !cuda_ok(cudaMalloc(&st->d_step_bridge, 4 * sizeof(int32_t)), "step_bridge", err)) {
         hp_lightcone_state_free(statep);
         *statep = st;  // the caller frees via hp_lightcone_state_free
         return false;
@@ -155,6 +157,23 @@ bool hp_lightcone_state_ensure(void** statep, const float* idx_pooled, int64_t m
     return true;
 }
 
+namespace {
+
+// The engine's step is [pos, n_kv, n_bid, width_tokens]; the light-cone's kernels read
+// [_, _, n_bid, BLOCK width].  One tiny kernel adapts the two on-device (zero sync): the
+// block width is ceil(width_tokens / R), and the stage-2 min(n_bid) guard does the rest.
+__global__ void hp_bridge_step_adapt_kernel(const int32_t* __restrict__ engine_step,
+                                            int32_t* __restrict__ bridge_step) {
+    constexpr int R = 4;
+    bridge_step[0] = engine_step[0];
+    bridge_step[1] = engine_step[1];
+    bridge_step[2] = engine_step[2];
+    const int width_tokens = engine_step[3];
+    bridge_step[3] = (width_tokens + R - 1) / R;   // ceil: the blocks covering the token width
+}
+
+}  // namespace
+
 bool hp_lightcone_select(void* statep, const float* idx_pooled, const float* q_idx,
                          const int32_t* step, int32_t* ids_out, int64_t cap,
                          cudaStream_t stream, std::string& err) {
@@ -164,23 +183,23 @@ bool hp_lightcone_select(void* statep, const float* idx_pooled, const float* q_i
         return false;
     }
     // The engine's `pooled` buffer IS the light-cone's keys (fp32 [n_bid, 128], device).
-    // The step layout matches the engine's [pos, n_kv, n_bid, width]: the v2.3 kernels read
-    // step[kStepNBid] (=2) and step[kStepWidth] (=3), exactly the engine's layout.
-    launch_lightcone_qsa_decode_v2_3(idx_pooled, q_idx, step, st->st, stream);
+    // The step adapter runs on-device (zero D2H sync), then the light-cone pipeline, then
+    // the block-id -> token-id expansion writes the caller's ids_out (the topk_512_step
+    // contract: `cap` ascending token ids).  The selection is the block-granularity
+    // SUPERSET of the token top-K - the Lean v30 soundness guarantee, not id-for-id.
+    hp_bridge_step_adapt_kernel<<<1, 1, 0, stream>>>(step, st->d_step_bridge);
+    launch_lightcone_qsa_decode_v2_3(idx_pooled, q_idx, st->d_step_bridge, st->st, stream);
     if (!cuda_ok(cudaGetLastError(), "launch_lightcone_qsa_decode_v2_3", err)) return false;
-    // The width ids into the caller's ids_out (the topk_512_step contract).
-    int32_t h_step[4];
-    if (!cuda_ok(cudaMemcpy(h_step, step, sizeof(h_step), cudaMemcpyDeviceToHost), "step D2H", err)) return false;
-    const int width = h_step[3];
-    if (!cuda_ok(cudaMemcpy(ids_out, st->st.d_out_ids, size_t(std::min<int64_t>(cap, width)) * sizeof(int32_t),
-                            cudaMemcpyDeviceToDevice), "ids copy", err)) return false;
+    hp_v2_3_expand_block_to_token_ids_kernel<<<1, 256, 0, stream>>>(
+        st->d_step_bridge, int(cap), st->st.d_out_ids, ids_out);
+    if (!cuda_ok(cudaGetLastError(), "expand_block_to_token_ids", err)) return false;
     return true;
 }
 
 void hp_lightcone_state_free(void** statep) {
     if (!statep || !*statep) return;
     auto* st = static_cast<HpBridgeState*>(*statep);
-    auto rel = [](void*& p) { if (p) { cudaFree(p); p = nullptr; } };
+    auto rel = [](void* p) { if (p) { cudaFree(p); } };
     rel(st->st.d_l1_center); rel(st->st.d_l1_res_rad); rel(st->st.d_l1_key_norm);
     rel(st->st.d_l1_prev_ub); rel(st->st.d_l1_ub_tmp);
     rel(st->st.d_prev_q); rel(st->st.d_dq); rel(st->st.d_has_prev_q);
@@ -190,7 +209,7 @@ void hp_lightcone_state_free(void** statep) {
     rel(st->st.d_tau_cutoff);
     rel(st->st.d_pruned_iso_cnt); rel(st->st.d_pruned_dir_cnt); rel(st->st.d_pruned_sp_cnt);
     rel(st->st.d_topk_cand_scores); rel(st->st.d_topk_cand_ids); rel(st->st.d_topk_cand_cnt);
-    rel(st->st.d_scores); rel(st->st.d_out_ids);
+    rel(st->st.d_scores); rel(st->st.d_out_ids); rel(st->d_step_bridge);
     delete st;
     *statep = nullptr;
 }
