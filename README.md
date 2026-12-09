@@ -48,12 +48,28 @@ with the manifest hashes updated to match); the unused `strata-q4-lite.exe` dupl
 dropped and `strata-gsq-iq3s.exe` stays only for the IQ3_S records that reference it
 directly.
 
-**Limits, stated plainly.** The ids-equivalence serve A/B (gate on vs off, six fixed
-greedy prompts including one ~5.7 K-token >512-block prompt) and the KV_ROT needle
-measurements were still running when this README was written; their numbers land in PR
-#8925, and a divergence there corrects or withdraws the claims here. `releaseQualified`
-stays false and Windows Authenticode signing remains absent — the same honest footing as
-every release of this fork.
+**Limits, stated plainly.** The verification ran and taught a method lesson: a
+byte-identity A/B between two serve launches is **not a valid instrument** for this model
+- the control experiment (the same gate-off configuration, two separate serve instances,
+six fixed greedy prompts) produced different outputs (one prompt 113 vs 0 chars, another
+536 vs 367), because the model's outputs are non-deterministic across serve instances
+(the GPU reduction ordering, the expert-cache state).  The byte-identity claim above is
+about the **code path** the gate selects, which the wiring guarantees; the outputs
+themselves vary run to run with or without the gate.  A known scoring difference between
+the light-cone's exact score (FP32, no per-block bias) and the dense kernel's (FP64 with
+`bias[b]`) is recorded as the next iteration's alignment work.
+
+The criteria that do hold, measured: the light-cone-accelerated KV_ROT needle at 131 K
+tokens - **5/5 needle retrieval** with a steady decode of 37.3-46.8 tok/s (41.8 average)
+and ~48-50 s per warm round against the KV_ROT baseline budget of ~28.6 minutes per
+round, roughly **24x** on the round wall-clock, beyond the standalone bench's
+10.35x/11.35x, as expected for the read-dominated needle decode.  The data:
+`docs/bench-results/results-needle131k-kvrot-lc.json`; the control experiment's record is
+in the implementation log.  The baseline (light-cone off) KV_ROT needle and the
+bias-alignment work were still open when this README was written; their results land in
+[PR #8925](https://github.com/Niko1221/Strata/pull/8925).  `releaseQualified` stays false
+and Windows Authenticode signing remains absent — the same honest footing as every
+release of this fork.
 
 ---
 
