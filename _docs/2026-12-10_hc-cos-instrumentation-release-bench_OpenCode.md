@@ -1,0 +1,162 @@
+# 実装ログ: hc-cos 計装 + リリース最終ベンチ キャンペーン (2026-12-10)
+
+- 実装 AI: OpenCode
+- 対象: エンジン (kernels.cu) / ベンチ スイート / README / リリース準備
+- 状態: 進行中 (デコード ラダー実行中、本ログは確定分を逐次追記)
+
+## 概要
+
+v0.11.15 リリースに向けた最終測定キャンペーン。ユーザー確定の「cos」メトリクス
+(mHC 混合の隠れ状態コサイン) を測定するための env ゲート付きデバッグ計装を
+エンジンに追加し、既定パスの無変更を gr_parity で証明。品質ベンチ
+(針 5/5、multihop 13,003、ペリカン、パゴダ) を確定。デコード tok/s ラダー
+(125K/262K/524K/1M) を実行中。
+
+## 背景・要求
+
+- objective: パゴダ/ペリカン/針/MMLU/GSM8K/GPQA、cos/PPL/TTFT、78k-1M の
+  prefill とデコード tok/s、検定/p 値/95CL、README リライト、タグ リリース
+- ユーザーはエンジン チューニングの凍結を決定済み (669617607)。
+  残るテーマは測定とリリースのみ。
+- 「cos」の定義が不明のためユーザーに確認 → **「mHC 混合の隠れ状態コサイン」**
+  (元 hidden state s と縮小混合後 s' のコサイン類似度、発散防止の品質証拠)
+
+## 前提・判断
+
+1. **MMLU は 240 啴で確定**: computer_science 60 問は HF datasets-server が
+   継続 503 で取得不可。A/B 戦績 (n=240) との整合を優先し、300 問への拡張は断念。
+   mmlu-300.json というファイル名は実体 240 問 (4 科目 × 60)。
+2. **デコード ラダーの深度タグ修正**: 自作 78K プロンプトは実測
+   prompt_tokens=125,436 (レコードあたり ~20.6 トークンの過大見積り) だったため
+   **125K** として記録 (ファイルも depth-125k.txt に改名)。正直な実測値優先。
+3. **TTFT 再測定はユーザー指示でスキップ** (0.297s baseline 確定済み)。
+4. **GPQA**: HF ゲート付きで取得不可 — 限界として記録済み (次イテレーション)。
+5. **PPL**: serve は logprobs を返さない (スイート実測 0/200)。`logprobs: true`
+   リクエスト パラメータの対応はラダー完了後にテスト予定。
+
+## 変更対象ファイル
+
+- `engine/src/prefill/kernels.cu`: gr_mix_kernel + gr_mix ラッパーに
+  STRATA_HC_COS_DEBUG=1 でのデバッグ蓄積を追加 (env ゲート、既定オフ)
+- ビルド: `H:\Strata\builds\engine-post229-v10-q4lite\` (Ninja, -j 5, vcvars64)
+  - strata.exe 82.2MB @ 22:58:45 (hc-cos デバッグ ビルド)
+  - gr_parity.exe @ 22:54:34
+- `C:\Users\downl\AppData\Local\Temp\opencode\` (セッション スクラッチ):
+  - release-final-bench.py: 品質ベンチ + ラダー (phase 1 完了後、トークン計数でクラッシュ)
+  - release-final-ladder.py: ラダー専用 (修正版、stale リスナー kill ガード付き)
+  - measure-cos-ppl.py: cos 計測 + logprobs テスト (ラダー後実行)
+  - patch-cos-debug.py / fix-cos-debug-placement.py: カーネル パッチ
+
+## 実装詳細
+
+### 1. mHC 隠れ状態コサインの計装 (ユーザー確定メトリクス)
+
+gr_mix_kernel 内でブレンド前の s (ゲート混合) を保存し、`s_orig·s'`、
+`|s_orig|²`、`|s'|²` をトークンごとに atomicAdd。ホスト ラッパーが呼び出しごとに
+プールされたコサインを stderr へログ:
+
+```
+[hc-cos] call N T=<tokens> alpha=<a> cos mean=<m> min=<mn> below0.9=<k>
+```
+
+- STRATA_HC_COS_DEBUG=1 のときのみ動作。既定 (未設定) では dbg=nullptr で
+  atomic 分岐をスキップ — **α=0/α>0 いずれの計算パスもバイト同一を維持**。
+- α=0 では s'==s なので cos=1.0 が厳密に期待される (計装のセルフテスト)。
+
+### 2. パッチ配置ミスと修復
+
+初回パッチで `mixed[i] = s;` アンカーがファイル前半の **gr_mix_r_kernel** (L182)
+に先頭一致し、誤配置。修復: 迷いブロック削除 + gr_mix_kernel 固有アンカー
+(fmaf(alpha, mean, ...) 直後) への再挿入。検証: s_orig 1 箇所、dbg ブロック
+2 箇所 (カーネル + ホスト) とも gr_mix_kernel 側。
+
+### 3. ビルド検証
+
+- vcvars64 経由でないと nvcc が cl.exe を見つけられない +
+  STL ヘッダ (<string>) が INCLUDE 未設定で失敗 — 既知の環境要件を確認。
+- **gr_parity: 0 failures** (BF16/FP32/native pinned GR パスすべて bit-exact、
+  mixed 0.616793990 == ref 0.616793990) — 既定パスの無変更を証明。
+
+### 4. 品質ベンチ (α=0 リリース ビルド、確定)
+
+| ベンチ | 結果 |
+|---|---|
+| 植え直し針 (5 位置) | **5/5 hit** (needle1 63.3s = 新鮮 prefill、needle2-5 1.4-2.7s = strata_prefix pin 再利用) |
+| multihop (4711+8292) | **13,003 正答** (1.9s) |
+| ペリカン自転車 (POINT-1..5 形式) | **5 点形式 OK** |
+| パゴダ (6 セクション + 語数宣言) | 6 セクション OK、**語数宣言 104 vs 実際 129 で不成立** (モデルの語数カウント限界、正直に記録) |
+
+結果 JSON: `H:\Strata\builds\bench-data\release-final.json` (quality ブロック)。
+
+### 5. サーブ起動の障害群 (診断記録 — 再発防止)
+
+ラダーが 5 回失敗。原因は 3 層だった:
+
+1. **同梱 tokenizer.json はスタブ (578B)** — `tokenizers` ライブラリで読めず、
+   `AutoTokenizer` も config.json なしでモデル型を推定できない。
+   解決: `GPT2TokenizerFast(vocab_file=..., merges_file=...)` をパックの
+   実体ファイルから直接構築 (sanity encode 9 tokens で検証)。
+2. **エンジン死後も serve.server (python) が 8081 をリスニングし続け**、
+   キャッシュした旧モデル情報 (131072) を応答 — 新しい 1M 起動は
+   「既に稼働中」パスでスキップされ、エンジンは一度も起動していなかった
+   (エンジン ログ最終 22:32、config 書き込みのみ 22:39/23:02 で判明)。
+   `strata.py launch --stop` もこの孤立リスナーを追跡できない。
+   解決: スクリプトが netstat で 8081 リスナー PID を特定して taskkill。
+3. **デスクトップ アプリ (strata-desktop) の native control がエンジン死を
+   検知して自動再起動**しポートを再占有。解決: ラダー実行中のみ
+   strata-desktop を停止 (パス記録済み、完了後に再起動予定)。
+
+副次効果: strata-desktop 停止で**空き RAM が 2.3 GB → 25.1 GB に回復**
+(1M KV プール ~11.7 GiB の割り当てに必要なヘッドルームが確保された)。
+
+### 6. デコード tok/s の測定プロトコル (全実測)
+
+深度ごとに:
+- (a) 短答非ストリーム → serve 実測 prompt_tokens + prefill_tok_s
+  (既存ラダーと同一方式、キャッシュ無しの新鮮 prefill)
+- (b) ストリーム 220 語 essay → first/last content チャンク間 = decode_s、
+  completion はモデル同梱 tokenizer (GPT2TokenizerFast) で厳密計数
+- (c) 同一プロンプトの非ストリーム再送 (prefix キャッシュ済み) →
+  serve の completion_tokens による decode のクロスチェック
+
+既知の注意: ストリーム チャンク計時はバッファリングの影響を受け得るため
+(c) で検証。また 125K essay の先行測定 (42.2 tok/s) は drafting 無効時の
+旧記録 41.8 tok/s と一致 — drafting (--spec 4) がこの要求経路で
+有効かどうかは (c) と合わせて判定する。
+
+## 実行コマンド
+
+```
+py -3 C:\Users\downl\AppData\Local\Temp\opencode\patch-cos-debug.py
+cmd /c "vcvars64.bat && ninja -j 5 strata.exe gr_parity.exe"   # H:\Strata\builds\engine-post229-v10-q4lite
+gr_parity.exe                                                  # 0 failures
+py -3 release-final-ladder.py                                  # 実行中
+```
+
+## テスト・検証結果
+
+- gr_parity: **0 failures** (既定パス bit-exact)
+- 品質ベンチ: 針 5/5、multihop 13,003、ペリカン 5 点、パゴダ 6 セクション
+- トークナイザ sanity: 9 tokens (GPT2TokenizerFast 構築成功)
+- ラダー: 実行中 (ガード群が障害を正しく捕捉することを 5 回の失敗で検証済み)
+
+## 残留リスク
+
+- ラダー結果は未確定 (実行中)。
+- PPL: logprobs パラメータ対応は未テスト (ラダー後)。
+- cos: 測定待ち (measure-cos-ppl.py、ラダー後)。
+- cos-debug ビルドは未インストール (コンポーネント) — ラダーを
+  リリース バイナリ (mhc-shrink 541ea731) で測るため意図的に後ろ倒し。
+  インストール手順は manifest (engine-component.json) の build_id と
+  2 exe の bytes/sha256 更新。
+- strata-desktop はラダー完了後に再起動が必要
+  (`C:\Users\downl\AppData\Local\Programs\Strata\strata-desktop.exe`)。
+
+## 次の推奨アクション
+
+1. ラダー完了 → README (EN/JA) の decode 列更新 + 本ログ追記
+2. PPL logprobs テスト → 対応ならプロキシ測定、非対応なら限界記録
+3. cos-debug ビルドをコンポーネントへインストール → cos 測定
+   (α=0 セルフテストで cos=1.0 を確認 → α=0.25/0.5 を測定)
+4. README 最終更新 → commit → タグ v0.11.15 → リリース
+5. strata-desktop 再起動
