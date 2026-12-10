@@ -1,10 +1,69 @@
-# Hakua / Strata 0.11.13
+# Hakua / Strata 0.11.14
 
 > この訳は概要です。変更点の全容は [英語版 README](README.md) を参照してください。
 
 Hakua は Windows 向け [Strata](https://github.com/Niko1221/Strata) フォークです。対応するローカルモデルでチャット、ファイル分析、エージェント作業ができます。デスクトップアプリと Terminal はモデル ライブラリを共有します。
 
-[配布ファイル](https://github.com/zapabob/Strata/releases/tag/v0.11.13) ・ [English](README.md) ・ [简体中文](README.zh-CN.md) ・ [Deutsch](README.de.md) ・ [Francais](README.fr.md) ・ [Espanol](README.es.md) ・ [Portugues](README.pt-BR.md) ・ [Polski](README.pl.md)
+[配布ファイル](https://github.com/zapabob/Strata/releases/tag/v0.11.14) ・ [English](README.md) ・ [简体中文](README.zh-CN.md) ・ [Deutsch](README.de.md) ・ [Francais](README.fr.md) ・ [Espanol](README.es.md) ・ [Portugues](README.pt-BR.md) ・ [Polski](README.pl.md)
+
+## 0.11.14 の変更点
+
+**エンジンに light-cone の bias[b] 整合を搭載**。light-cone の exact 選択が dense
+`qsa_index_kernel` と同一の式 (`sum_h ReLU(dot_h) + bias[b]`) でブロックを評価するように
+なり、bias で dense top-K に入るブロックが light-cone に剪定されないことを単体検証で
+保証しました。デバイス状態は WeightTable の QSA index bias を借用し (null 可)、
+L1 クラスタごとの `max_bias[c]` を metadata 構築時に計算。seed の検証/ブロック
+スコア、L1 中心推定、exact pass を biased スケールに統一し、空間ボール境界は
+tau 比較前に max_bias[c] を折り込みます。現行モデルは indexer bias テンソルを
+持たないため serving は null を渡し、wired 挙動は不変です。
+
+**単体確認**。qsa_parity の新セクション: 合成 bias +500 を「クラスタのドット
+スコアがほぼゼロで seed から遠いブロック」に配置 — 整合後 light-cone は
+biased dense top-K をゼロ偽陰性でカバーし、bias 持ちブロックは剪定を生き残り
+(513/2,048 kept)、null-bias 経路は no-op。全体 0 failures。
+
+**新鮮 prefill の深度ラダー (1M まで)**。同一機での実測:
+
+| 深度 | 実入力トークン | wall | tok/s |
+|---|---|---|---|
+| 131K | 123,954 | 45.3-60.4 s | 2,053-2,844 |
+| 262K | 256,962 | 262.4 s | 979.1 |
+| 524K | 514,208 | 358.2 s | 1,435.6 |
+| 1M | 1,007,475 | 918.5 s | 1,096.8 |
+
+曲線は非単調 (262K の dip) で 264K 以降は ~1,000-1,400 tok/s のプラトー。
+記録数の回答は全深度で正確。**1M が本機の実用上限** (int8 KV ~11.7 GiB + モデル
+11.5 GB + アリーナ 19.0 GB で 48 GB がほぼ満杯)。
+
+**27 フェーズのプロファイルが真のボトルネックを特定**。124K prefill
+(GPU timeline 94,708 ms) の内訳: PLE 行読み 56,070 ms (**59.2%**)、コピー待ち
+15,080 ms (**15.9%**)、MoE gemm gate/up 8,359 ms (8.8%)、QSA インデクサ
+**39 ms (0.04%)**。PLE の direct 読みは 5-7 MB/s のランダム 4 KiB 読み —
+機構はエンジン自身の警告が明示しています。
+
+**I/O モードとパイプラインの A/B: 既定が最速**。`--ple-io mmap` は 2,053 tok/s
+(26% 遅い — 文書の 40-100× は本機ストレージで非再現)、`--prefill-pipe 1` は
+1,940 tok/s (1.4× 遅い)、`--ple-io ram` は 3 回の起動失敗。**direct モードを維持**。
+
+**prefix 再利用が実測のレバー**。同一プロンプトの反復は 0.3-0.5 秒
+(123,950 トークン再利用 — **89-100×**)、`strata_prefix` pin で質問 2 以降は
+再利用 (**34×**)。ゲート: conversation cache は空き RAM がフロアを下回ると
+自己無効化 (`conversation cache off: not enough free RAM` をログで確認) —
+長文脈運用ではフロア以上の空き RAM が必要です。
+
+**gr_mix の発散防止は既に搭載済み**。ハイパー接続混合は
+`sum_c xn·sigmoid(g) / 4` — 要素ごとの重み和が ≤ 1 で、l-infinity で非拡大。
+二重確率行列の発散防止設計ノートはこの検証結果で修正されました
+(学習済み混合行列が追加するのは情報フロー改善であって発散防止ではない)。
+
+**PhotonMHC 形式検証の Windows 再現**。バンドルと同一コミットの Lean 4.36.0 で
+元ファイルを再コンパイル (exit 0、出力ゼロ) し、公理監査も再現
+(112 定理: 106 が標準公理のみ、6 が公理ゼロ、unexpected なし、sorry なし)。
+
+`releaseQualified` は false のまま、Windows Authenticode 署名もなし — 本フォークの
+全リリースと同じ誠実な土壌です。
+
+---
 
 ## 0.11.13 の変更点
 

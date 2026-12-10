@@ -1,13 +1,81 @@
-# Hakua / Strata 0.11.13
+# Hakua / Strata 0.11.14
 
-The 0.11.13 release closes the light-cone's recorded correctness gap and proves it at the
-unit level: the light-cone v2.3 selection now scores blocks exactly the way the dense
-`qsa_index_kernel` does — `sum_h ReLU(dot_h) + bias[b]` — so a block whose bias carries it
-into the dense top-K can no longer be pruned. The same release rebuilds the wired engine,
-installs it over the component (with the manifest hashes updated to match, a lesson this
-deploy taught), re-runs the RULER-style paired evaluation under non-zero-answer conditions
-(the first run's empty answers were the thinking template eating the completion budget), and
-adds the Pagoda Bench and the pelican-bicycle checks to this fork's recorded measurements.
+The 0.11.14 release ships the light-cone's bias[b] alignment in the engine — the exact
+selection now scores blocks with the same formula as the dense `qsa_index_kernel`
+(`sum_h ReLU(dot_h) + bias[b]`), unit-proven to keep the biased dense top-K with zero
+false negatives — and grounds it in a full measurement campaign: the fresh-prefill depth
+ladder to 1M on this machine, the 27-phase GPU profile that located the real bottleneck
+(the PLE row reads at 59.2%, not the QSA indexer at 0.04%), the I/O-mode and pipeline
+A/B matrix (all slower than the default, none adopted), and the prefix reuse measured at
+89-100x with its free-RAM gating found in the logs.
+
+## What changed in 0.11.14
+
+**The bias[b] alignment in the engine.** The device state borrows the WeightTable's QSA
+index bias (may be null) and owns a per-L1-cluster `max_bias[c]` computed at the metadata
+build. The seed's validation and block scores, the L1-center estimate, and the exact pass
+all live on the biased scale now; the spatial-ball bound folds `max_bias[c]` before the tau
+comparison, so every published bound — and the next step's Tier 0/1 `prev_ub` — stays
+consistent. The Lean-v30 soundness structure is untouched: the upper bound grows by the
+largest bias any member may add, and the exact scores compared against it carry the same
+`bias[b]` the dense formula would give them. The current model carries no indexer bias
+tensor, so serving passes null — the wired behaviour is unchanged, and the machinery is
+unit-proven for the models that have one.
+
+**The unit check.** `qsa_parity` gains a section that puts a synthetic +500 bias on a block
+whose cluster's dot scores sit near zero and far from the seed: the aligned light-cone
+covers the biased dense top-K with zero false negatives, the bias-carrying block survives
+the pruning (513/2,048 kept — the pruning still happens), and the null-bias path stays the
+no-op. The full `qsa_parity` run passes with 0 failures.
+
+**The fresh-prefill depth ladder to 1M.** One fresh prefill per context setting on this
+machine (the bias-aligned build, both GPUs, `--prefill auto` = the 32,768-token chunks):
+
+| context | prompt tokens | wall | tok/s |
+|---|---|---|---|
+| 131K | 123,954 | 45.3-60.4 s | 2,053-2,844 |
+| 262K | 256,962 | 262.4 s | 979.1 |
+| 524K | 514,208 | 358.2 s | 1,435.6 |
+| 1M | 1,007,475 | 918.5 s | 1,096.8 |
+
+The curve is non-monotonic (the 262K dip) and plateaus at ~1,000-1,400 tok/s past 264K.
+The record-count answers were correct at every depth. **1M is this machine's practical
+ceiling**: the int8 KV pool is ~11.7 GiB at 1M, which beside the model (11.5 GB) and the
+host expert arena (19.0 GB) leaves the 48 GB box nearly full.
+
+**The 27-phase profile located the real bottleneck.** `STRATA_PREFILL_TIMING` on the 124K
+prefill (the GPU timeline 94,708 ms): the PLE row reads 56,070 ms (**59.2%**), the copy
+waits 15,080 ms (**15.9%**), the MoE gemm gate/up 8,359 ms (8.8%), and the QSA indexer
+**39 ms (0.04%)**. The PLE direct reads measure 5-7 MB/s of random 4 KiB reads — the
+mechanism, in the engine's own warning. The indexer's two-pass scorer cannot move a 0.04%
+phase; recorded as such.
+
+**The I/O-mode and pipeline A/B: the default wins.** `--ple-io mmap` measured 2,053 tok/s
+(26% slower than the direct baseline — the documented 40-100x gain is not reproducible on
+this storage); `--prefill-pipe 1` measured 1,940 tok/s (1.4x slower on the cold prefill);
+`--ple-io ram` with the arena fallback did not start reliably in three attempts (the
+locked table + the arena fallback + the startup watchdog interact). The direct mode stays.
+
+**The prefix reuse is the measured lever.** The same prompt repeated reads back at
+0.3-0.5 s (123,950 tokens reused — 89-100x), and `strata_prefix` pins a shared haystack so
+questions 2+ reuse it (34x). The gate: the conversation cache turns itself off when the
+free RAM falls below its floor (`conversation cache off: not enough free RAM to park
+conversations` in the logs) — long-context operation needs the floor kept.
+
+**The gr_mix divergence guard was already there.** The shipped hyper-connection mix is
+`sum_c xn·sigmoid(g) / 4` — the element-wise weight sum is ≤ 1, so the mix is
+non-expansive in l-infinity and cannot amplify the streams. The doubly-stochastic-matrix
+divergence-guard design note is corrected accordingly: the guard is shipped; what a
+learned mixing matrix adds is the information-flow improvement (the mHC research's
++3.75 points is a training-time result), not the divergence prevention.
+
+**The PhotonMHC formal verification reproduced on Windows.** The same Lean 4.36.0
+commit as the bundle's Linux record re-compiled the original file (exit 0, zero output)
+and the axiom audit (112 theorems: 106 with only the standard axiom dependencies, 6 with
+none, zero unexpected, zero sorry) on this machine.
+
+`releaseQualified` stays false and Windows Authenticode signing remains absent — the same
+honest footing as every release of this fork.
 
 ## What changed in 0.11.13
 
