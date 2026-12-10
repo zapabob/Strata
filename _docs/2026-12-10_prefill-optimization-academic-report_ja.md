@@ -38,7 +38,7 @@
 - **残差構造とモデル能力**: Qwen チームの 25B-A3B × 560B トークン比較 [1] では、pre-norm 残差 (50.91) に対し mHC 静的 (52.49)、mHC 動的 (54.47)、GR (54.66) と下流ベンチマーク平均が改善することが報告されている。本研究の対象モデルの GR 更新は R_i' = R_i + s_i F(u_i) の形であり、Sinkhorn 二重確率行列による残差混合はこの経路に含まれない。
 - **PLE と split 構成**: 本フォークの実装は trunk40 (40 層) を再量子化せず分離し、PLE 約 20.5B の表を別ファイルから 1 トークン 16 行の必要時読み出しとする。12 月 6 日の記録では 2 GPU で 10,240 expert を全常駐させている [2]。
 - **prefix 再利用**: 上流の計測 (64K 文書 P100、質問 2-5) では 48.6 秒 → 0.35-0.53 秒が報告されており [3]、本研究の 89-100 倍は同機構の本実機での再現である。
-- **light-cone 選択の形式検証**: HyperPhotonTheory v31 (Lean 4.36.0、4,043 行、零誤差) と PhotonMHC (1,355 行、112 定理、標準公理のみ、本日 Windows の同一コミットで再現) が、非拡大写像による light cone 保存と exact top-K の健全性の形式的基盤を与える [4][5]。本報告の bias[b] 整合はこの健全性構造の上に構築される。
+- **light-cone 選択の形式検証**: HyperPhotonTheory v31 (Lean 4.36.0、4,043 行、零誤差) と PhotonMHC (1,355 行、112 定理、標準公理のみ、本日 Windows の同一コミットで再現) が、非拡大写像による light cone 保存と exact top-K の健全性の形式的基盤を与える [4][5]。本報告の bias[b] 整合はこの健全性構造の上に構築される。PhotonMHC は本報告の測定と同日に Zenodo で出版された (Minegishi, Ryo、Einstein Residual Equivalence for Two-Stage Warped Products: A Lean 4 Formalisation and Analytical Interpretation、Preprint、DOI: 10.5281/zenodo.25033667) [5]。
 
 ---
 
@@ -207,7 +207,7 @@ light-cone 選択が dense 選択と同一のスコア式 (Σ_h ReLU(dot_h) + bi
 2. zapabob/Strata、trunk40 split・2 GPU 測定記録 (2026-12-06): `docs/bench-results/2026-12-06-community-qwen4-trunk40-split-2gpu/README.md`
 3. zapabob/Strata、`strata_prefix` と pin=N の計測: `docs/RESEARCH_RUNS.md`
 4. HyperPhotonTheory v31 Lean 証明: `tests/hyper_photon/lean/HyperPhotonTheory_v31.lean` (Lean 4.36.0、11.8 s、exit 0)
-5. PhotonMHC 検証バンドル (2026-12-10、Windows で再検証): SHA-256 7853f810…3ec58、112 定理、標準公理のみ
+5. Minegishi, Ryo. Einstein Residual Equivalence for Two-Stage Warped Products: A Lean 4 Formalisation and Analytical Interpretation. Zenodo, 2026-12-10. Preprint. DOI: [10.5281/zenodo.25033667](https://doi.org/10.5281/zenodo.25033667). 検証バンドル: SHA-256 7853f810…3ec58、112 定理、標準公理のみ、Windows (Lean 4.36.0、同コミット) で再検証
 6. mHC 二重確率行列の発散防止設計: `tests/hyper_photon/mHC_DoublyStochastic_DivergenceGuard_ja_2026-12-10.md`
 7. de Sitter 応用設計 (レビュー済み): `tests/hyper_photon/deSitter_Application_Design_ja_2026-12-10.md`
 8. Niko1221/Strata CONTRIBUTING.md および docs/DETAILS.md (prefill パイプと PLE I/O モードの文書)
