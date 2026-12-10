@@ -1054,3 +1054,50 @@ watchdog」、#2090: ロック テーブルとアリーナの RAM 競合) のと
 - コミット a78ec38c8 を main に push、タグ v0.11.14 を push。
 - GitHub Release v0.11.14 を作成 (ソース + タグ、アセットなし — インストーラーは
   0.11.12 のままの方針を継承)。
+
+## 追記: 0.11.14 サイクルの再ビルド + コンポーネント再導入 (2026-12-10)
+
+- wired ビルドツリーの再ビルド: **154/154 ターゲット、exit 0**
+  (strata.exe 82.2MB、13:03 再リンク — 同一ソース 21e96fd4c の再現ビルド)。
+- 新ビルドをコンポーネントへ再導入 (strata.exe + strata-q4-lite.exe、
+  バックアップ: install-preservation-1210-01114)。
+- manifest 更新: 新ハッシュ c10315d5... (86,157,312 bytes)、
+  build_id: bias-aligned-q4lite-20261210-r2-sm86-sm120a。
+- 起動検証: serve READY (190s)、layer split 2 カード確認、
+  小プロンプト smoke HTTP 200 (answering ✓)。
+- 124K prefill 再測定は次の実行で実施 (本ランの結果は後続記録)。
+
+## 追記: アリーナ フォールバック状態の確定と復元条件 (2026-12-10)
+
+### 状態
+
+- 再導入エンジン (13:03 ビルド) は起動・回答とも正常 (smoke HTTP 200)。
+- ただし **expert アリーナ (19.08 GiB) がロードできず mmap-experts フォールバック中**:
+  「not enough RAM for the expert arena (19.08 GiB needed, 10.06 GiB available)」
+  → expert がモデル ファイルからストリーミングされ、124K prefill は 295.8 tok/s
+  (最適構成の 2,790 tok/s から 9.4× 減速)。
+- 起動時の空き RAM が 16.3 GB (他アプリケーション: msedge 群 ~2.9 GB、Cursor 1.0、
+  vmmemWSL 1.0、Gemini 0.6 等が占有) でアリーナ必要量 19.08 GiB に届かない。
+
+### 復元条件 (ユーザー操作)
+
+- **他アプリケーションを終了して起動時の空き RAM を ~20 GB 以上にする**と、
+  アリーナがロードされ 2,790 tok/s 構成が復元する。
+- (参考: 昨日の測定時は空き RAM が十分ありアリーナ ロード成功 — expert cache
+  ヒット 99% で確認済み。)
+
+### フォールバック状態での実測 (記録)
+
+- 124K prefill: 295.8 tok/s (419.2s) — 回答は正答 "6029" (品質は維持、速度のみ低下)
+- smoke: HTTP 200 (応答正常)
+- この状態でもシステムは動作するが、prefill 重視のワークロードでは
+  アリーナ ロード状態を推奨。
+
+### この状態からの学び
+
+- **アリーナ フォールバックの検出はエンジン ログで可能**:
+  "not enough RAM for the expert arena" + "experts via mmap" + 
+  "WARNING: N of the M borrowed slots have no RAM copy"
+- 起動時の空き RAM がアリーナ必要量 (19.08 GiB) を下回ると
+  自動フォールバックし、prefill が ~9× 遅くなる。
+- 長文脈・prefill 重視の運用では起動前の RAM 確認が必須。
