@@ -29,14 +29,19 @@ the pruning (513/2,048 kept — the pruning still happens), and the null-bias pa
 no-op. The full `qsa_parity` run passes with 0 failures.
 
 **The fresh-prefill depth ladder to 1M.** One fresh prefill per context setting on this
-machine (the bias-aligned build, both GPUs, `--prefill auto` = the 32,768-token chunks):
+machine — the model: **Qwen4-35B-A3B-Uncensored-v2-AD Q4_K_M** (trunk40 split + PLE ~20.5B,
+layer split across both GPUs, `--prefill auto` = the 32,768-token chunks):
 
-| context | prompt tokens | wall | tok/s |
-|---|---|---|---|
-| 131K | 123,954 | 45.3-60.4 s | 2,053-2,844 |
-| 262K | 256,962 | 262.4 s | 979.1 |
-| 524K | 514,208 | 358.2 s | 1,435.6 |
-| 1M | 1,007,475 | 918.5 s | 1,096.8 |
+| context | prompt tokens | prefill wall | prefill tok/s | decode tok/s |
+|---|---|---|---|---|
+| 131K | 123,954 | 45.3-60.4 s | 2,053-2,844 | 86-104 (drafting) |
+| 262K | 256,962 | 262.4 s | 979.1 | (short-answer runs) |
+| 524K | 514,208 | 358.2 s | 1,435.6 | (short-answer runs) |
+| 1M | 1,007,475 | 918.5 s | 1,096.8 | (short-answer runs) |
+
+The decode column is the drafting-assisted generation rate measured at 131K (86-104 tok/s
+across the runs); the deeper rows' answers were single short strings, so their decode rates
+are not comparable and are marked as such.
 
 The curve is non-monotonic (the 262K dip) and plateaus at ~1,000-1,400 tok/s past 264K.
 The record-count answers were correct at every depth. **1M is this machine's practical
