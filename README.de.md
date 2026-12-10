@@ -1,4 +1,4 @@
-# Hakua / Strata 0.11.14
+# Hakua / Strata 0.11.15
 
 > Diese Ubersetzung ist eine Zusammenfassung. Die vollstandigen Anderungen stehen im [englischen README](README.md).
 
@@ -22,4 +22,4 @@ Authenticode-Signatur - der ehrliche Stand jedes Fork-Releases.
 Laufende Anfragen abschlieen, Strata uber den Infobereich beenden und die SHA-256-
 Prufsumme vergleichen.
 
-[Release files](https://github.com/zapabob/Strata/releases/tag/v0.11.14) - [English](README.md) - [日本語](README.ja.md) - [Installationsanleitung](docs/HAKUA_INSTALL.md)
+[Release files](https://github.com/zapabob/Strata/releases/tag/v0.11.15) - [English](README.md) - [日本語](README.ja.md) - [Installationsanleitung](docs/HAKUA_INSTALL.md)

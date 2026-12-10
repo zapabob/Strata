@@ -1,4 +1,4 @@
-# Hakua / Strata 0.11.14
+# Hakua / Strata 0.11.15
 
 > To tumaczenie jest streszczeniem. Pelne zmiany znajdziesz w [README po angielsku](README.md).
 
@@ -20,4 +20,4 @@ uczciwa podstawa co w kazdym wydaniu tego forka.
 
 Zakoncz biezace zadania, zamknij Strate z zasobnika i porownaj sume SHA-256.
 
-[Release files](https://github.com/zapabob/Strata/releases/tag/v0.11.14) - [English](README.md) - [日本語](README.ja.md) - [Poradnik instalacji](docs/HAKUA_INSTALL.md)
+[Release files](https://github.com/zapabob/Strata/releases/tag/v0.11.15) - [English](README.md) - [日本語](README.ja.md) - [Poradnik instalacji](docs/HAKUA_INSTALL.md)

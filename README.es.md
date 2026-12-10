@@ -1,4 +1,4 @@
-# Hakua / Strata 0.11.14
+# Hakua / Strata 0.11.15
 
 > Esta traduccion es un resumen. Los cambios completos estan en el [README en ingles](README.md).
 
@@ -20,4 +20,4 @@ sigue en false; sin firma Authenticode de Windows - la misma base honesta de cad
 
 Termina las solicitudes en curso, cierra Strata desde la bandeja y compara la suma SHA-256.
 
-[Release files](https://github.com/zapabob/Strata/releases/tag/v0.11.14) - [English](README.md) - [日本語](README.ja.md) - [Guia de instalacion](docs/HAKUA_INSTALL.md)
+[Release files](https://github.com/zapabob/Strata/releases/tag/v0.11.15) - [English](README.md) - [日本語](README.ja.md) - [Guia de instalacion](docs/HAKUA_INSTALL.md)

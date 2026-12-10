@@ -1,4 +1,4 @@
-# Hakua / Strata 0.11.14
+# Hakua / Strata 0.11.15
 
 > Cette traduction est un resume. Les changements complets sont dans le [README anglais](README.md).
 
@@ -21,4 +21,4 @@ Authenticode Windows - la meme base honnete que chaque release de ce fork.
 Terminez les requetes en cours, quittez Strata via la zone de notification et comparez l'empreinte
 SHA-256.
 
-[Release files](https://github.com/zapabob/Strata/releases/tag/v0.11.14) - [English](README.md) - [日本語](README.ja.md) - [Guide d'installation](docs/HAKUA_INSTALL.md)
+[Release files](https://github.com/zapabob/Strata/releases/tag/v0.11.15) - [English](README.md) - [日本語](README.ja.md) - [Guide d'installation](docs/HAKUA_INSTALL.md)

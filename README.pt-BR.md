@@ -1,4 +1,4 @@
-# Hakua / Strata 0.11.14
+# Hakua / Strata 0.11.15
 
 > Esta traducao e um resumo. As mudancas completas estao no [README em ingles](README.md).
 
@@ -20,4 +20,4 @@ Windows - a mesma base honesta de todo release deste fork.
 
 Conclua as solicitacoes em andamento, feche o Strata pela bandeja e compare o hash SHA-256.
 
-[Release files](https://github.com/zapabob/Strata/releases/tag/v0.11.14) - [English](README.md) - [日本語](README.ja.md) - [Guia de instalacao](docs/HAKUA_INSTALL.md)
+[Release files](https://github.com/zapabob/Strata/releases/tag/v0.11.15) - [English](README.md) - [日本語](README.ja.md) - [Guia de instalacao](docs/HAKUA_INSTALL.md)

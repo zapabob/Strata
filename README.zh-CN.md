@@ -1,4 +1,4 @@
-# Hakua / Strata 0.11.14
+# Hakua / Strata 0.11.15
 
 > 本翻译为摘要。完整变更请参阅[英文 README](README.md)。
 
@@ -18,4 +18,4 @@ A/B 矩阵 (全部慢于默认值，均未采用)，以及实测 89-100× 的 pr
 
 结束进行中的请求，从托盘退出 Strata，并核对 SHA-256 校验值。
 
-[Release files](https://github.com/zapabob/Strata/releases/tag/v0.11.14) - [English](README.md) - [日本語](README.ja.md) - [安装指南](docs/HAKUA_INSTALL.md)
+[Release files](https://github.com/zapabob/Strata/releases/tag/v0.11.15) - [English](README.md) - [日本語](README.ja.md) - [安装指南](docs/HAKUA_INSTALL.md)

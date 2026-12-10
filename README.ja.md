@@ -1,10 +1,10 @@
-# Hakua / Strata 0.11.14
+# Hakua / Strata 0.11.15
 
 > この訳は概要です。変更点の全容は [英語版 README](README.md) を参照してください。
 
 Hakua は Windows 向け [Strata](https://github.com/Niko1221/Strata) フォークです。対応するローカルモデルでチャット、ファイル分析、エージェント作業ができます。デスクトップアプリと Terminal はモデル ライブラリを共有します。
 
-[配布ファイル](https://github.com/zapabob/Strata/releases/tag/v0.11.14) ・ [English](README.md) ・ [简体中文](README.zh-CN.md) ・ [Deutsch](README.de.md) ・ [Francais](README.fr.md) ・ [Espanol](README.es.md) ・ [Portugues](README.pt-BR.md) ・ [Polski](README.pl.md)
+[配布ファイル](https://github.com/zapabob/Strata/releases/tag/v0.11.15) ・ [English](README.md) ・ [简体中文](README.zh-CN.md) ・ [Deutsch](README.de.md) ・ [Francais](README.fr.md) ・ [Espanol](README.es.md) ・ [Portugues](README.pt-BR.md) ・ [Polski](README.pl.md)
 
 ## 0.11.14 の変更点
 
@@ -36,6 +36,38 @@ Q4_K_M** (trunk40 split + PLE ~20.5B、2 GPU レイヤー分割、`--prefill aut
 decode 列は 131K で実測した draft 支援生成レート (複数回で 86-104 tok/s)。
 深い行の回答は単一短文字列のため decode レートは比較不能 — その旨を明記。
 
+**サーブ コンテキスト依存 (第 2 ラダー、1M コンテキスト サーブ 1 台)**。
+同一の `--context 1048576` サーブで全 4 深度、各 1 回の新鮮 prefill、
+decode は厳密なキャッシュ済み prefix 法、PPL プロキシは serve 自身の
+トークン logprobs から:
+
+| 深度 | prompt tokens | prefill tok/s | decode tok/s | PPL プロキシ |
+|---|---|---|---|---|
+| 125K | 125,436 | 869.9 (コールド) / ~1,324 (ウォーム) | 10.9 | 1.290 |
+| 262K | 256,962 | 1,352.0 | 11.5 | 1.233 |
+| 524K | 514,208 | 1,287.1 | 9.2 | 1.325 |
+| 1M | 1,007,475 | 1,091.6 | 20.4 | 1.234 |
+
+prefill 速度は深度だけでなく**サーブのコンテキスト設定に依存**する: 同一
+~125K プロンプトが 128K コンテキスト サーブでは 2,738-2,844 tok/s、1M サーブ
+では 869.9 (コールド) / ~1,324 (ウォーム)。256K サーブで見えた 262K の dip
+(979.1) は 1M サーブで再現せず (1,352.0)。1M 点は 1M サーブ間で 0.4% で再現
+(1,091.6 vs 1,096.8)。ラダー比較は同一サーブ構成内でのみ有効。
+
+厳密 decode 法: 220 語 essay の wall から max_tokens=1 のキャッシュ読み戻し
+wall を差し引く (トークン数は serve の usage)。ストリーム チャンク計時は
+クライアント バッファリングがチャンクを融合するため棄却 (クロス チェック
+3/4 が負値)。数値は RAM 天井 (利用可能 1.1-3.0 GiB、conversation cache 無効)
+の 1M サーブ レジーム。PPL プロキシ (貪欲継続の logprobs、96 トークン) は
+深度不変の 1.23-1.32 — 深度による品質ドリフトは測定されず。prompt NLL は
+エンジン拡張が必要なため未測定。
+
+**リリース ビルドでの品質ベンチ (α=0)**。~125K トークンの植え直し針は
+5/5 hit、multihop 合計 (4,711 + 8,292 = 13,003) は完全一致。ペリカン自転車
+は 5 点形式を満たし、パゴダは 6 セクション構造を満たしたが語数宣言は不成立
+(宣言 104 vs 実際 129 — モデルのカウント限界として記録)。生成 logprobs は
+`logprobs: true` 要求で返却される。
+
 曲線は非単調 (262K の dip) で 264K 以降は ~1,000-1,400 tok/s のプラトー。
 記録数の回答は全深度で正確。**1M が本機の実用上限** (int8 KV ~11.7 GiB + モデル
 11.5 GB + アリーナ 19.0 GB で 48 GB がほぼ満杯)。
@@ -60,6 +92,14 @@ decode 列は 131K で実測した draft 支援生成レート (複数回で 86-
 `sum_c xn·sigmoid(g) / 4` — 要素ごとの重み和が ≤ 1 で、l-infinity で非拡大。
 二重確率行列の発散防止設計ノートはこの検証結果で修正されました
 (学習済み混合行列が追加するのは情報フロー改善であって発散防止ではない)。
+
+**mHC 縮小混合 (opt-in、既定は変更なし)**。`STRATA_HC_SHRINK` はゲート混合を
+無重加权平均へブレンドします (s' = (1-α)s + αm) — 要素ごとの合計重み和は全 α
+で ≤ 1 を維持し、非拡大性を厳密に保存。α=0 はバイト同一。同一 200 問 GSM8K /
+240 問 MMLU の 3 変数 paired A/B: baseline 96.5%、shrink-025 97.5%、shrink-050
+97.0% (Wilson 95% CI は重複、McNemar p=0.625)、MMLU は zero-shot letter 制約下
+で 51.25% / 48.75% / 47.50%。**α=0 を推奨既定のまま**。隠れ状態コサイン デバッグ
+(`STRATA_HC_COS_DEBUG=1`) が呼び出しごとに元混合 vs 縮小混合のコサインを記録。
 
 **PhotonMHC 形式検証の Windows 再現**。バンドルと同一コミットの Lean 4.36.0 で
 元ファイルを再コンパイル (exit 0、出力ゼロ) し、公理監査も再現

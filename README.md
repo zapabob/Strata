@@ -1,6 +1,6 @@
-# Hakua / Strata 0.11.14
+# Hakua / Strata 0.11.15
 
-The 0.11.14 release ships the light-cone's bias[b] alignment in the engine — the exact
+The 0.11.15 release ships the opt-in mHC shrinkage mixing (the non-expansive divergence guard), the hidden-state cosine debug instrumentation, and the final measurement campaign: the quality benches, the 3-variant paired A/B, the serving-context-dependence finding, and the depth-invariant PPL proxy.
 selection now scores blocks with the same formula as the dense `qsa_index_kernel`
 (`sum_h ReLU(dot_h) + bias[b]`), unit-proven to keep the biased dense top-K with zero
 false negatives — and grounds it in a full measurement campaign: the fresh-prefill depth
@@ -43,6 +43,38 @@ The decode column is the drafting-assisted generation rate measured at 131K (86-
 across the runs); the deeper rows' answers were single short strings, so their decode rates
 are not comparable and are marked as such.
 
+**The serving-context dependence (the second ladder, one 1M-context serve).** All four
+depths on a single `--context 1048576` serve, one fresh prefill each, the decode via the
+strict cached-prefix method and the PPL proxy from the serve's own per-token logprobs:
+
+| depth | prompt tokens | prefill tok/s | decode tok/s | PPL proxy |
+|---|---|---|---|---|
+| 125K | 125,436 | 869.9 (cold) / ~1,324 (warm) | 10.9 | 1.290 |
+| 262K | 256,962 | 1,352.0 | 11.5 | 1.233 |
+| 524K | 514,208 | 1,287.1 | 9.2 | 1.325 |
+| 1M | 1,007,475 | 1,091.6 | 20.4 | 1.234 |
+
+The prefill rate depends on the serving context, not just the depth: the same ~125K
+prompt measured 2,738-2,844 tok/s on a 128K-context serve but 869.9 cold / ~1,324 warm
+on the 1M serve, and the 262K dip (979.1 on a 256K serve) did not reproduce on the 1M
+serve (1,352.0). The 1M point reproduces across 1M serves at 0.4% (1,091.6 vs 1,096.8).
+Ladder comparisons are valid within one serving configuration only.
+
+The strict decode method: the 220-word essay's wall minus the max_tokens=1 cached-read
+wall, the tokens from the serve's usage; the streaming chunk window was rejected (the
+client buffering merges chunks, 3 of 4 cross-checks negative). These are the 1M-serve
+regime numbers with the box at its RAM ceiling (1.1-3.0 GiB available, the conversation
+cache off). The PPL proxy (the greedy continuation's logprobs, 96 tokens) is
+depth-invariant at 1.23-1.32 — no measurable quality drift with depth. The prompt NLL
+needs the engine extension and is not measured.
+
+**The quality benches on the release build (alpha=0).** The planted-needle retrieval at
+~125K tokens hit 5/5 needles and the multihop total (4,711 + 8,292 = 13,003) was exact;
+the pelican-on-a-bicycle answer met the 5-point format; the pagoda answer met the
+6-section structure but missed its word-count declaration (104 stated vs 129 actual —
+recorded as the model's counting limit). The generation logprobs are returned when
+requested (`logprobs: true`).
+
 The curve is non-monotonic (the 262K dip) and plateaus at ~1,000-1,400 tok/s past 264K.
 The record-count answers were correct at every depth. **1M is this machine's practical
 ceiling**: the int8 KV pool is ~11.7 GiB at 1M, which beside the model (11.5 GB) and the
@@ -73,6 +105,15 @@ non-expansive in l-infinity and cannot amplify the streams. The doubly-stochasti
 divergence-guard design note is corrected accordingly: the guard is shipped; what a
 learned mixing matrix adds is the information-flow improvement (the mHC research's
 +3.75 points is a training-time result), not the divergence prevention.
+
+**The mHC shrinkage mixing (opt-in, the release default unchanged).** `STRATA_HC_SHRINK`
+blends the gated stream mix toward the unweighted stream mean, s' = (1-α)s + αm — the
+combined per-element weight sum stays ≤ 1 for every α, so the non-expansive property is
+preserved exactly; α=0 is byte-identical. The 3-variant paired A/B on the same 200 GSM8K
+and 240 MMLU questions: baseline 96.5%, shrink-025 97.5%, shrink-050 97.0% (the Wilson
+95% CIs overlap; the McNemar p=0.625), MMLU 51.25% / 48.75% / 47.50% under the zero-shot
+letter constraint. α=0 stays the recommended default; the hidden-state cosine debug
+(`STRATA_HC_COS_DEBUG=1`) logs the original-vs-mixed cosine per call.
 
 **The PhotonMHC formal verification reproduced on Windows.** The same Lean 4.36.0
 commit as the bundle's Linux record re-compiled the original file (exit 0, zero output)

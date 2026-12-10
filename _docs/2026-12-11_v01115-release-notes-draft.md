@@ -38,7 +38,20 @@ McNemar p=0.625 (有意差なし)。α=0 推奨のまま。MMLU は zero-shot le
 
 ### デコード ラダー (1M コンテキスト サーブ、キャッシュ済み prefix の厳密法)
 
-(数値確定後に記入: 125K/262K/524K/1M の decode tok/s)
+| 深度 | decode tok/s | PPL プロキシ |
+|---|---|---|
+| 125K | 10.9 | 1.290 |
+| 262K | 11.5 | 1.233 |
+| 524K | 9.2 | 1.325 |
+| 1M | 20.4 | 1.234 |
+
+- 厳密法: essay wall − max_tokens=1 キャッシュ読み戻し wall、トークンは serve
+  実測 usage。ストリーム チャンク計時はクライアント バッファリングで破綻
+  (クロス チェック 3/4 負値) のため棄却。
+- 数値は RAM 天井レジーム (利用可能 1.1-3.0 GiB、conversation cache 無効)。
+- PPL プロキシ (貪欲継続 96 トークンの serve logprobs、exp(-mean lp)) は
+  **深度不変の 1.23-1.32** — 深度による品質ドリフトは測定されず。
+- logprobs は `logprobs: true` 要求で返却されることを実測確認。
 
 ### prefill ラダー (1M サーブ、新鮮 prefill、全点実測)
 
