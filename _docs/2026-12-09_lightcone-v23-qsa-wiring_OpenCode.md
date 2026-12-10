@@ -1255,3 +1255,50 @@ strata_prefix pin 付きで送信:
 
 - 以前の RULER 評価の期待値 "13503" は誤り: 4,711 + 8,292 = **13,003** が正。
   針コード "13503" の検出は数字の偶然一致だった。以後の期待値は 13,003 を使用。
+
+## 追記: Hakua チャットが表示されない原因の診断完了 (2026-12-10)
+
+### 根本原因
+
+**デスクトップ アプリの native control にモデルが登録されていない**:
+
+- `capabilities.hakuaChatbot: True` (hakua-chatbot.enabled マーカーあり → ボタン自体はレンダリングされる)
+- `defaultId: ""` (空) / `instances: []` (空) → **ネイティブ モデル インスタンスがゼロ**
+- Sidebar L208 の disabled 条件: `hakuaOpening || (!current && nativeCurrent?.status !== 'ready')`
+  - `nativeCurrent = undefined` (instances 空) → `!current && undefined !== 'ready'` = true
+  - チャット セッションが開かれていない場合 → **disabled = true**
+- 8081 の serve はベンチマーク用に CLI から直接起動したもので、
+  デスクトップ アプリの native control には登録されない
+
+### 復元手順 (ユーザー操作)
+
+デスクトップ アプリの **Models 画面からモデルをロード**すれば
+`instances` に登録され、Hakua ボタンが有効化される。
+(native control が起動したエンジンのみが Hakua チャットの対象)
+
+### 備考
+
+- `/api/native` エンドポイントはエンジン ステータス待ちでタイムアウトすることがある
+  (エンジンがビジーの場合)。`/api/health` は即応する。
+- Hakua チャットは `mode: 'app'` でローカル参照 control を要求するため、
+  CLI 起動のエンジンでは `403: Open native memory chat in the local Strata app` が返る。
+
+## 追記: エンジン チューニングの凍結判断 (2026-12-10)
+
+### 判断
+
+v0.11.14 の実測データが最適化の終着点を裏付けた:
+
+- QSA/光円錐選択: インデクサ 0.04% (39 ms)・QSA attention 1.2%・VRAM ヒット 99.95%・
+  bias[b] 整合と zero-false-negative 単体検証完了 — これ以上の削減は全体時間 1% 未満
+- I/O・パイプライン・mHC: mmap (-26%)、pipe (1.4×悪化)、ple-io ram (48GB 競合)、
+  mHC shrink-050 A/B まで潰して「現行デフォルトが最適」と確定
+- 容量の天井: 1M コンテキストで 42.2 GB / 48 GB — 物理メモリの限界
+
+**エンジン内部のチューニングをここで凍結 (リリース固定)。**
+
+### 残るテーマ (別軸、エンジン微調整ではない)
+
+1. int8 KV プール (11.7 GiB) の保持容量縮小 — PHOTON 型の粗視化圧縮や
+   KV 低ビット化 (精度トレードオフの世界)
+2. 論文・再現ベンチマークと紐づけた安定版パッケージ化 (releaseQualified 周り)
