@@ -109,11 +109,17 @@ learned mixing matrix adds is the information-flow improvement (the mHC research
 **The mHC shrinkage mixing (opt-in, the release default unchanged).** `STRATA_HC_SHRINK`
 blends the gated stream mix toward the unweighted stream mean, s' = (1-α)s + αm — the
 combined per-element weight sum stays ≤ 1 for every α, so the non-expansive property is
-preserved exactly; α=0 is byte-identical. The 3-variant paired A/B on the same 200 GSM8K
-and 240 MMLU questions: baseline 96.5%, shrink-025 97.5%, shrink-050 97.0% (the Wilson
-95% CIs overlap; the McNemar p=0.625), MMLU 51.25% / 48.75% / 47.50% under the zero-shot
-letter constraint. α=0 stays the recommended default; the hidden-state cosine debug
-(`STRATA_HC_COS_DEBUG=1`) logs the original-vs-mixed cosine per call.
+preserved exactly; α=0 is byte-identical. A wiring bug shipped the blend only in the
+`STRATA_GR_UNFUSED=1` A/B arm, so the first 3-variant run measured three α=0 configs and
+was retracted; the blend now lives in the production fused kernel (`gr_upmix`,
+gr_parity 0 failures). The real paired A/B on the same 200 GSM8K and 240 MMLU questions:
+GSM8K 96.5% → 99.0% (α=0.25) / 98.0% (α=0.5) — no baseline question lost, the McNemar
+p=0.0625/0.25 (not significant, strictly non-negative); **MMLU 51.25% → 47.92% / 47.08%
+— a significant decline, the McNemar p=0.0386/0.0063**. The hidden-state cosine (the
+production path, 10,034,480 tokens per α) measures the direction tilt: 1.0 exact at α=0
+(the self-test), 0.9818 at α=0.25, 0.9556 at α=0.5. **α=0 stays the recommended default**;
+the shrinkage remains opt-in with its measured MMLU trade-off, and the hidden-state
+cosine debug (`STRATA_HC_COS_DEBUG=1`) logs the original-vs-mixed cosine per call.
 
 **The PhotonMHC formal verification reproduced on Windows.** The same Lean 4.36.0
 commit as the bundle's Linux record re-compiled the original file (exit 0, zero output)
