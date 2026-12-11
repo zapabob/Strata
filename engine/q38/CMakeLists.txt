@@ -1,3 +1,10 @@
+# Standalone companion for Control's qwen38_dense runner. The integrated
+# engine still uses the library target when this directory is added below it.
+cmake_minimum_required(VERSION 3.24)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  project(strata_q38_runner LANGUAGES C CXX CUDA)
+  set(Q38_STANDALONE ON)
+endif()
 # Dense Q38 CUDA engine in the fork's dedicated area of the official engine
 # tree.  Built only when STRATA_ENABLE_Q38 is on and linked into `strata`'s
 # family switch (engine/src/program/generate.cpp).
@@ -73,7 +80,16 @@ target_compile_options(strata_q38_kv PRIVATE
   $<$<COMPILE_LANGUAGE:CXX>:/std:c++17>)
 
 # The entry point itself: strata::qwen38::run(int,char**).
-add_library(strata_q38 STATIC ${Q38_SRC}/engine.cu)
+if(Q38_STANDALONE)
+  add_executable(strata_q38 src/engine.cu)
+  set_target_properties(strata_q38 PROPERTIES OUTPUT_NAME "strata-q38")
+  target_compile_definitions(strata_q38 PRIVATE STRATA_Q38_STANDALONE=1)
+  add_executable(q38_hardware_test EXCLUDE_FROM_ALL src/hardware_test.cu)
+  target_link_libraries(q38_hardware_test PRIVATE strata_q38_kv psapi)
+  set_target_properties(q38_hardware_test PROPERTIES CUDA_ARCHITECTURES "${Q38_CUDA_ARCHS}")
+else()
+  add_library(strata_q38 STATIC src/engine.cu)
+endif()
 target_link_libraries(strata_q38 PUBLIC strata_q38_kv psapi)
 set_target_properties(strata_q38 PROPERTIES CUDA_ARCHITECTURES "${Q38_CUDA_ARCHS}")
 target_compile_definitions(strata_q38 PUBLIC STRATA_ENABLE_Q38=1)

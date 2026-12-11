@@ -1,4 +1,9 @@
-exec((__import__('pathlib').Path(__file__).parent/'apply-shared.py').read_text().split("append('src/lib/format.ts'")[0])
+from pathlib import Path
+
+# Load only the helpers. The rest of apply-shared.py makes independent changes.
+shared = {"__file__": __file__}
+exec(Path(__file__).with_name("apply-shared.py").read_text().split("append('src/lib/format.ts'")[0], shared)
+root, edit, append = shared["root"], shared["edit"], shared["append"]
 p=root/'src/screens/Tuning.tsx';s=p.read_text();s=s.replace("import { ModelPicker, ModelAction } from '../components/ModelCatalog';", "import { formatModelName } from '../lib/format';\nimport { AutoTune } from '../components/AutoTune';")
 s=s.replace('DemoTest, PerformancePreview, TuningDials','DemoTest, PerformancePreview')
 s=s.replace("import type { ModelVariant } from '../lib/types';\n",'');s=s.replace('ActionError, Btn, Dialog, Field, Icon, Seg, Select','ActionError, Btn, Dialog, ErrorNotice, Icon, Select');s=s.replace('useStore, setConfigDraft','go, useStore, setConfigDraft');s=s.replace("  const [pickerOpen, setPickerOpen] = useState(false);\n  const [picked, setPicked] = useState<ModelVariant | null>(null);", "  const [tuneOpen,setTuneOpen]=useState(false);\n  const [unsupported,setUnsupported]=useState(false);")

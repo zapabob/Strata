@@ -39,7 +39,7 @@ const bundle = await build({
 });
 let browserPromise;
 after(async()=>{if(browserPromise)await browserPromise.then(b=>b.close(),()=>{});});
-async function fixture(t,{backend='Automatic',loaded=null,native=null}={}) {
+async function fixture(t,{backend='Automatic',loaded=null,native=null,served=backend!=='Automatic'}={}) {
   const env={...process.env};
   if(process.env.STRATA_TEST_WINDOWS_PROFILE){env.USERPROFILE=process.env.STRATA_TEST_WINDOWS_PROFILE;delete env.HOME;}
   browserPromise??=chromium.launch({executablePath:testBrowserExecutable(),headless:true,env,timeout:TEST_BROWSER_LAUNCH_TIMEOUT_MS,args:['--disable-gpu','--disable-background-networking','--disable-component-update','--no-first-run']});
@@ -49,24 +49,26 @@ async function fixture(t,{backend='Automatic',loaded=null,native=null}={}) {
   await page.route(/^https?:/,r=>r.abort());
   await page.route('http://127.0.0.1/',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><div id="root"></div>'}));
   await page.goto('http://127.0.0.1/');
-  await page.evaluate(({backend,loaded,native})=>{
+  await page.evaluate(({backend,loaded,native,served})=>{
     window.__selections=[];window.__loads=[];
     window.__native=native;window.__nativeLoads=[];window.__nativeSelections=[];
     window.__state={activeSession:'chat-one',remoteModel:null,streaming:false,hardware:null,
       engine:{beginner:{contextLength:'32K'},expert:[{id:'runtime.backend',value:backend}]},
       providers:{connections:[{id:'remote',name:'Provider',models:[{id:'api',name:'Remote API'}]}]},
-      library:{mode:'real',loaded,current:'local',variants:[{id:'local',name:'Imported model',family:'Imported family',local:{path:'fixture.gguf'},quant:'Q4_K_M',state:loaded?'loaded':'installed',diskGb:1,contextMax:32768,ramClass:{minGb:1,maxGb:2}}]}};
-  },{backend,loaded,native});
+      library:{mode:'real',served:served?[{id:'local',servedAt:'2026-01-01T00:00:00Z'}]:[],loaded,current:'local',variants:[{id:'local',name:'Imported model',family:'Imported family',local:{path:'fixture.gguf'},quant:'Q4_K_M',state:loaded?'loaded':'installed',diskGb:1,contextMax:32768,ramClass:{minGb:1,maxGb:2}}]}};
+  },{backend,loaded,native,served});
   await page.addScriptTag({content:bundle.outputFiles[0].text});
   return page;
 }
+const apiTab=p=>p.getByRole('menuitemradio',{name:'API',exact:true}).click();
+const localTab=p=>p.getByRole('menuitemradio',{name:'Local server',exact:true}).click();
 const open=p=>p.getByRole('button',{name:/^Choose model:/}).click();
 for(const backend of ['PrismML','TurboQuant']) {
   test(`${backend}: loaded local -> remote API -> same local without reloading`,async t=>{
     const p=await fixture(t,{backend,loaded:'local'});
-    await open(p);await p.getByRole('menuitemradio',{name:/Remote API/}).click();
+    await open(p);await apiTab(p);await p.getByRole('menuitemradio',{name:/Remote API/}).click();
     await p.getByRole('button',{name:'Choose model: Remote API'}).waitFor();
-    await open(p);await p.getByRole('menuitemradio',{name:/Imported family/}).click();
+    await open(p);await localTab(p);await p.getByRole('menuitemradio',{name:/Imported family/}).click();
     await p.getByRole('button',{name:'Choose model: Imported model'}).waitFor();
     assert.deepEqual(await p.evaluate(()=>window.__selections),[{connectionId:'remote',modelId:'api'},null]);
     assert.deepEqual(await p.evaluate(()=>window.__loads),[]);
@@ -81,15 +83,15 @@ for(const backend of ['PrismML','TurboQuant']) {
   });
 }
 test('Automatic does not offer an unloaded generic import',async t=>{
-  const p=await fixture(t);await open(p);
+  const p=await fixture(t);await open(p);await localTab(p);
   assert.equal(await p.getByRole('menuitemradio',{name:/Imported family/}).count(),0);
-  await p.getByRole('menuitemradio',{name:/Remote API/}).click();await open(p);
+  await apiTab(p);await p.getByRole('menuitemradio',{name:/Remote API/}).click();await open(p);await localTab(p);
   assert.equal(await p.getByRole('menuitemradio',{name:/Imported family/}).count(),0);
   assert.deepEqual(await p.evaluate(()=>window.__loads),[]);
 });
 test('a loaded import remains reachable when the next-load backend setting is Automatic',async t=>{
   const p=await fixture(t,{loaded:'local'});await open(p);
-  await p.getByRole('menuitemradio',{name:/Remote API/}).click();await open(p);
+  await apiTab(p);await p.getByRole('menuitemradio',{name:/Remote API/}).click();await open(p);await localTab(p);
   await p.getByRole('menuitemradio',{name:/Imported family/}).click();
   await p.getByRole('button',{name:'Choose model: Imported model'}).waitFor();
   assert.deepEqual(await p.evaluate(()=>window.__loads),[]);
@@ -102,8 +104,8 @@ const nativeFixture = {
 };
 test('installed Q38 remains in the picker with another native model loaded and switches only after readiness', async t=>{
   const p=await fixture(t,{native:nativeFixture});
-  await open(p);await p.getByRole('menuitemradio',{name:/Remote API/}).click();
-  await open(p);await p.getByRole('menuitem',{name:/Q38 test/}).click();
+  await open(p);await apiTab(p);await p.getByRole('menuitemradio',{name:/Remote API/}).click();
+  await open(p);await localTab(p);await p.getByRole('menuitem',{name:/Q38 test/}).click();
   await p.getByRole('status').waitFor();
   await p.getByRole('button',{name:'Choose model: Remote API'}).waitFor();
   assert.deepEqual(await p.evaluate(()=>window.__nativeSelections),[]);
@@ -115,11 +117,21 @@ test('installed Q38 remains in the picker with another native model loaded and s
 });
 test('a failed Q38 load shows the error without clearing the chat routing choice', async t=>{
   const p=await fixture(t,{native:nativeFixture});
-  await open(p);await p.getByRole('menuitemradio',{name:/Remote API/}).click();
-  await open(p);await p.getByRole('menuitem',{name:/Q38 test/}).click();
+  await open(p);await apiTab(p);await p.getByRole('menuitemradio',{name:/Remote API/}).click();
+  await open(p);await localTab(p);await p.getByRole('menuitem',{name:/Q38 test/}).click();
   await p.getByRole('status').waitFor();
   await p.evaluate(()=>window.__finishNative(false));
   assert.equal(await p.getByRole('alert').innerText(),'Model load failed');
   assert.deepEqual(await p.evaluate(()=>window.__nativeSelections),[]);
   await p.getByRole('button',{name:'Choose model: Remote API'}).waitFor();
+});
+
+test('an unserved or forgotten GGUF stays out of the picker even with an explicit backend',async t=>{
+  const p=await fixture(t,{backend:'PrismML',served:false,native:{...nativeFixture,forgotten:['q38']}});
+  await open(p);
+  assert.equal(await p.getByRole('menuitemradio',{name:/Imported family/}).count(),0);
+  assert.equal(await p.getByRole('menuitem',{name:/Q38 test/}).count(),0);
+  assert.equal(await p.getByRole('menuitemradio',{name:/Remote API/}).count(),0);
+  await apiTab(p);
+  assert.equal(await p.getByRole('menuitemradio',{name:/Remote API/}).count(),1);
 });

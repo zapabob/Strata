@@ -9,6 +9,7 @@ import { Select } from './ui';
  * two, so the line under the controls says it for the model that is loaded now.
  */
 interface CompactionView {
+  compactTo20: boolean;
   choice: { thresholdRatio: number | null; headroomFraction: number | null };
   effective: { thresholdRatio: number; headroomFraction: number };
   defaults: { thresholdRatio: number; headroomFraction: number };
@@ -32,7 +33,7 @@ export function CompactionSetting() {
     return () => { alive = false; };
   }, []);
   if (!view) return <span className="xs muted">{tr("Loading…")}</span>;
-  const save = async (patch: Record<string, number | null>) => {
+  const save = async (patch: Record<string, number | null | boolean>) => {
     try { setProblem(''); setView(await api.post<CompactionView>('/api/agent/compaction', patch)); }
     catch (error) { setProblem(error instanceof Error ? error.message : tr("The choice was not saved.")); }
   };
@@ -41,9 +42,17 @@ export function CompactionSetting() {
   /** A saved number that is not one of the offered ones (an environment value, an older choice) still has to show. */
   const options = (offered: { value: string; label: string }[], current: number | null, label: (n: number) => string) =>
     current !== null && !offered.some(o => o.value === String(current)) ? [...offered, { value: String(current), label: label(current) }] : offered;
-  const atOptions = options(AT.map(p => ({ value: String(p), label: `${p}%` })), view.choice.thresholdRatio, n => `${Math.round(n * 100)}%`);
+  const atOptions = options(AT.filter(p => !view.compactTo20 || p <= 80).map(p => ({ value: String(p), label: `${p}%` })), view.choice.thresholdRatio, n => `${Math.round(n * 100)}%`);
   const reserveOptions = options(RESERVE.map(r => ({ value: r.value, label: tr(r.label) })), view.choice.headroomFraction, n => `${Math.round(n * 100)}%`);
   return <span className="stack">
+    <label className="row small">
+      <input type="checkbox" checked={view.compactTo20} onChange={e => void save({
+        compactTo20: e.target.checked,
+        ...(e.target.checked ? { thresholdRatio: Math.min(.8, Math.max(.6, view.effective.thresholdRatio)) } : {}),
+      })}/>
+      {tr('Automatically summarize to 20% of context')}
+    </label>
+    {view.compactTo20 && <span className="xs muted">{tr('Recent messages and required instructions can exceed the target. The original chat is kept.')}</span>}
     <span className="row">
       <Select translateLabels={false} ariaLabel={tr("Start summarizing older messages")} value={atValue}
         options={[{ value: 'auto', label: `${tr("Automatic")} (${Math.round(view.defaults.thresholdRatio * 100)}%)` }, ...atOptions]}

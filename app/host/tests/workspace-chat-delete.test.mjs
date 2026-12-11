@@ -70,3 +70,15 @@ test('a chat that starts answering after confirmation blocks the batch without d
     assert.equal(disk.has('live'),true);assert.equal(disk.has('idle'),true);
   }finally{for(const stream of globalThis.__bulkStreams){stream.onFrame({type:'done',tokensIn:1,tokensOut:0});stream.release();}await turn;}
 });
+
+test('bulk deletion protects pins even after selection, including archived and unfiled chats', async t => {
+  const rows=[{...chat('pinned',workspace.path,true),pinned:true},chat('recently-pinned'),chat('remove'),chat('unfiled','')];
+  const {store,disk}=await fixture(t,rows);
+  const ids=rows.map(s=>s.id);
+  store.togglePin('recently-pinned');
+  assert.equal(await store.deleteWorkspaceSessions(workspace.id,ids),true);
+  assert.deepEqual(disk.list().chats.map(s=>s.id).sort(),['pinned','recently-pinned','unfiled']);
+  assert.equal(await store.deleteSelectedSessions(ids),true);
+  assert.deepEqual(disk.list().chats.map(s=>s.id).sort(),['pinned','recently-pinned']);
+  assert.ok(store.getState().sessions.every(s=>s.pinned));
+});

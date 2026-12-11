@@ -1,4 +1,9 @@
-exec((__import__('pathlib').Path(__file__).parent/'apply-shared.py').read_text().split("append('src/lib/format.ts'")[0])
+from pathlib import Path
+
+# Load only the helpers. The rest of apply-shared.py makes independent changes.
+shared = {"__file__": __file__}
+exec(Path(__file__).with_name("apply-shared.py").read_text().split("append('src/lib/format.ts'")[0], shared)
+root, edit, append = shared["root"], shared["edit"], shared["append"]
 p=root/'server/catalog.mjs';s=p.read_text();a=s.index('export const VARIANTS = [');b=s.index('\nexport function variant',a);real=s[a:b].replace('export const VARIANTS','export const REAL_VARIANTS');(root/'server/real-model-catalog.mjs').write_text('/** Verified file identities for the optional real engine. Never relabel these as demo weights. */\n'+real+'\n');s=s[:a]+'''import { REAL_VARIANTS } from './real-model-catalog.mjs';
 // Design model versions are isolated from real downloadable artifacts.
 const DESIGN_VERSIONS = [

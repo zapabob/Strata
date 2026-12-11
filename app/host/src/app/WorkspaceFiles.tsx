@@ -5,14 +5,15 @@ import { userError } from '../lib/format';
 import { tr } from '../lib/i18n';
 import { Btn, Dialog, Icon, IconBtn } from '../components/ui';
 import { FloatingMenu } from '../components/FloatingMenu';
+import { pushToast } from '../lib/store';
 import './WorkspaceFiles.css';
 
 interface Entry { name: string; path: string; kind: 'file' | 'dir'; revision: string; sizeKb: number }
 interface Listing { path: string; entries: Entry[]; nextOffset: number | null }
 interface Document { path: string; text: string; revision: string; binary?: boolean; tooLarge?: boolean }
-type Action = { kind: 'create-file' | 'create-dir' | 'recovery' } | { kind: 'rename' | 'move' | 'trash'; entry: Entry } | { kind: 'edit' };
+type Action = { kind: 'create-file' | 'create-dir' | 'recovery' } | { kind: 'rename' | 'move' | 'trash'; entry: Entry } | { kind: 'edit' } | { kind: 'purge'; item: { trashId: string; path: string } } | { kind: 'empty-trash' };
 interface TrashItem { trashId: string; path: string; kind: string; deletedAt: string }
-interface TrashListing { entries: TrashItem[]; nextOffset: number | null }
+interface TrashListing { total: number; version: string; entries: TrashItem[]; nextOffset: number | null }
 export interface WorkspaceFileCommand { id: number; kind: 'files' | 'create-file' | 'create-dir' | 'recovery' }
 const failureMessage = (failure: unknown) => userError(failure instanceof Error ? failure.message : String(failure));
 
@@ -82,6 +83,27 @@ export function WorkspaceFiles({ workspace, hidden = false, command }: { workspa
             if (action?.kind === 'recovery') setTrash(await api.get<TrashListing>(`/api/workspace/trash?${query}`));
         });
     }
+    /** Permanently remove one trash item; the workspace listing keeps unchanged files untouched. */
+    async function purge(item: { trashId: string; path: string }) {
+        await run(async () => {
+            await api.del(`/api/workspace/trash?${query}`, { trashId: item.trashId });
+            setUndo(null); reload();
+            const next = await api.get<TrashListing>(`/api/workspace/trash?${query}`);
+            setTrash(next);
+            setAction(next.entries.length ? { kind: 'recovery' } : null);
+        });
+    }
+    /** Permanently remove every retained item in this workspace's trash. */
+    async function purgeAll() {
+        await run(async () => {
+            const emptied = await api.put<{ purged: number }>('/api/workspace/trash', { root: workspace.id, version: trash?.version });
+            setUndo(null); reload();
+            const next = await api.get<TrashListing>(`/api/workspace/trash?${query}`);
+            setTrash(next);
+            if (emptied.purged) pushToast('success', 'Trash emptied', tr('{0} items were permanently removed.', [emptied.purged]));
+            setAction(next.entries.length ? { kind: 'recovery' } : null);
+        });
+    }
     async function read(path: string) {
         await run(async () => {
             const value = await api.get<Document>(`/api/workspace/file?${query}&path=${encodeURIComponent(path)}`);
@@ -115,7 +137,9 @@ export function WorkspaceFiles({ workspace, hidden = false, command }: { workspa
     const title = action?.kind === 'edit' ? tr('File: {0}', [document?.path ?? ''])
         : action?.kind === 'create-file' ? tr('New file') : action?.kind === 'create-dir' ? tr('New folder')
         : action?.kind === 'rename' ? tr('Rename item') : action?.kind === 'move' ? tr('Move item')
-        : action?.kind === 'recovery' ? tr('Workspace trash') : tr('Move to workspace trash?');
+        : action?.kind === 'recovery' ? tr('Workspace trash')
+        : action?.kind === 'purge' ? tr('Delete {0} permanently?', [action.item.path])
+        : action?.kind === 'empty-trash' ? tr('Empty workspace trash?') : tr('Move to workspace trash?');
 
     return <section ref={section} className="workspace-files" style={hidden ? { display: 'none' } : undefined} aria-label={tr('Files in {0}', [workspace.name])}>
         <button type="button" className="workspace-files__toggle" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
@@ -132,7 +156,7 @@ export function WorkspaceFiles({ workspace, hidden = false, command }: { workspa
                 <IconBtn name="trash" title={tr('Workspace trash')} disabled={busy} onClick={() => void showTrash()}/>
             </div>
             {loading ? <p className="small muted" role="status">{tr('Loading files…')}</p> : null}
-            {!loading && !listing?.entries.length ? <p className="small muted">{tr('This folder is empty.')}</p> : null}
+            {!loading && listing && !listing.entries.length ? <p className="small muted">{tr('This folder is empty.')}</p> : null}
             <ul className="workspace-files__list">
                 {listing?.entries.map(entry => <li className="workspace-files__entry" key={entry.path}>
                     <button type="button" className="workspace-files__item" title={entry.path} aria-current={selected === entry.path ? 'true' : undefined} disabled={busy} onContextMenu={event => { event.preventDefault(); setMenu({ entry, anchor: event.currentTarget }); }} onClick={() => { setSelected(entry.path); if (entry.kind === 'dir') setDirectory(entry.path); else void read(entry.path); }}>
@@ -154,12 +178,15 @@ export function WorkspaceFiles({ workspace, hidden = false, command }: { workspa
             <button role="menuitem" className="menu__item" onClick={() => itemAction('move', menu.entry)}><Icon name="folder"/>{tr('Move item')}</button>
             <button role="menuitem" className="menu__item menu__item--danger" onClick={() => itemAction('trash', menu.entry)}><Icon name="trash"/>{tr('Move to trash')}</button>
         </FloatingMenu> : null}
-        <Dialog open={!!action} wide={action?.kind === 'edit' || action?.kind === 'create-file'} compact={action?.kind === 'rename' || action?.kind === 'trash' || action?.kind === 'create-dir'}
+        <Dialog open={!!action} wide={action?.kind === 'edit' || action?.kind === 'create-file'} compact={action?.kind === 'rename' || action?.kind === 'trash' || action?.kind === 'create-dir' || action?.kind === 'purge' || action?.kind === 'empty-trash'}
             title={title} onClose={close} noClose={busy || !!dirty} actions={<>
-                <Btn disabled={busy} onClick={() => setAction(null)}>{tr(dirty ? 'Discard changes' : 'Close')}</Btn>
+                <Btn disabled={busy} onClick={() => { setError(''); setAction(action?.kind === 'purge' || action?.kind === 'empty-trash' ? { kind: 'recovery' } : null); }}>{tr(dirty ? 'Discard changes' : 'Close')}</Btn>
                 {action?.kind === 'edit' ? <><Btn disabled={busy} onClick={() => document && void run(async () => { await api.post('/api/workspace/open', { root: workspace.id, path: document.path }); })}>{tr('Open in app')}</Btn>
-                    <Btn disabled={busy} onClick={() => document && void read(document.path)}>{tr('Reload file')}</Btn></> : null}
-                {action?.kind !== 'recovery' && (action?.kind !== 'edit' || editable) ? <Btn variant={action?.kind === 'trash' ? 'danger' : 'primary'} disabled={busy || (action?.kind === 'edit' ? !dirty : action?.kind !== 'trash' && !name.trim())} onClick={() => void save()}>{tr(busy ? 'Saving…' : action?.kind === 'trash' ? 'Move to trash' : 'Save')}</Btn> : null}
+                    <Btn disabled={busy || !!dirty} onClick={() => document && void read(document.path)}>{tr('Reload file')}</Btn></> : null}
+                {action?.kind === 'recovery' && trash?.entries.length ? <Btn variant="danger" disabled={busy} onClick={() => setAction({ kind: 'empty-trash' })}>{tr('Empty trash')}</Btn> : null}
+                {action?.kind === 'purge' ? <Btn variant="danger" disabled={busy} onClick={() => action && void purge(action.item)}>{tr('Delete permanently')}</Btn> : null}
+                {action?.kind === 'empty-trash' ? <Btn variant="danger" disabled={busy} onClick={() => void purgeAll()}>{tr('Empty trash')}</Btn> : null}
+                {action && !['recovery', 'purge', 'empty-trash'].includes(action.kind) && (action.kind !== 'edit' || editable) ? <Btn variant={action?.kind === 'trash' ? 'danger' : 'primary'} disabled={busy || (action?.kind === 'edit' ? !dirty : action?.kind !== 'trash' && !name.trim())} onClick={() => void save()}>{tr(busy ? 'Saving…' : action?.kind === 'trash' ? 'Move to trash' : 'Save')}</Btn> : null}
             </>}>
             <p className="small muted workspace-files__path">{workspace.name} / {action?.kind === 'edit' ? document?.path : directory}</p>
             {action?.kind === 'create-file' || action?.kind === 'create-dir' || action?.kind === 'rename' || action?.kind === 'move' ? <label className="input-field" htmlFor={id + '-name'}><span>{tr(action.kind === 'move' ? 'Workspace-relative path' : 'File or folder name')}</span><input id={id + '-name'} className="st-input" autoFocus value={name} onChange={event => setName(event.target.value)} disabled={busy} {...ime.events} onKeyDown={e => { if (ime.owns(e)) return; if (e.key === 'Enter' && name.trim() && !busy) { e.preventDefault(); void save(); } }}/></label> : null}
@@ -167,13 +194,15 @@ export function WorkspaceFiles({ workspace, hidden = false, command }: { workspa
             {action?.kind === 'recovery' ? <><p className="small muted">{tr('Deleted items and previous file contents are kept here. Restore never overwrites an existing item.')}</p>
                 {busy && !trash ? <p role="status">{tr('Loading files…')}</p> : null}
                 {trash && !trash.entries.length ? <p>{tr('Workspace trash is empty.')}</p> : null}
-                <ul className="workspace-files__list">{trash?.entries.map(item => <li key={item.trashId} className="workspace-files__entry"><div className="workspace-files__path"><span>{item.path}</span><div className="xs muted">{tr(item.kind === 'edit-backup' ? 'Previous contents' : 'Deleted item')} · {new Date(item.deletedAt).toLocaleString()}</div></div><Btn size="sm" disabled={busy} aria-label={tr('Restore {0}', [item.path])} onClick={() => void restore(item)}>{tr('Restore')}</Btn></li>)}</ul>
-                {trash?.nextOffset != null ? <Btn disabled={busy} onClick={() => void run(async () => { const next = await api.get<TrashListing>(`/api/workspace/trash?${query}&offset=${trash.nextOffset}`); setTrash({ ...next, entries: [...trash.entries, ...next.entries] }); })}>{tr('Show more files')}</Btn> : null}
+                <ul className="workspace-files__list">{trash?.entries.map(item => <li key={item.trashId} className="workspace-files__entry"><div className="workspace-files__path"><span>{item.path}</span><div className="xs muted">{tr(item.kind === 'edit-backup' ? 'Previous contents' : 'Deleted item')} · {new Date(item.deletedAt).toLocaleString()}</div></div><div className="row"><Btn size="sm" disabled={busy} aria-label={tr('Restore {0}', [item.path])} onClick={() => void restore(item)}>{tr('Restore')}</Btn><Btn size="sm" variant="danger" disabled={busy} aria-label={tr('Delete {0} permanently', [item.path])} onClick={() => setAction({ kind: 'purge', item })}>{tr('Delete')}</Btn></div></li>)}</ul>
+                {trash?.nextOffset != null ? <Btn disabled={busy} onClick={() => void run(async () => { const next = await api.get<TrashListing>(`/api/workspace/trash?${query}&offset=${trash.nextOffset}`); setTrash(next.version === trash.version ? { ...next, entries: [...trash.entries, ...next.entries] } : await api.get<TrashListing>(`/api/workspace/trash?${query}`)); })}>{tr('Show more files')}</Btn> : null}
             </> : null}
             {action?.kind === 'edit' && !editable ? <p>{tr('This file cannot be edited as text. Use Open in app.')}</p> : null}
             {action?.kind === 'create-file' || action?.kind === 'edit' && editable ? <label className="input-field" htmlFor={id + '-text'}><span>{tr('File contents')}</span><textarea id={id + '-text'} className="st-input workspace-files__editor" value={text} disabled={busy} spellCheck={false} onChange={event => setText(event.target.value)}/></label> : null}
             {dirty ? <p className="small" role="status">{tr('Unsaved changes')}</p> : null}
             {action?.kind === 'trash' ? <p>{tr('Move {0} to workspace trash? You can undo this.', [action.entry.name])}</p> : null}
+            {action?.kind === 'purge' ? <p>{tr('This permanently removes {0} from the workspace trash. This cannot be undone.', [action.item.path])}</p> : null}
+            {action?.kind === 'empty-trash' ? <p>{tr('Permanently remove all {0} items, including previous file contents? This cannot be undone.', [trash?.total ?? 0])}</p> : null}
             {error ? <p role="alert" className="workspace-files__error">{tr(error)}</p> : null}
         </Dialog>
     </section>;

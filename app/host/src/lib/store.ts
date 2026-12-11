@@ -26,7 +26,7 @@ import { lifecyclePolicy } from './lifecycle';
 import { newestServingState } from './serving-state';
 import { photoData, uploadChatPhotos, photoHistorySlots, pendingChatPhotos, takeChatPhotos, deleteStoredChatPhotos, dropChatPhotoQueue } from './chat-photos';
 import { readHistoryPictures, lostPicturesNote } from './history-pictures';
-import { applyNativeEvent, nativeState } from './native';
+import { applyNativeEvent, nativeState, refreshNative, waitForNativeModel } from './native';
 import { pictureStatus } from './pictures';
 import { noModelNotice } from './no-model';
 import { taskHandoverMessage, taskHandoverTitle, chatHandoverMessage, chatHandoverTitle } from './task-handover';
@@ -1388,7 +1388,14 @@ export async function loadVariant(id: string) {
   if (!lifecycleAvailable()) return false;
   set((s) => ({ busy: { ...s.busy, [`load:${id}`]: true }, actionError: null }));
   try {
-    const library = libraryResponse(await api.post<ModelLibrary>(`/api/models/${id}/load`));
+    const response = await api.post<ModelLibrary & {nativeJob?: {id:string}}>('/api/models/' + encodeURIComponent(id) + '/load');
+    const library = libraryResponse(response);
+    if (response.nativeJob) {
+      set({library});
+      await refreshNative(true);
+      await waitForNativeModel(response.nativeJob.id);
+      return true;
+    }
     set({ library });
     const model = library.variants.find(v => v.id === id);
     if (library.loaded !== id || model?.state !== 'loaded') throw new Error(model?.error ?? 'The model did not finish loading.');
@@ -1410,12 +1417,17 @@ export async function loadVariant(id: string) {
   }
 }
 
+export async function forgetServedModel(source: 'gguf' | 'native', id: string) {
+  await api.del('/api/served-models', { source, id });
+  if (source === 'gguf' && state.library) set({ library: { ...state.library, served: state.library.served?.filter(item => item.id !== id) } });
+}
+
 export async function unloadModel() {
   if (!lifecycleAvailable()) return false;
   set(s => ({ busy: { ...s.busy, unload: true } }));
   try {
     const previousInstance=state.runtime?.defaultId;
-    const library = libraryResponse(await api.post<ModelLibrary>('/api/models/unload'));
+    const library = libraryResponse(await api.post<ModelLibrary>('/api/models/unload', { expectedId: state.library?.loaded }));
     const runtime=await api.get<RuntimeModels>('/api/runtime');
     set({runtime});
     set({ library });
@@ -1883,14 +1895,20 @@ export function deleteSession(id: string) {
 }
 
 export async function deleteWorkspaceSessions(workspaceId: string, confirmedIds: string[]): Promise<boolean> {
+  return deleteSelectedSessions(confirmedIds, workspaceId);
+}
+
+/** Recheck pins, workspace membership and running turns against the current store at confirmation. */
+export async function deleteSelectedSessions(confirmedIds: string[], workspaceId?: string): Promise<boolean> {
   const ids = new Set(confirmedIds);
-  const targets = state.sessions.filter(s => ids.has(s.id) && workspaceIdForSession(state.workspaces, s) === workspaceId);
+  const targets = state.sessions.filter(s => !s.pinned && ids.has(s.id)
+    && (workspaceId === undefined || workspaceIdForSession(state.workspaces, s) === workspaceId));
   if (!targets.length) return true;
   if (!chatsRead) {
     pushToast('warn', "Couldn't delete these chats", 'Wait for the saved chat history to load, then try again.');
     return false;
   }
-  if (targets.some(s => liveTurns.has(s.id))) {
+  if (targets.some(s => liveTurns.has(s.id) || btwTurns.has(s.id))) {
     pushToast('warn', "Couldn't delete these chats", 'Finish or stop the replies in this folder before deleting its chats.');
     return false;
   }
@@ -1901,6 +1919,19 @@ export async function deleteWorkspaceSessions(workspaceId: string, confirmedIds:
   const result = await sessionWriter.flush();
   const failed = new Set(result.failed.map(f => f.id));
   const refused = targets.filter(s => failed.has(s.id));
+  const deleted = targets.filter(s => !failed.has(s.id));
+  const keptPhotoIds = new Set([...state.sessions, ...refused].flatMap(s => s.messages.flatMap(m => (m.photos ?? []).map(p => p.id))));
+  const orphans = new Set<string>();
+  for (const s of deleted) {
+    if (hasActiveBrowserView(s.id)) void closeBrowserSession(s.id);
+    else forgetBrowserView(s.id);
+    dropChatPhotoQueue(s.id);
+    for (const message of s.messages) for (const photo of message.photos ?? []) {
+      if (!keptPhotoIds.has(photo.id)) orphans.add(photo.id);
+    }
+    void api.post('/api/agent/chat/forget', { chatId: s.id }).catch(() => undefined);
+  }
+  if (orphans.size) void deleteStoredChatPhotos([...orphans]);
   if (refused.length) {
     const restored = refused.filter(s => !state.sessions.some(current => current.id === s.id));
     const kept = [...state.sessions, ...restored];
@@ -2511,7 +2542,26 @@ function copyRemote(remote: RemoteModelSelection | null | undefined): RemoteMode
  */
 export async function sendMessage(text: string, options: SendMessageOptions = {}) {
   const aside = /^\/btw(?:\s+([\s\S]*))?$/i.exec(text.trim());
-  if (aside) { await sendBtw(aside[1] ?? '', options.sessionId ?? state.activeSession); return; }
+  if (aside) {
+    const target = options.sessionId ?? state.activeSession;
+    const question = (aside[1] ?? '').trim();
+    if (target && !state.sessions.some(s => s.id === target)) return;
+    if (target && liveTurns.has(target) && question && question.length <= 4000) {
+      try {
+        if (await steerMessage(target, question)) return;
+      } catch (error) {
+        pushToast('error', 'Could not interrupt the reply', error instanceof Error ? error.message : String(error));
+        try {
+          const key = 'strata.chat-draft.' + target;
+          if (!sessionStorage.getItem(key)) sessionStorage.setItem(key, text);
+        } catch { /* session storage may be unavailable */ }
+        return;
+      }
+    }
+    // Plain chats have no live agent to steer. Keep their side reply outside the ordinary queue.
+    if (!target || state.sessions.some(s => s.id === target)) await sendBtw(question, target);
+    return;
+  }
   // A host-owned turn resumes in its original chat after a page reload.
   const reattach = options.reattach;
   const targetSession = reattach ?? options.sessionId;
@@ -2607,13 +2657,14 @@ export async function sendMessage(text: string, options: SendMessageOptions = {}
 
      The context meter was reading the same empty array, which is why it sat at
      ~350 tokens however long the conversation grew. */
-  const prior = (state.sessions.find((s) => s.id === sessionId)?.messages ?? [])
-    .filter(m => !m.timeSkipId && !m.local)
-    .filter((m) => m.role === 'user' || m.role === 'assistant')
-    .filter((m) => m.content.trim())
-    .map((m) => ({ role: m.role, content: m.content,photos:m.photos }))
-    // Bounded so a long conversation cannot send an unbounded body.
-    .slice(-40);
+  const transcript = (state.sessions.find((s) => s.id === sessionId)?.messages ?? [])
+    .filter(m => !m.timeSkipId && !m.local && (m.role === 'user' || m.role === 'assistant') && m.content.trim());
+  const checkpoint = [...transcript].reverse().find(m => m.plainCheckpoint)?.plainCheckpoint;
+  const through = checkpoint ? transcript.findIndex(m => m.id === checkpoint.through) : -1;
+  const prior = transcript.slice(through + 1).slice(-40).map(m => ({ id: m.id, role: m.role, content: m.content, photos: m.photos }));
+  if (checkpoint && through >= 0 && transcript.length - through <= 40) {
+    prior.unshift({ id: checkpoint.through, role: 'assistant', content: checkpoint.summary, photos: undefined });
+  }
   const provisionalTitle = shortTitle(body);
   const shouldAutoTitle = !reattach && !resume && !planStart && !options.title && prior.length === 0 && (state.sessions.find((s) => s.id === sessionId)?.messages.length ?? 0) === 0;
   let turnFinished = false;
@@ -2683,6 +2734,7 @@ export async function sendMessage(text: string, options: SendMessageOptions = {}
         ...(planStart ? { planId: planStart } : {}),
         ...(resume ? { goalAction: 'resume' } : planStart ? {} : { message: options.shown ? body : body }),
         history,
+        previousContextUsed: transcript.at(-1)?.contextUsed,
         model: turnModel,
         remoteModel: turnRemote,
         nativeModelId: turnNativeId,
@@ -2703,6 +2755,12 @@ export async function sendMessage(text: string, options: SendMessageOptions = {}
         const type = frame.type as string;
         if (type === 'delta' || type === 'reasoning') { queueText(type, String(frame.text ?? '')); return; }
         flushWaiting();
+        if (type === 'plain-checkpoint' && typeof frame.summary === 'string') {
+          const anchor = prior[Number(frame.count) - 1];
+          const summary = frame.summary;
+          if (anchor) patchAssistant(m => ({ ...m, plainCheckpoint: { through: anchor.id, summary } }));
+          return;
+        }
         if (type === 'start' && frame.agent === true) { const turn = liveTurns.get(sessionId); if (turn) turn.agent = true; }
         // The host has a turn to take over: the failure the page wrote when it lost the stream no longer applies.
         if (type === 'start' && frame.resumed === true) patchAssistant(m => ({ ...m, error: undefined, errorCode: undefined }));

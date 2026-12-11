@@ -1,3 +1,5 @@
 # staged third-party notice tree for the Windows installer; never committed
 *
 !.gitignore
+!package_q38_dense.py
+!verify_hakua_assets.py

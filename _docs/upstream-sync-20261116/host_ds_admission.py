@@ -33,7 +33,7 @@ edit(p,'disabled={pending || !!active || !installed?.ready}','disabled={pending 
 # Fixtures use inert files and mocked Control, never execute these files.
 for file,version in [('native-ds-args.test.mjs','0.1.52'),('native-ds-parallel.test.mjs','0.1.55')]:
  p='apps/host/tests/'+file
- edit(p,'  writeFileSync(path, JSON.stringify({',f"  const dedicatedExe=join(root,'engine-dsv41','{version}-windows-x86_64-cuda-cuda13','strata-dsv41.exe');\n  mkdirSync(join(dedicatedExe,'..'),{{recursive:true}});writeFileSync(dedicatedExe,'inert fixture');\n  writeFileSync(path, JSON.stringify({")
+ edit(p,'  writeFileSync(path, JSON.stringify({',f"  const dedicatedExe=join(root,'engine-dsv41','{version}-windows-x86_64-cuda-cuda13','strata-dsv41.exe');\n  mkdirSync(join(dedicatedExe,'..'),{{recursive:true}});writeFileSync(dedicatedExe,'inert fixture');\n  writeFileSync(path, JSON.stringify({{")
  edit(p,f"exe: 'C:\\\\Users\\\\x\\\\AppData\\\\Local\\\\Strata\\\\engine-dsv41\\\\{version}-windows-x86_64-cuda-cuda13\\\\strata-dsv41.exe'","exe: dedicatedExe")
 p='apps/host/tests/packaged-control.test.mjs'
 for token,count in [("join(f.install, 'engine-dsv41', 'strata-dsv41')",2),("join(f.install, 'engine-dsv41', engine, 'strata-dsv41')",1)]:

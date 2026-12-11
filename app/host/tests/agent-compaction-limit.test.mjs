@@ -82,3 +82,23 @@ test('the preset hands the limits to the compaction plugin and stays determinist
   assert.equal(JSON.stringify(standardPreset({ compactionLimits: limits })), JSON.stringify(standardPreset({ compactionLimits: limits })));
   assert.deepEqual(standardPreset().plugins.find(p => p.id === 'compaction').config.find(p => p.id === 'strata-compaction').config, { limits: {} });
 });
+
+test('opt-in target uses the high-water mark, then measures to 20% with a private policy per call', async () => {
+  const config={modelPolicies:[{provider:'p',model:'m',thresholdRatio:.7}]};
+  const agent={session:{requestHeader:()=>({config:{provider:'p',model:'m'}})}};
+  let totalTokens=6999;
+  const meter={measure:()=>({totalTokens,nodes:[{seq:1,tokens:totalTokens-400}]})};
+  const service={config,async compactIfNeeded(owner, trigger){
+    if(trigger==='context-overflow')return this.config;
+    const p=this.config.modelPolicies[0];
+    assert.equal(p.thresholdRatio,.2);
+    assert.equal(p.maxTokens + p.retainTokens,1600);
+    return this.compactRegion(1,1,owner);
+  },async compactRegion(){totalTokens=1900;return 'done';}};
+  guardPressureCompaction(service,meter,()=>{}, {p:{m:7000}}, {p:{m:2000}});
+  assert.equal(await service.compactIfNeeded(agent,'pressure'),null);
+  totalTokens=7000;
+  assert.equal(await service.compactIfNeeded(agent,'pressure'),'done');
+  assert.equal(await service.compactIfNeeded(agent,'context-overflow'),config);
+  assert.equal(config.modelPolicies[0].thresholdRatio,.7);
+});

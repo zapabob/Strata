@@ -28,7 +28,7 @@ import { createAgentBridge, plainTurnFailure } from './agent/agent-bridge.mjs';
 import { contextOptimizerSettings, probeContextOptimizer, savedContextOptimizer } from './agent/context-optimizer.mjs';
 import { agentWindowVerdict, agentWindowNote } from './agent/agent-window.mjs';
 import { skipAutoTitle } from './title-policy.mjs';
-import { connectionReasoningEfforts, mcpSkippedNotices, setCompactionChoice, compactionNumber, thresholdRatio, headroomFraction, compactionThreshold, localOutputBudget, DEFAULT_THRESHOLD_RATIO, DEFAULT_HEADROOM_FRACTION } from './agent/profile.mjs';
+import { connectionReasoningEfforts, mcpSkippedNotices, setCompactionChoice, compactTargetEnabled, compactionNumber, thresholdRatio, headroomFraction, compactionThreshold, localOutputBudget, DEFAULT_THRESHOLD_RATIO, DEFAULT_HEADROOM_FRACTION } from './agent/profile.mjs';
 import { createAgentTools } from './agent/tools-settings.mjs';
 import { withPlainStatus } from './agent/status.mjs';
 import { findBrowser, findPlaywrightMcp } from './agent/browser-probe.mjs';
@@ -86,6 +86,9 @@ import { previewSkillMarkdown } from './skill-import.mjs';
 import { createChatWebSearch, referenceHistory } from './chat-web-search.mjs';
 import { createRustxngRuntime } from './rustxng-runtime.mjs';
 import { createRustxngSearch } from './web-search-rustxng.mjs';
+import {createSpeech} from './speech.mjs';
+import { transitionRefusal } from './serve-lifecycle.mjs';
+import { compactPlain } from './plain-compaction.mjs';
 import { btwRequest } from './chat-btw.mjs';
 import { createModelProviders } from './model-providers.mjs';
 import { isInklingOsConnection } from './inkling-os.mjs';
@@ -123,7 +126,7 @@ import { apiPath } from './api-paths.mjs';
 import { findFreePort, listenProblem } from './ports.mjs';
 import { validateChatImages } from './chat-images.mjs';
 import { createTimeSkip, measureFolder, timeskipRevisionMessage, imageTypeOf, forgetTrial } from './timeskip.mjs';
-import { listWorkspaceFiles, listWorkspaceTrash, readWorkspaceFile, createWorkspaceFile, updateWorkspaceFile, renameWorkspaceFile, trashWorkspaceFile, restoreWorkspaceFile, openWorkspaceFile, workspaceFileError } from './workspace-files.mjs';
+import { listWorkspaceFiles, listWorkspaceTrash, readWorkspaceFile, createWorkspaceFile, updateWorkspaceFile, renameWorkspaceFile, trashWorkspaceFile, restoreWorkspaceFile, purgeWorkspaceFile, emptyWorkspaceTrash, openWorkspaceFile, workspaceFileError } from './workspace-files.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const ROOT = resolve(HERE, '..');
@@ -218,7 +221,13 @@ if (control) {
   };
 }
 import * as benchmarks from './benchmarks.mjs';
-const native=createNativeControl({control,beforeUpdate:()=>agent.prepareForUpdate(),afterUpdate:()=>agent.resumeAfterUpdate(),ready:bundledEngine,appUpdater,hardwareProbe:()=>(hardware.cachedHardware()?.gpus??[]).map((g,n)=>({index:g.index??n,vram_gb:g.vramGb})),directory:store.DATA_DIR,modelsDirectory:()=>store.MODELS_DIR,nativeDataDirectory:store.nativeDataDirectory,providersFile:join(store.DATA_DIR,'model-providers.json'),beforeLoad:async()=>{if(models.REAL&&models.library().loaded){if(serving.state().requests.some(r=>runtimeModels.state().instances.some(i=>i.id===r.instanceId)&&["queued","generating"].includes(r.state)))throw new Error("Finish requests before switching engines.");await models.unload();runtimeState();}},requests:()=>serving.state().requests,changed:value=>hub.send('native',value)});
+// Control verifies process identity and the lost owner. Never stop another live desktop or CLI runtime.
+const startupRelease = control && process.env.STRATA_PACKAGED === '1'
+  ? control.cleanup().then(result => {
+    if (!result?.ok) console.warn('[strata] Some earlier runtimes could not be verified. They were left alone.');
+  }).catch(() => console.warn('[strata] Could not check earlier runtimes.'))
+  : Promise.resolve();
+const native=createNativeControl({control,beforeUpdate:()=>agent.prepareForUpdate(),afterUpdate:()=>agent.resumeAfterUpdate(),ready:Promise.all([bundledEngine,startupRelease]),appUpdater,hardwareProbe:()=>(hardware.cachedHardware()?.gpus??[]).map((g,n)=>({index:g.index??n,vram_gb:g.vramGb})),directory:store.DATA_DIR,modelsDirectory:()=>store.MODELS_DIR,nativeDataDirectory:store.nativeDataDirectory,providersFile:join(store.DATA_DIR,'model-providers.json'),beforeLoad:async()=>{if(models.REAL&&models.library().loaded){if(serving.state().requests.some(r=>runtimeModels.state().instances.some(i=>i.id===r.instanceId)&&["queued","generating"].includes(r.state)))throw new Error("Finish requests before switching engines.");await models.unload();runtimeState();}},requests:()=>serving.state().requests,changed:value=>hub.send('native',value)});
 /* The agent: chats become DeepSeek Harness sessions when that component is installed. It is a separate
    pinned component (STRATA_HARNESS_DIR), not part of this host, so its absence is a visible capability
    state and the chat falls back to the direct path with a notice, never silently to another model. */
@@ -428,6 +437,7 @@ function compactionView() {
   const validFraction = v => compactionNumber(v, 0, 0.5) !== null;
   const sourceOf = (savedValue, envName, valid) => (valid(savedValue) ? 'setting' : (valid(fromEnv(envName)) ? 'environment' : 'default'));
   return {
+    compactTo20: compactTargetEnabled(),
     choice: { thresholdRatio: validRatio(saved.thresholdRatio) ? saved.thresholdRatio : null, headroomFraction: validFraction(saved.headroomFraction) ? saved.headroomFraction : null },
     effective: { thresholdRatio: thresholdRatio(), headroomFraction: headroomFraction() },
     defaults: { thresholdRatio: DEFAULT_THRESHOLD_RATIO, headroomFraction: DEFAULT_HEADROOM_FRACTION },
@@ -437,6 +447,12 @@ function compactionView() {
 }
 let storageChanging = false;
 let modelOperations = 0;
+let changingModel = false;
+function refuseModelChange() {
+  return transitionRefusal({ changing: changingModel, storage: storageChanging, native: native.state(),
+    requests: serving.state().requests, turns: agent.runningTurns().length || activeBtw.size,
+    memory: llamaMemory.busy() || nativeHakuaChat.busy(), busy: models.directoryBusy() });
+}
 const requestQueue = new RequestQueue(n => monitor.queueWaiting(n));
 // The supervisor raises its own event names; surface them on the client stream.
 let runtimeModels;
@@ -1331,11 +1347,20 @@ const server = http.createServer(async (req, res) => {
   }
 
   try {
+    if (changingModel && method === 'POST' && (/^\/api\/(chat\/(stream|btw)|hakua\/|native\/hakua-chat|native\/operations|plan\/start-goal)/.test(path) || path.startsWith('/v1/')))
+      return error(res, 409, 'Wait for the current model operation to finish.');
     if (path.startsWith('/api/')) {
+      const transition = method === 'POST' && /^\/api\/(?:models\/(?:unload|[^/]+\/load)|runtime\/[^/]+\/unload|native\/instances\/[^/]+\/unload|runtime\/load)$/.test(path);
+      if (transition) {
+        await startupRelease;
+        const refusal = refuseModelChange();
+        if (refusal) return error(res, 409, refusal);
+        changingModel = true;
+      }
       const modelOperation = !['GET', 'OPTIONS'].includes(method) && /^\/api\/(models|local-models|runtime|image-models|engine|native)(\/|$)/.test(path) && !['/api/runtime/plan', '/api/engine/validate', '/api/local-models/inspect'].includes(path);
       if (modelOperation) modelOperations++;
       try { return await api(req, res, path, method, url); }
-      finally { if (modelOperation) modelOperations--; }
+      finally { if (modelOperation) modelOperations--; if (transition) changingModel = false; }
     }
     if (path.startsWith('/v1/')) {
       if (storageChanging && method !== 'GET') return error(res, 409, 'Wait for the model folder check to finish.');
@@ -1349,6 +1374,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+const speech = createSpeech();
 function localReferenceControl(req) {
   return sameMemoryOrigin(req) && ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
 }
@@ -1640,7 +1666,13 @@ async function api(req, res, path, method, url) {
   if(path==='/api/native/models-folder/resume'&&method==='POST'){const body=await readBody(req);return json(res,202,await native.finishInterruptedMove({stopRunning:body.stopRunning===true}));}
   if(path==='/api/native/models-folder/leave'&&method==='POST')return json(res,200,await native.leaveInterruptedMove());
   if(path==='/api/native/plan'&&method==='POST')return json(res,200,await native.plan(await readBody(req)));
-  if(path==='/api/native/operations'&&method==='POST'){if(storageChanging)return error(res,409,'Wait for the model folder check to finish.');const body=await readBody(req);return json(res,202,native.operation(body.kind,body.args));}
+  if(path==='/api/native/operations'&&method==='POST'){if(storageChanging)return error(res,409,'Wait for the model folder check to finish.');const body=await readBody(req);
+    if(body.kind==='load' || body.args?.loadAfter){
+      await startupRelease;
+      const refusal=refuseModelChange();
+      if(refusal)return error(res,409,refusal);
+    }
+    return json(res,202,native.operation(body.kind,body.args));}
   if(path==='/api/native/engine-restart/dismiss'&&method==='POST')return json(res,200,native.dismissRestart());
   if(path==='/api/native/logs'&&method==='GET')return json(res,200,{logs:native.logs()});
   if(path==='/api/native/logs/save'&&method==='POST'){
@@ -1658,7 +1690,8 @@ async function api(req, res, path, method, url) {
   if(path==='/api/native/hakua-chat'&&method==='POST'){
     if(!native.state().capabilities.hakuaChatbot)return error(res,404,'Hakua memory chat is off.');
     const body=await readBody(req);
-    if(body?.mode==='app'&&!localReferenceControl(req))return error(res,403,'Open native memory chat in the local Strata app.');
+    res.removeHeader('access-control-allow-origin');
+    if(!localReferenceControl(req))return error(res,403,'Open native memory chat in the local Strata app.');
     try{
       const opened=native.openHakuaChat({instanceId:body?.instanceId,mode:body?.mode});
       return json(res,200,opened.transport==='native'?nativeHakuaChat.access(opened.instanceId):opened);
@@ -1683,7 +1716,15 @@ async function api(req, res, path, method, url) {
   const nativeOperation=/^\/api\/native\/operations\/([a-z0-9-]+)\/cancel$/.exec(path);
   if(nativeOperation&&method==='POST')return json(res,200,await native.cancel(nativeOperation[1]));
   const nativeInstance=/^\/api\/native\/instances\/([a-z0-9-]+)\/(unload|default)$/.exec(path);
-  if(nativeInstance&&method==='POST')return json(res,200,nativeInstance[2]==='unload'?await native.unload(nativeInstance[1]):native.setDefault(nativeInstance[1]));
+  if(nativeInstance&&method==='POST'){
+    if(nativeInstance[2]==='unload'){
+      const expected=(await readBody(req)).loadedAt;
+      if(expected && native.state().instances.find(i=>i.id===nativeInstance[1])?.loadedAt!==expected)
+        return error(res,409,'The loaded model changed. Refresh the model list.');
+      return json(res,200,await native.unload(nativeInstance[1]));
+    }
+    return json(res,200,native.setDefault(nativeInstance[1]));
+  }
   const nativeSettings=/^\/api\/native\/models\/([a-z0-9_.-]+)\/settings$/.exec(path);
   /* Expert mode shows what will actually run: the saved tuning's values come with the settings (null when none applies or unreadable). */
   if(nativeSettings&&method==='GET'){const settings={...native.settings(nativeSettings[1]),...await native.settingsKv(nativeSettings[1])};let tuned=null;try{const t=await native.tuneEffective({model:nativeSettings[1],resourceProfile:url.searchParams.get('resourceProfile')||undefined,vision:url.searchParams.get('vision')||undefined});tuned=t.applied?t:null;}catch{tuned=null;}return json(res,200,{...settings,tuned,hints:await native.settingsHints?.(nativeSettings[1])});}
@@ -2073,6 +2114,16 @@ async function api(req, res, path, method, url) {
   }
 
   // --- models -------------------------------------------------------------
+  if (path === '/api/speech' && method === 'POST') {
+    if (!localReferenceControl(req)) return error(res,403,'Open speech synthesis in the local Strata app.');
+    const abort = new AbortController();
+    res.once('close', () => abort.abort());
+    try {
+      const wav = await speech.synthesize(await readBody(req),abort.signal);
+      res.writeHead(200,{'Content-Type':'audio/wav','Cache-Control':'no-store','Content-Length':wav.length});
+      return res.end(wav);
+    } catch (err) { if (!res.destroyed) return error(res,400,err.message); return; }
+  }
   if (path === '/api/local-models/browse' && method === 'GET') {
     const shortcuts = [{name:'Model directory',path:store.MODELS_DIR},{name:'Home',path:process.env.USERPROFILE??process.env.HOME}].filter(s=>s.path);
     try { return json(res, 200, { ...browseLocalModels(url.searchParams.get('directory') ?? store.MODELS_DIR), shortcuts }); }
@@ -2142,7 +2193,7 @@ async function api(req, res, path, method, url) {
     if(storageChanging)return error(res,409,'Wait for the model folder check to finish.');
     if(!checked.ok)return error(res,400,checked.issues.filter(i=>i.level==='error').map(i=>i.message).join(' '));
     if(models.REAL)return error(res,409,'This native host supports one model on automatic GPU placement.');
-    try{const plan=runtimeModels.plan(body);if(!plan.allowed)return error(res,409,'This model does not fit the selected setup.');for(const instance of native.state().instances)await native.unload(instance.id);return json(res,200,runtimeModels.load(body));}catch(err){return error(res,409,err.message);}
+    try{const plan=runtimeModels.plan(body);if(!plan.allowed)return error(res,409,'This model does not fit the selected setup.');for(const instance of native.state().instances)if(!instance.external)await native.unload(instance.id);return json(res,200,runtimeModels.load(body));}catch(err){return error(res,409,err.message);}
   }
   const runtimeMatch=/^\/api\/runtime\/([^/]+)\/(unload|default)$/.exec(path);
   if(runtimeMatch && method==='POST'){
@@ -2155,6 +2206,20 @@ async function api(req, res, path, method, url) {
     }
     try{return json(res,200,action==='unload'?runtimeModels.unload(id):runtimeModels.setDefault(id));}
     catch(err){return error(res,409,err.message);}
+  }
+  if (path === '/api/served-models' && method === 'DELETE') {
+    if (!localReferenceControl(req)) return error(res,403,'Open the catalog in the local Strata app.');
+    const {source,id}=await readBody(req,4096);
+    if (!['native','gguf'].includes(source) || typeof id !== 'string' || !id) return error(res,400,'Choose a catalog entry.');
+    const catalog=native.state(), local=models.library();
+    if (changingModel || catalog.jobs.some(j=>j.state==='running') ||
+        (source==='native' ? catalog.instances.some(i=>!i.external&&i.model===id) : local.loaded===id))
+      return error(res,409,'Stop the model before removing it from the catalog.');
+    const entries=source==='native'?catalog.served:local.served;
+    if (!entries?.some(item=>item.id===id)) return error(res,404,'This catalog entry is no longer available.');
+    if (source === 'native') native.forgetServed(id);
+    else models.forgetServed(id);
+    return json(res,200,{ok:true});
   }
   if (path === '/api/models' && method === 'GET') return json(res, 200, runtimeModels.libraryState(models.library()));
 
@@ -2170,7 +2235,7 @@ async function api(req, res, path, method, url) {
       if(!models.REAL){
         const config={beginner:store.get().beginner,expert:engine.params(),extra:store.get().configExtra??{}};
         const gpuIds=config.expert.find(p=>p.id==='gpu.layers')?.value==='CPU only'?[]:hw.gpus.map(g=>g.id??`${g.vendor}:${g.index}`);
-        try{const choice={variantId:id,gpuIds,config,executionMode:'single'};const plan=runtimeModels.plan(choice);if(!plan.allowed)throw new Error('This model does not fit the selected setup.');for(const instance of native.state().instances)await native.unload(instance.id);runtimeModels.load(choice);}
+        try{const choice={variantId:id,gpuIds,config,executionMode:'single'};const plan=runtimeModels.plan(choice);if(!plan.allowed)throw new Error('This model does not fit the selected setup.');for(const instance of native.state().instances)if(!instance.external)await native.unload(instance.id);runtimeModels.load(choice);}
         catch(err){return error(res,409,err.message);}
         await monitor.setModel(id);engine.markRunning(hw.accelerator.backend);hub.send('engine',await engine.config());
         return json(res,200,runtimeModels.libraryState(models.library()));
@@ -2217,7 +2282,7 @@ async function api(req, res, path, method, url) {
         lib = await models.load(id, {
           hardware: hw,
           config: loadConfig,
-          beforeStart: async () => {for(const instance of native.state().instances)await native.unload(instance.id);},
+          beforeStart: async () => {for(const instance of native.state().instances)if(!instance.external)await native.unload(instance.id);},
           onPhase: async (phase, variantId) => {
             if (phase === 'loading') await monitor.beginLoading(variantId);
             if (phase === 'error') {
@@ -2240,6 +2305,8 @@ async function api(req, res, path, method, url) {
   }
 
   if (path === '/api/models/unload' && method === 'POST') {
+    const requested=(await readBody(req)).expectedId;
+    if (requested && requested!==models.library().loaded) return error(res,409,'The loaded model changed. Refresh the model list.');
     if(!models.REAL && runtimeModels.state().defaultId){runtimeModels.unload(runtimeModels.state().defaultId);return json(res,200,runtimeModels.libraryState(models.library()));}
     const lib = await models.unload({ onPhase: () => monitor.idle('Model unloaded') });
     engine.markStopped();
@@ -2469,7 +2536,7 @@ async function api(req, res, path, method, url) {
   // registered workspace, only text, only up to a size that can be shown.
   if (['/api/workspace/entries', '/api/workspace/file', '/api/workspace/trash', '/api/workspace/open'].includes(path)) {
     try {
-      const body = ['POST', 'PUT', 'PATCH'].includes(method) ? await readBody(req, 1300000) : {};
+      const body = ['POST', 'PUT', 'PATCH'].includes(method) || (method === 'DELETE' && path === '/api/workspace/trash') ? await readBody(req, 1300000) : {};
       const rootId = body.root ?? url.searchParams.get('root');
       const workspace = rootId ? workspaces.find(w => w.id === rootId) : method === 'GET' && path === '/api/workspace/file' ? workspaces[0] : null;
       if (!workspace) return error(res, 404, 'That workspace is not in your list.');
@@ -2484,6 +2551,8 @@ async function api(req, res, path, method, url) {
       }
       if (path === '/api/workspace/trash' && method === 'GET') return json(res, 200, listWorkspaceTrash(workspace.path, Number(url.searchParams.get('offset') ?? 0)));
       if (path === '/api/workspace/trash' && method === 'POST') return json(res, 200, restoreWorkspaceFile(workspace.path, body.trashId));
+      if (path === '/api/workspace/trash' && method === 'DELETE') return json(res, 200, purgeWorkspaceFile(workspace.path, body.trashId));
+      if (path === '/api/workspace/trash' && method === 'PUT') return json(res, 200, emptyWorkspaceTrash(workspace.path, body.version));
       if (path === '/api/workspace/open' && method === 'POST') return json(res, 200, openWorkspaceFile(workspace.path, relativePath));
       return error(res, 405, 'That operation is unavailable.');
     } catch (e) { const failure = workspaceFileError(e); return error(res, failure.status, failure.message); }
@@ -2729,6 +2798,12 @@ async function api(req, res, path, method, url) {
       if (value === null) return error(res, 400, `${name} is a fraction between ${min} and ${max}, or null for automatic.`);
       next[name] = value;
     }
+    if (Object.hasOwn(body, 'compactTo20')) {
+      if (typeof body.compactTo20 !== 'boolean') return error(res, 400, 'Choose whether to compact to 20%.');
+      next.compactTo20 = body.compactTo20;
+    }
+    if (next.compactTo20 && next.thresholdRatio != null && (next.thresholdRatio < 0.6 || next.thresholdRatio > 0.8))
+      return error(res, 400, 'Choose a start between 60% and 80%.');
     store.update({ agentChat: next });
     setCompactionChoice(next);
     return json(res, 200, compactionView());
@@ -3191,9 +3266,39 @@ async function api(req, res, path, method, url) {
     // A plain chat turn says what it is doing too (reading the message, thinking with a token count, writing).
     const plain = withPlainStatus(frame => { if (!res.writableEnded && !res.destroyed) res.write(`${JSON.stringify(frame)}\n`); });
     res.on('close', () => plain.dispose());
+    let history = Array.isArray(body.history) ? body.history : [];
+    if (compactTargetEnabled() && chatId && !webReferences && !images?.length && history.length >= 3) {
+      try {
+        const local = body.remoteModel ? null : agentLocalRows().find(r => r.id === (body.nativeModelId ?? native.defaultInstanceId())) ?? supervisorAgentRow();
+        const context = body.remoteModel ? modelProviders.resolve(body.remoteModel).model.contextMax : local?.context;
+        const checkpoint = await compactPlain({
+          history, message, context, used: body.previousContextUsed, ratio: thresholdRatio(), signal: controller.signal,
+          async summarize(older, limit) {
+            let text = '', failed = false;
+            const result = await runTurn({
+              message: 'Summarize the preceding conversation in its language for continuation. Preserve decisions, facts, paths, open tasks and constraints. Use at most ' + limit + ' tokens. Return only the summary.',
+              history: older, signal: controller.signal, client: 'Chat summary', sessionId: chatId,
+              remoteModel: body.remoteModel ?? null, nativeModelId: body.nativeModelId, thinking: 'off', plainOnly: true,
+              onFrame(frame) {
+                if (frame.type === 'delta' && text.length < 65536) text += frame.text ?? '';
+                if (frame.type === 'error' || frame.cancelled) failed = true;
+              },
+            });
+            return failed || result?.error ? '' : text;
+          },
+        });
+        if (checkpoint) {
+          history = checkpoint.history;
+          plain({ type: 'plain-checkpoint', count: checkpoint.count, summary: checkpoint.summary });
+        }
+      } catch {
+        if (controller.signal.aborted) return;
+        plain({type:'notice', code:'summary-skipped', message:'Could not summarize. The original messages are kept.'});
+      }
+    }
     await runTurn({
       message,
-      history: Array.isArray(body.history) ? body.history : [],
+      history,
       onFrame: plain,
       chatDocuments: localReferenceControl(req) && !body.remoteModel ? applyChatDocuments : null,
       signal: controller.signal,
@@ -3477,8 +3582,6 @@ server.on('error', error => {
 });
 server.listen(PORT, HOST, () => {
   if (process.send) process.send({ type: 'strata-ready', port: PORT });
-  // Engines a lost owner left behind (an earlier crash, an older version): ended after a PID + start time + command-line check.
-  if (control && process.env.STRATA_PACKAGED === '1') control.cleanup().catch(() => {});
   // A9: the first read of this PC (the graphics cards, the engine, the models: a few seconds) starts now, while the window is still opening,
   // instead of when the first page asks. The first-run "Your model" step then often finds the list ready. It reads only; nothing is downloaded.
   if (control && process.env.STRATA_PACKAGED === '1') Promise.resolve(native.refresh(false)).catch(() => { /* the page's own read tells the person */ });
@@ -3497,6 +3600,7 @@ const shutdown = async () => {
   nativeHakuaChat.close();
   skillLearning.close();
   clearInterval(housekeepingTimer);
+  speech.stop();
   clearInterval(taskTimer);tasks.close();
   const timeout=setTimeout(()=>process.exit(0),control?45000:10000);timeout.unref();   // stopping an engine through Control: drained (15 s), then ended; the shell's deadline is longer
   server.close();

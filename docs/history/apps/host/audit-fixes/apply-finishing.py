@@ -1,4 +1,9 @@
-exec((__import__('pathlib').Path(__file__).parent/'apply-shared.py').read_text().split("append('src/lib/format.ts'")[0])
+from pathlib import Path
+
+# Load only the helpers. The rest of apply-shared.py makes independent changes.
+shared = {"__file__": __file__}
+exec(Path(__file__).with_name("apply-shared.py").read_text().split("append('src/lib/format.ts'")[0], shared)
+root, edit, append = shared["root"], shared["edit"], shared["append"]
 # Remove obsolete state after model-picker removal.
 edit('src/app/Sidebar.tsx','  const serving = useStore(s => s.serving);\n','')
 p=root/'src/components/ComposerControls.tsx';s=p.read_text().replace('go, loadVariant,','go,').replace('{session,onPreview,streaming}', '{session,onPreview}').replace(',[models,setModels]=useState(false)','').replace(",[pending,setPending]=useState(false)",'');p.write_text(s)

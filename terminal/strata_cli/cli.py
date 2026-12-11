@@ -543,6 +543,8 @@ def parser() -> argparse.ArgumentParser:
     tune_commands.add_tune_auto(tune_sp)
     tune_commands.add_presets(sp)
     from strata_cli.launch import cmd as launch_cmd
+    from strata_cli import tts
+    tts.add_parser(sp)
     launch_cmd.add_parsers(sp)
     monitor_commands.add_status(sp)
     monitor_commands.add_monitor(sp)
@@ -2212,10 +2214,11 @@ def _components_engine(a: argparse.Namespace) -> int:
     root = Path(a.components_dir) if a.components_dir else None
     try:
         report = engine_component.status(root, backend=a.backend, full=a.full)
-        if getattr(a, "native_runner", None) and report["usable"]:
+        if getattr(a, "native_runner", None):
             try:
                 helper = engine_component.expand("component:strata-engine", {"backend": a.backend or "cuda", "native_runner": a.native_runner}, root=root)
-                report["engine"] = {**report["engine"], "exe": helper, "native_runner": a.native_runner}
+                selected = engine_component.read_manifest_any(Path(helper).parent)
+                report.update(usable=True, notice=None, engine={**selected.to_dict(), "exe": helper, "native_runner": a.native_runner})
             except engine_component.EngineMissing as exc:
                 report.update(usable=False, notice=str(exc))
     except engine_component.ComponentProblem as exc:
@@ -2372,6 +2375,9 @@ def _run(a: argparse.Namespace) -> int:
             from strata_cli import completion
             sys.stdout.write(completion.script(parser(), a.shell))
             return 0
+        if a.command == "tts":
+            from strata_cli import tts
+            return tts.run(a)
         if a.command in ("launch", "connect"):
             from strata_cli.launch import cmd as launch_cmd
             return launch_cmd.run_launch(a) if a.command == "launch" else launch_cmd.run_connect(a)

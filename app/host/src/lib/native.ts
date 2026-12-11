@@ -7,8 +7,10 @@ export interface NativeSize {/** The first engine that reads this size's files (
 export interface NativeFamily {family:string;title:string;about:string;experimental:boolean;images:boolean;sizes:NativeSize[];/** A model of the signed update feed (shown after the built-in ones); `available:false` = this engine does not run it, `unavailable_reason` says so in plain words. */feed?:boolean;available?:boolean;unavailable_reason?:string}
 export interface NativeField {id:string;label:string;group:string;type:'number'|'boolean'|'string'|'enum'|'array';min?:number;max?:number;choices?:string[];hint?:string;supported?:boolean}
 export interface NativeJob {id:string;kind:string;guided?:boolean;model?:string;family?:string;state:'running'|'done'|'error'|'cancelled'|'cancelling';startedAt:string;summary:string;error:string|null;details?:string;result:Record<string,any>|null;progress?:Record<string,any>|null;/** An engine or Strata update beside a loaded model: which step it is on and the models it concerns (the app words these itself). */step?:'downloading'|'applying'|'getting-ready'|'stopping'|'stopped';models?:string[]}
-export interface NativeInstance {id:string;apiModelId:string;model:string;label:string;/** A custom build (the person's own model files, used in place). */custom?:boolean;arch?:string|null;aliases?:string[];vision?:boolean;resourceProfile?:'work'|'performance'|null;context?:number;port:number;gpus:number[];status:'loading'|'ready'|'unloading'|'error';phase:string;loadedAt:string;error:string|null;/** One short line when the model was loaded without picture reading although it was on (no internet for the picture files, no room on the disk). */picturesNote?:string;visionReady?:boolean;refusalProjection?:{vectorVerified:boolean;requested:boolean};metrics:Record<string,any>|null}
+export interface NativeInstance {external?:boolean;id:string;apiModelId:string;model:string;label:string;/** A custom build (the person's own model files, used in place). */custom?:boolean;arch?:string|null;aliases?:string[];vision?:boolean;resourceProfile?:'work'|'performance'|null;context?:number;port:number;gpus:number[];status:'loading'|'ready'|'unloading'|'error';phase:string;loadedAt:string;error:string|null;/** One short line when the model was loaded without picture reading although it was on (no internet for the picture files, no room on the disk). */picturesNote?:string;visionReady?:boolean;refusalProjection?:{vectorVerified:boolean;requested:boolean};metrics:Record<string,any>|null}
 export interface NativeState {
+  served?: {id: string; servedAt: string}[];
+  forgotten?: string[];
   servingPolicies?:Record<string,any>|null;
   /** The host has not had an answer from Control yet (it is still starting): not "nothing installed". */
   checking?: boolean;
@@ -86,6 +88,33 @@ export async function nativeAction<T=unknown>(path:string,body:unknown={}){const
  const job=result as unknown as NativeJob|undefined;
  if(state&&job&&typeof job.id==='string'&&path==='operations'&&!state.jobs.some(j=>j.id===job.id)){state={...state,jobs:[...state.jobs,job]};listeners.forEach(fn=>fn());}
  await refreshNative(true);return result;}
+
+export async function waitForNativeModel(jobId:string, model?:string):Promise<string> {
+ const deadline = Date.now()+600000;
+ let lastRefresh = 0;
+ while (Date.now()<deadline) {
+  const status=nativeState(), job=status?.jobs.find(j=>j.id===jobId);
+  if (job?.state==='error'||job?.state==='cancelled') throw new Error(job.error??job.summary);
+  if (job?.state==='done') {
+   const id=job.result?.instanceId;
+   if (typeof id==='string' && status?.instances.some(i=>!i.external && i.id===id && (!model || i.model===model) && i.status==='ready')) return id;
+   throw new Error('The selected native model is not ready.');
+  }
+  if (Date.now()-lastRefresh>5000) { lastRefresh=Date.now(); await refreshNative(false); }
+  await new Promise<void>(resolve=>setTimeout(resolve,400));
+ }
+ throw new Error('The model is still loading. Check progress in Models.');
+}
+export async function loadNativeChatModel(model:string) {
+ const job=await nativeAction<NativeJob>('operations',{kind:'load',args:{model}});
+ return waitForNativeModel(job.id,model);
+}
+export async function selectNativeChatInstance(id:string) {
+ const result=await api.post<NativeState>('/api/native/instances/'+encodeURIComponent(id)+'/default',{});
+ if (result.defaultId!==id || !result.instances.some(i=>!i.external && i.id===id && i.status==='ready'))
+  throw new Error('The selected native model is not ready.');
+ put(result);
+}
 
 export {nativeVersionLabel} from './native-catalog';
 

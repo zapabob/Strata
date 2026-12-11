@@ -119,5 +119,5 @@ export function createLlamaMemory({directory,control,enable,target,onBeforeStop,
     worker.once('close',()=>{if(!ended)fail('The local memory turn ended before completion.');});
     worker.stdin.write(JSON.stringify({config,request,key:identity.profileKey})+'\n');
   }
-  return {access,chat,cancelAll,close(){cancelAll();detach?.();}};
+  return {busy: () => active.size > 0 || preparations.size > 0 || !!opening, access,chat,cancelAll,close(){cancelAll();detach?.();}};
 }

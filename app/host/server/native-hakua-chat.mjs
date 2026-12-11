@@ -155,5 +155,5 @@ export function createNativeHakuaChat({ target, agentMemoryBridge = null, timeou
       active.delete(session.runtimeId);
     }
   }
-  return { access, chat, close() { for (const abort of active.values()) abort.abort(); sessions.clear(); } };
+  return { busy: () => active.size > 0, access, chat, close() { for (const abort of active.values()) abort.abort(); sessions.clear(); } };
 }

@@ -31,6 +31,14 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
   return data as T;
 }
 
+export async function synthesizeSpeech(body: Record<string,string>, signal: AbortSignal) {
+  const res = await fetch(BASE + '/api/speech', {
+    method: 'POST', signal, headers: {'content-type':'application/json'}, body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new ApiError((await res.json()).error, res.status);
+  return res.blob();
+}
+
 export const api = {
   get: <T>(path: string, signal?: AbortSignal) => request<T>('GET', path, undefined, signal),
   post: <T>(path: string, body?: unknown, signal?: AbortSignal) => request<T>('POST', path, body, signal),

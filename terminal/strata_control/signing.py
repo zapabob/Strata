@@ -252,6 +252,13 @@ def install_component_verifier(trusted: dict[str, bytes]) -> None:
 
     def verifier(payload: bytes, signature: dict, component) -> None:
         try:
+            # The Q38 companion uses a single-use release key. It cannot authenticate a feed,
+            # a different version, or any other package, even on the same computer.
+            if getattr(component, "shape", None) == "qwen38_dense":
+                from strata_control.q38_release import PIN
+                if hashlib.sha256(payload).hexdigest() == PIN["payload_sha256"]:
+                    verify_bytes(dict([parse_public(PIN["key"])]), payload, signature)
+                    return
             verify_bytes(trusted, payload, signature)
         except SignatureError as exc:
             raise engine_component.IntegrityProblem(str(exc)) from None

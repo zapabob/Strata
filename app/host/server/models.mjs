@@ -1,3 +1,4 @@
+import { recordSuccess, forgetSuccess } from './serve-lifecycle.mjs';
 /**
  * Model library.
  *
@@ -100,6 +101,7 @@ export function library() {
   return {
     mode: REAL ? 'real' : 'simulated',
     current: s.current,
+    served: s.servedLocal ?? [],
     loaded: REAL ? (engine.running ? engine.modelId : null) : s.loaded,
     variants: VARIANTS.map((v) => {
       const entry = runtime.get(v.id) ?? { state: 'available' };
@@ -187,7 +189,7 @@ export function remove(id) {
   if (v.local) {
     localModels.remove(id); refreshLocalCatalog(); runtime.delete(id);
     const s = getStore(), installed = { ...s.installed }; delete installed[id];
-    update({ installed, current: s.current === id ? null : s.current });
+    update({ installed, servedLocal:forgetSuccess(s.servedLocal,id), current: s.current === id ? null : s.current });
     emit(); return library();
   }
   cancel(id);
@@ -250,11 +252,17 @@ export async function load(id, hooks = {}) {
     throw err;
   }
 
-  update({ loaded: id, current: id });
+  update({ loaded: id, current: id, ...(v.local ? {servedLocal:recordSuccess(getStore().servedLocal,id)} : {}) });
   runtime.set(id, { state: 'loaded' });
   emit();
   await hooks.onPhase?.('ready', id);
 
+  return library();
+}
+
+export function forgetServed(id) {
+  update({ servedLocal:forgetSuccess(getStore().servedLocal,id) }, {durable:true});
+  emit();
   return library();
 }
 

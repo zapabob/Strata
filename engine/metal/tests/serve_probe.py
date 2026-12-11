@@ -6,6 +6,7 @@ config in STRATA_CFG, with its default flags (expert cache auto, prefill auto). 
     STRATA_REPO=<checkout> STRATA_CFG=<run config json> STRATA_PROMPTS=<dir with agent.prompt.ids> python3 serve_probe.py EXE 95:agent 8
 
 Needs the Gyro-S (or any Flash-Next) model on the Mac; it is not part of the unit tests."""
+import json
 import os
 import sys
 import threading

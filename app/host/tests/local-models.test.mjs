@@ -150,9 +150,47 @@ test('a failed local backend leaves unchanged GGUF files ready for a corrected l
   await assert.rejects(models.load(preview.variant.id,{config,hardware:{cpu:{cores:4}}}),/Engine exited early.*bad option: -m/);
   const row=models.library().variants.find(v=>v.id===preview.variant.id);
   assert.equal(row.state,'installed');assert.ok(row.error);assert.ok(models.isOnDisk(row.id));
+  assert.deepEqual(models.library().served,[]);
  }
  `],{cwd,env:{...process.env,STRATA_HOME:join(root,'host'),STRATA_MODELS_DIR:join(root,'host','models'),STRATA_REAL_ENGINE:'1'},encoding:'utf8',timeout:15_000});
  assert.equal(result.status,0,result.stderr);
+});
+
+test('local catalog records only ready GGUFs, and forgetting a running model persists without removing it',t=>{
+ const root=fixture(t),file=join(root,'ready.gguf'),home=join(root,'host');
+ const bytes=ggufFixture(file);
+ // Keep the store and model state real. Stand in for the child process at its readiness boundary.
+ const engine=`
+  let modelId=null;
+  export function init(){}
+  export function status(){return {running:!!modelId,modelId}}
+  export async function restart(req){await req.beforeStart();modelId=req.modelId}
+  export async function stop(){modelId=null}
+ `;
+ const result=spawnSync(process.execPath,['--input-type=module','-e',`
+  import assert from 'node:assert/strict';
+  import {registerHooks} from 'node:module';
+  registerHooks({resolve(spec,ctx,next){
+   if(spec==='./supervisor.mjs' && ctx.parentURL.endsWith('/server/models.mjs'))
+    return {url:'data:text/javascript,'+encodeURIComponent(${JSON.stringify(engine)}),shortCircuit:true};
+   return next(spec,ctx);
+  }});
+  const catalog=await import('./server/catalog.mjs'),models=await import('./server/models.mjs');
+  models.init({send(){}});
+  const preview=catalog.localModels.inspect(${JSON.stringify(file)}),id=preview.variant.id;
+  catalog.localModels.add(preview);models.localModelAdded();
+  const load=()=>models.load(id,{beforeStart(){assert.deepEqual(models.library().served,[])}});
+  const ready=await load();
+  assert.equal(ready.served[0].id,id);
+  assert.deepEqual((await models.unload()).served,ready.served);
+  models.forgetServed(id);
+  await load();
+  const forgotten=models.forgetServed(id);
+  assert.deepEqual(forgotten.served,[]);assert.equal(forgotten.loaded,id);assert.ok(models.isOnDisk(id));
+ `],{cwd,env:{...process.env,STRATA_HOME:home,STRATA_MODELS_DIR:join(home,'models'),STRATA_REAL_ENGINE:'1'},encoding:'utf8',timeout:30_000});
+ assert.equal(result.status,0,result.stderr);
+ assert.deepEqual(JSON.parse(readFileSync(join(home,'data','state.json'),'utf8')).servedLocal,[]);
+ assert.deepEqual(readFileSync(file),bytes);
 });
 
 async function freePort(){const server=createServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));const port=server.address().port;await new Promise(r=>server.close(r));return port;}
@@ -162,7 +200,13 @@ test('HTTP import leaves the running model intact, loads through normal controls
  const port=await freePort(),base=`http://127.0.0.1:${port}`,host=spawn(process.execPath,['server/index.mjs'],{cwd,env:{...process.env,STRATA_HOME:home,STRATA_MODELS_DIR:join(home,'models'),STRATA_REAL_ENGINE:'0',STRATA_TEST_HARDWARE:ROOMY_HOST,STRATA_PORT:String(port),STRATA_BIND:'127.0.0.1'},stdio:'ignore'});
  async function call(path,body,method){const response=await fetch(base+path,{method:method??(body===undefined?'GET':'POST'),headers:{'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});return {status:response.status,body:await response.json()};}
  try {
- let ready=false;for(let i=0;i<100;i++){try{ready=(await call('/api/runtime')).status===200;if(ready)break;}catch{}await pause(100);}assert.ok(ready);
+ const deadline=Date.now()+60_000;
+ let ready=false;
+ while (host.exitCode===null && Date.now()<deadline) {
+  try { ready=(await call('/api/runtime')).status===200; if(ready)break; } catch {}
+  await pause(100);
+ }
+ assert.ok(ready,'isolated test host did not become ready, exit='+host.exitCode);
  const original=(await call('/api/runtime')).body.defaultId;
  assert.equal((await call('/api/local-models/inspect',{path:join(root,'missing.gguf')})).status,400);
  const added=await call('/api/local-models',{path:file,name:'My huihui version'});assert.equal(added.status,200,JSON.stringify(added.body));const id=added.body.variantId;

@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { startScriptedWorker } from './helpers/scripted-worker.mjs';
 import { createAgentBridge } from '../server/agent/agent-bridge.mjs';
 import { resolveHarness } from '../server/agent/harness-runtime.mjs';
-import { buildProfile, compactionHeadroom, localOutputBudget } from '../server/agent/profile.mjs';
+import { buildProfile, compactionHeadroom, localOutputBudget, setCompactionChoice } from '../server/agent/profile.mjs';
 
 const HARNESS = process.env.STRATA_HARNESS_DIR;
 const skip = !HARNESS || !resolveHarness({ env: process.env }).ok ? 'STRATA_HARNESS_DIR is not set to a built Harness' : false;
@@ -25,7 +25,9 @@ test('the reply keeps 30 percent of the window (at most 32K) and compaction gets
   assert.match(profile.patch, /"modelPolicies": \[\s*\{\s*"provider": "strata-local",\s*"model": "m",\s*"headroomTokens": 2867/);
 });
 
-test('a long chat on a small window compacts before it overflows, and the conversation goes on', { skip }, async (t) => {
+for (const targeted of [false,true]) test('a long chat on a small window compacts and continues' + (targeted?' with 20% target':''), { skip }, async (t) => {
+  setCompactionChoice(targeted ? {compactTo20:true, thresholdRatio:.6} : {});
+  t.after(() => setCompactionChoice({}));
   const worker = await startScriptedWorker({});
   const dir = mkdtempSync(join(tmpdir(), 'strata-compact-'));
   const ws = join(dir, 'ws'); mkdirSync(ws, { recursive: true });

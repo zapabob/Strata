@@ -4385,6 +4385,33 @@ textarea.st-input {
   text-align: left;
   gap: 14px;
 }
+/* A chat row with a bulk-delete checkbox beside the open button (All chats dialog). */
+.recent-chat--row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 14px;
+  border: 0;
+  border-bottom: 1px solid var(--st-line);
+  background: transparent;
+  color: var(--st-ink);
+  gap: 10px;
+}
+.recent-chat--row input[type='checkbox'] {
+  flex: none;
+}
+.recent-chat__open {
+  display: flex;
+  justify-content: space-between;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  gap: 14px;
+}
 .nav-scrim {
   position: fixed;
   inset: 0;
@@ -7827,3 +7854,29 @@ button.sent-quote__label { text-decoration: underline; text-underline-offset: 2p
 .chat-folder-pill:hover:not(:disabled) { background: var(--st-surface); border-color: var(--st-accent); color: var(--st-ink); }
 .chat-folder-pill:disabled { opacity: .6; cursor: default; }
 @media (prefers-reduced-motion: reduce) { .stage-card__pulse, .stage-card__dot, .chat-folder-pill { animation: none; transition: none; } }
+
+.served-models { display: grid; gap: 10px; min-width: 0; padding: 14px 16px; }
+.serve-tabs { display: flex; gap: 4px; padding: 3px; border-radius: 10px; background: var(--st-surface-2); }
+.serve-tabs > button { justify-content: center; flex: 1; min-width: 0; border: 1px solid transparent; background: transparent; }
+.serve-tabs > button:is([aria-pressed=true],[aria-checked=true]) { color: var(--st-accent-text); background: var(--st-surface); border-color: var(--st-line); }
+.served-list { max-height: 196px; overflow-y: auto; }
+.served-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; }
+.served-row + .served-row { border-top: 1px solid var(--st-line); }
+.served-row__label { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.served-row__label small { display: block; color: var(--st-muted); }
+.serve-switch { flex: none; width: 38px; height: 22px; border: 1px solid var(--st-line); background: var(--st-muted); border-radius: 14px; padding: 2px; }
+.serve-switch > span { display: block; width: 16px; height: 16px; border-radius: 50%; background: white; }
+.serve-switch[aria-checked=true] { background: var(--st-accent); }
+.serve-switch[aria-checked=true] > span { margin-left: auto; }
+.serve-switch:disabled { opacity: .5; }
+.recent-chat__open > span:first-child { overflow-wrap: anywhere; }
+
+.speech-panel,.speech-panel label { display:grid; gap:8px; min-width:0; }
+.speech-panel { gap:12px; overflow-wrap:anywhere; }
+.speech-panel .st-input { width:100%; }
+.speech-panel textarea { resize:vertical; min-height:84px; }
+.speech-options,.speech-path { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:end; }
+.speech-path { grid-template-columns:minmax(0,1fr) auto; }
+.speech-actions { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
+.speech-actions audio { flex:1; min-width:min(100%,220px); height:36px; }
+.serve-tabs { flex-wrap:wrap; }

@@ -992,6 +992,15 @@ def derive_config(base: dict, s: S.LaunchSettings, *, bool_flags: frozenset[str]
     return cfg
 
 
+def refuse_other_models_launch(previous: dict | None, cfg: dict, path: Path) -> None:
+    """A saved launch owns its name and credentials across model changes."""
+    old = previous.get("model_name") if isinstance(previous, dict) else None
+    new = cfg.get("model_name")
+    if old and new and old != new:
+        raise LaunchError(f"{path} belongs to {old}. It cannot be replaced by {new}.",
+                          "Choose a different launch with --name.", 2)
+
+
 def write_private(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".launch-cfg-", suffix=".tmp", dir=path.parent)
@@ -1245,7 +1254,9 @@ class Runner:
     def ensure_engine(self) -> None:
         if self.s.family == "qwen38_dense":
             from strata_control import engine_component
-            engine_component.expand("component:strata-engine", {"native_runner": "qwen38_dense", "backend": "cuda"})
+            exe = engine_component.expand("component:strata-engine", {"native_runner": "qwen38_dense", "backend": "cuda"})
+            self.emit("engine", f"Using the verified Q38 Dense runner: {exe}", 100)
+            return
         if S.is_hy4_gguf(self.s):
             from strata_control import hy4_flash
             exe = hy4_flash.engine_path(self.s, self.catalog.src)
@@ -2579,6 +2590,7 @@ class Runner:
                 raise LaunchError("Dense native accepts one text session on GPU 0 with drafting off.", "Remove unsupported options; edit only reviewed options in its run configuration.", 2)
             arguments(cfg)
             out = launch_dir() / f"{self.name}.json"
+            refuse_other_models_launch(read_config(out) if out.exists() else None, cfg, out)
             write_private(out, cfg)
             self.config_path = out
             return out
@@ -2597,6 +2609,7 @@ class Runner:
         cfg = derive_config(base, self.s, bool_flags=tune_knobs.BOOL_FLAGS,
                             log=str(launch_dir() / f"{self.name}.engine.log"), gpus=cards_for_launch(self.s, self.catalog, base=base),
                             prev=previous, defaults=defaults, expert_skip_ok=S.expert_skip_applies(self.s, self.catalog.computer()))
+        refuse_other_models_launch(previous, cfg, launch_dir() / f"{self.name}.json")
         if self.is_inkling():                                # a --kv the Inkling engine does not take is said, never dropped quietly
             kv_note = S.inkling_kv_note(self.s.kv, cfg.get("backend"))
             if kv_note:

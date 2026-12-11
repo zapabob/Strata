@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createWorkspaceFile, listWorkspaceFiles, readWorkspaceFile, renameWorkspaceFile, restoreWorkspaceFile, trashWorkspaceFile, updateWorkspaceFile, WORKSPACE_TEXT_LIMIT } from '../server/workspace-files.mjs';
+import { emptyWorkspaceTrash, purgeWorkspaceFile, listWorkspaceTrash, createWorkspaceFile, listWorkspaceFiles, readWorkspaceFile, renameWorkspaceFile, restoreWorkspaceFile, trashWorkspaceFile, updateWorkspaceFile, WORKSPACE_TEXT_LIMIT } from '../server/workspace-files.mjs';
 import { host } from './helpers/reference-host.mjs';
 import { makePrivate } from '../server/private-file.mjs';
 
@@ -175,4 +175,26 @@ test('actual Host routes enforce registered scope, browser origin, CRUD conflict
   assert.equal((await request('POST', '/api/workspace/trash', { root, trashId: removed.data.trashId })).status, 200);
   assert.equal((await h.call(`/api/workspace/file?root=${root}&path=old.txt`)).data.text, 'edited');
   assert.ok(!(await request('GET', `/api/workspace/trash?root=${root}`)).data.entries.some(item => item.trashId === removed.data.trashId), 'restored rows disappear without removing other retained copies');
+});
+
+test('purge requires a current trash snapshot and never deletes workspace files or malformed entries', t => {
+  const {root}=fixture(t);
+  const add = path => {
+    createWorkspaceFile(root,{path,kind:'file',text:'hello'});
+    return trashWorkspaceFile(root,readWorkspaceFile(root,path));
+  };
+  const first=add('first.txt'), old=listWorkspaceTrash(root);
+  add('next.txt');
+  assert.throws(()=>emptyWorkspaceTrash(root,old.version),{status:409});
+  assert.throws(()=>purgeWorkspaceFile(root,'../other'),{status:400});
+  purgeWorkspaceFile(root,first.trashId);
+  assert.throws(()=>purgeWorkspaceFile(root,first.trashId),{status:404});
+  writeFileSync(join(root,'first.txt'),'new');
+  const invalid=join(root,'.strata-trash','a'.repeat(36));
+  writeFileSync(invalid,'keep'); writeFileSync(invalid+'.json',JSON.stringify({path:'../other'}));
+  const next=listWorkspaceTrash(root);
+  assert.equal(next.total,1);
+  assert.equal(emptyWorkspaceTrash(root,next.version).purged,1);
+  assert.equal(readFileSync(invalid,'utf8'),'keep');
+  assert.equal(readFileSync(join(root,'first.txt'),'utf8'),'new');
 });

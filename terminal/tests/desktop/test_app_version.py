@@ -14,8 +14,13 @@ def cargo_version() -> str:
 
 class AppVersionTests(unittest.TestCase):
     def test_the_version_is_the_product_version_not_the_placeholder(self):
-        self.assertRegex(cargo_version(), r"^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$")
+        # Windows also accepts a numeric fourth version field, written as SemVer build metadata.
+        self.assertRegex(cargo_version(), r"^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?(\+[0-9]+)?$")
         self.assertNotEqual(cargo_version(), "0.1.0")
+
+    def test_the_host_package_follows_the_desktop_build(self):
+        host = DESKTOP.parent / "host" / "package.json"
+        self.assertEqual(json.loads(host.read_text(encoding="utf-8"))["version"], cargo_version())
 
     def test_tauri_conf_does_not_carry_a_second_copy(self):
         conf = json.loads((DESKTOP / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))

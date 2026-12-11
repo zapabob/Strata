@@ -1407,6 +1407,15 @@ def expand(value: str, cfg: dict | None = None, *, root: Path | None = None, ful
     runner = (cfg or {}).get("native_runner")
     if runner is not None and runner != "qwen38_dense":
         raise EngineIntegrityError("unknown dedicated native runner", root)
+    if runner == "qwen38_dense":
+        from strata_control import shape_engine
+        dedicated = shape_engine.root(runner, root)
+        if engine_dir(dedicated).is_dir():
+            package = resolve(dedicated, backend=backend or "cuda", full=True,
+                              component_id=shape_engine.component_id(runner))
+            if verify_signature(package) != "verified":
+                raise EngineIntegrityError("Q38 Dense requires a signed component", package.root)
+            return str(package.exe)
     selected = resolve(root, backend=backend if backend in BACKEND_MATRIX else None, full=True if runner else full)
     if runner:
         if verify_signature(selected) != "verified":

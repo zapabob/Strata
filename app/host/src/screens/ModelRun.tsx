@@ -1,3 +1,4 @@
+import { ServedModels } from '../components/ServedModels';
 import '../styles/model-run.css';
 import { tr } from '../lib/i18n';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -528,6 +529,7 @@ function LegacyModelRunScreen({ importFirst = false, importPath, preferredBacken
                     }
                 }}><span className="run-header-full">{tr("Reset to recommended")}</span><span className="run-header-short">{tr("Reset defaults")}</span></Btn></> : null)}<button className="st-btn st-btn--secondary" aria-pressed={expert} disabled={pending} onClick={() => setExpert(!expert)}><Icon name="sliders" size={16}/>{tr(expert ? <><span className="run-header-full">{tr("Close expert mode")}</span><span className="run-header-short">{tr("Easy mode")}</span></> : 'Expert mode')}</button></>}>
     <div className="model-run">
+      <ServedModels/>
       <ActionError />
       <div className="run-toolbar">
         {tr(expert ? <button className="run-basics-summary run-toolbar-summary" aria-expanded={basicsOpen} aria-controls="run-basic-settings" onClick={() => setBasicsOpen(!basicsOpen)}>{tr(modelSummary)}<Icon name="chevron" size={15}/></button> : <div className="run-basics-summary run-toolbar-summary run-model-summary">{tr(modelSummary)}</div>)}

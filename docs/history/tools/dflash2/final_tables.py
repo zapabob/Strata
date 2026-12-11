@@ -2,7 +2,10 @@ import json
 import numpy as np
 import sys
 sys.path.insert(0, r"C:\dflash2-work")
-exec(open(r"C:\dflash2-work\analyze2.py").read().split("print(\"check")[0])   # TV, PROD, A8, A4, walk, conf_T, names
+analysis = dict(globals())
+with open(r"C:\dflash2-work\analyze2.py") as source:
+    exec(source.read().split('print("check')[0], analysis)
+names, PROD, A8, A4, walk, conf_T = (analysis[key] for key in ("names", "PROD", "A8", "A4", "walk", "conf_T"))
 
 fixed8 = {n: walk(A8[n], lambda r: 8, 8, n)[0] for n in names}
 fixed4 = {n: walk(A4[n], lambda r: 4, 8, n)[0] for n in names}

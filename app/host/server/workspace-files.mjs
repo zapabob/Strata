@@ -1,7 +1,7 @@
 /** Explicit workspace file operations. Deletion preserves the item in that workspace's trash. */
 import { createHash, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, toNamespacedPath } from 'node:path';
 import { isInside, openFile, refusedFolder } from './chat-files.mjs';
@@ -185,10 +185,9 @@ export function trashWorkspaceFile(root, { path, revision: expected }) {
 }
 
 /** Retained deletions and edit backups remain recoverable after the UI reloads. */
-export function listWorkspaceTrash(root, offset = 0) {
-  if (!Number.isSafeInteger(offset) || offset < 0) fail(400, 'Choose a valid file-list page.');
+function retainedItems(root) {
   const { base } = locate(root, '', { allowRoot: true }), trash = join(base, TRASH);
-  if (!existsSync(trash)) return { entries: [], nextOffset: null };
+  if (!existsSync(trash)) return [];
   if (lstatSync(trash).isSymbolicLink() || !lstatSync(trash).isDirectory() || !isInside(base, realpathSync(trash))) fail(403, 'Workspace trash is unavailable.');
   const candidates = readdirSync(trash, { withFileTypes: true }).filter(item => item.isFile() && /^[0-9a-f-]{36}\.json$/.test(item.name));
   const entries = [];
@@ -208,7 +207,16 @@ export function listWorkspaceTrash(root, offset = 0) {
     }
   }
   entries.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt) || a.trashId.localeCompare(b.trashId));
-  return { entries: entries.slice(offset, offset + 200), nextOffset: offset + 200 < entries.length ? offset + 200 : null };
+  return entries;
+}
+
+const trashVersion = entries => createHash('sha256').update(JSON.stringify(entries)).digest('hex');
+
+export function listWorkspaceTrash(root, offset = 0) {
+  if (!Number.isSafeInteger(offset) || offset < 0) fail(400, 'Choose a valid file-list page.');
+  const entries = retainedItems(root);
+  return { entries: entries.slice(offset, offset + 200), total: entries.length, version: trashVersion(entries),
+    nextOffset: offset + 200 < entries.length ? offset + 200 : null };
 }
 
 export function restoreWorkspaceFile(root, id) {
@@ -226,6 +234,32 @@ export function restoreWorkspaceFile(root, id) {
 export function openWorkspaceFile(root, path) {
   const item = locate(root, path, { allowRoot: true });
   return openFile(item.base, item.path, 'app');
+}
+
+// Only records eligible for recovery can be purged. Never resolve a deletion target from metadata.
+function purgeRetained(base, { trashId, path }) {
+  const trash = trashDirectory(base), retained = join(trash, trashId);
+  const st = lstatSync(retained);
+  if (st.isSymbolicLink() || !isInside(trash, realpathSync(retained))) fail(403, 'Workspace trash is unavailable.');
+  if (st.isDirectory()) rmSync(retained, { recursive: true });
+  else unlinkSync(retained);
+  unlinkSync(join(trash, trashId + '.json'));
+  return { ok: true, path };
+}
+
+export function purgeWorkspaceFile(root, id) {
+  if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id)) fail(400, 'Choose a valid trash item.');
+  const item = retainedItems(root).find(entry => entry.trashId === id);
+  if (!item) fail(404, 'That trash item is no longer available.');
+  return purgeRetained(realpathSync(root), item);
+}
+
+export function emptyWorkspaceTrash(root, version) {
+  const entries = retainedItems(root);
+  if (version !== trashVersion(entries)) fail(409, 'Workspace trash changed. Review it again before emptying it.');
+  const base = realpathSync(root);
+  for (const item of entries) purgeRetained(base, item);
+  return { ok: true, purged: entries.length };
 }
 
 export function workspaceFileError(error) {

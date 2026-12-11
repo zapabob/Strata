@@ -10,7 +10,7 @@ export function apply(ctx, config = {}) {
   // listener calls the original Cordis instance, including its internal methods.
   const compaction = ctx.compaction;
   const log = (level, text) => { try { ctx.logger?.[level]?.(text); } catch { /* logging never blocks */ } };
-  guardPressureCompaction(compaction[Symbol.for('cordis.original')] ?? compaction, ctx.tokenMeter, log, config?.limits);
+  guardPressureCompaction(compaction[Symbol.for('cordis.original')] ?? compaction, ctx.tokenMeter, log, config?.limits, config?.targets);
 }
 
 // A checkpoint includes framing and instructions. Tiny prefixes are cheaper
@@ -28,7 +28,7 @@ const SKIP_PRESSURE_COMPACTION = Symbol('skip pressure compaction');
  * and tools: every step was a full re-read). Pressure compaction is left alone then; the request that really overflows still has its own recovery
  * (`context-overflow`), which this guard never touches.
  */
-export function guardPressureCompaction(compaction, meter, log, limits = null) {
+export function guardPressureCompaction(compaction, meter, log, limits = null, targets = null) {
   if (!compaction || !meter || typeof compaction.compactIfNeeded !== 'function'
       || typeof compaction.compactRegion !== 'function' || wrapped.has(compaction)) return;
   wrapped.add(compaction);
@@ -40,7 +40,33 @@ export function guardPressureCompaction(compaction, meter, log, limits = null) {
   compaction.compactIfNeeded = async function (agent, trigger, signal) {
     if (trigger !== 'pressure') return compactIfNeeded.call(this, agent, trigger, signal);
     try {
-      return await pressure.run(agent, () => compactIfNeeded.call(this, agent, trigger, signal));
+      const route = agent.session.requestHeader?.()?.config;
+      const target = targets?.[route?.provider]?.[route?.model];
+      const start = limits?.[route?.provider]?.[route?.model];
+      let receiver = this;
+      if (target > MIN_SUMMARY_TOKENS && start > target && this.config?.modelPolicies) {
+        const { nodes, totalTokens } = meter.measure(agent.session);
+        if (totalTokens < start) return null;
+        const fixed = Math.max(0, totalTokens - nodes.reduce((sum, n) => sum + n.tokens, 0));
+        // Keep the Harness's balanced tool boundaries, retry limit and durable checkpoint writer.
+        // A per-call policy avoids changing an overlapping chat on the same provider.
+        const budget = Math.max(1, target - fixed);
+        const summary = Math.min(4096, Math.max(MIN_SUMMARY_TOKENS, Math.floor(budget / 2)));
+        const modelPolicies = this.config.modelPolicies.map(p =>
+          p.provider === route.provider && p.model === route.model
+            ? { ...p, thresholdRatio: 0.2, retainTokens: Math.max(1, budget - summary),
+                maxTokens: Math.min(p.maxTokens ?? summary, summary), compactionRetries: 1 }
+            : p);
+        receiver = Object.create(this, { config: { value: { ...this.config, modelPolicies } } });
+      }
+      try {
+        return await pressure.run(agent, () => compactIfNeeded.call(receiver, agent, trigger, signal));
+      } catch (error) {
+        if (receiver === this || !/^compaction still above threshold after /.test(error.message)) throw error;
+        // A fixed system prompt or a large final message can exceed the target even after two valid checkpoints.
+        log('info', 'Compaction kept the latest messages and tools above the 20% target.');
+        return null;
+      }
     } catch (error) {
       if (error === SKIP_PRESSURE_COMPACTION) return null;
       throw error;

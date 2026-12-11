@@ -9,7 +9,7 @@ import { findFreePort } from './ports.mjs';
 import { boundedJson } from './web-search-rustxng.mjs';
 
 export const RUSTXNG_VERSION = '0.40.1';
-export const RUSTXNG_SHA256 = 'f8efc3ef5343a9e66d6275da4cff70d4708c2eab35d8e99cf439e2aa48123b86';
+export const RUSTXNG_SHA256 = '42c7846be7b5b9d97c11e2dd9bc34c178ed94f8f16e9eb5bd717a3c8b5264769';
 const RUSTXNG_GIT_URLS = new Set([
   'https://github.com/RustXNG/RustXNG',
   'https://github.com/sahenjp/RustXNG',

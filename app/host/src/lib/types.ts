@@ -96,6 +96,7 @@ export interface LocalModelPreview { variant: ModelVariant; files: string[]; war
 export interface LocalModelFolder { directory: string; parent: string | null; entries: { name: string; path: string; kind: 'folder' | 'model'; bytes?: number }[]; truncated: boolean; shortcuts: { name: string; path: string }[] }
 
 export interface ModelLibrary {
+  served?: {id: string; servedAt: string}[];
   mode?: 'real' | 'simulated';
   current: string | null;
   loaded: string | null;
@@ -369,6 +370,7 @@ export interface ChatMessage {
   inputTokens?: number;
   /** What the context held after this reply (the last model request's prompt + reply); an agent turn's inputTokens add every request up. */
   contextUsed?: number;
+  plainCheckpoint?: { through: string; summary: string };
   /** When the first reasoning arrived, and how long the model reasoned before it began the answer (for "Thought for 38s"). */
   reasoningStartedAt?: number;
   reasoningMs?: number;

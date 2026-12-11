@@ -257,10 +257,12 @@ export function createAgentBridge({ dataDir, componentsDir = null, bundledDir = 
   }
   const interruptChild = (runtime, parentSessionId, childSessionId) =>
     boundedRpc(runtime, 'subagents/interruptByParent', { childSessionId, parentSessionId, mode: 'continuable' });
-  const activeTurns = () => [...chats.values()].filter(c => c.turn).length;
+  const sideParents = [];
+  const sideRuns = new Set();
+  const activeTurns = () => [...chats.values()].filter(c => c.turn).length + sideRuns.size;
   // A restart of the Harness waits for every chat that works on the running one: a turn, and also a chat that already holds the running Harness
   // (c.holding: from the moment ensureRuntime handed it over until the chat's turn exists) but is not a turn yet, which a restart would close under it.
-  const busyChats = () => [...chats.values()].filter(c => c.turn || c.holding).length;
+  const busyChats = () => [...chats.values()].filter(c => c.turn || c.holding).length + sideRuns.size;
   function canReapRuntime() {
     return !!rt && !starting && !preparation
       && busyChats() === 0
@@ -1661,6 +1663,72 @@ ${note.text}
     return runTurn({ ...options, message: researchPrompt(topic), researchTopic: topic });
   }
 
+  /** A real child under an isolated parent: no parent inference or chat mutation. */
+  async function btw({ message, history = [], choice = null, signal, onFrame = () => {} }) {
+    if (tools()?.off?.has('helpers')) throw new AgentUnavailable('Helper assistants are turned off. Enable them in Settings, Tools to use /btw.', 'helpers-off');
+    signal = signal ? AbortSignal.any([signal,AbortSignal.timeout(300_000)]) : AbortSignal.timeout(300_000);
+    signal.throwIfAborted();
+    const { rt: runtime, route } = await ensureRuntime(choice, signal);
+    signal?.throwIfAborted();
+    if (sideRuns.size >= 2) throw new AgentUnavailable('Two side questions are already running.', 'btw-busy');
+    const reservation = {}; sideRuns.add(reservation);
+    let parent, follow, cancel;
+    try {
+      parent = sideParents.find(row => row.generation === runtime.generation && !row.busy);
+      if (!parent) {
+        const made = await createSessionWhenReady(() => boundedRpc(runtime, 'session/create', { request: { cwd: join(root, 'run'), agentPreset: 'strata-btw' } }, signal), { readyMs: sessionReadyMs, retryMs: sessionRetryMs, cancelled: () => signal?.aborted });
+        signal?.throwIfAborted();
+        if (!made) throw new Error('The side question was stopped.');
+        parent = { id: made.sessionId, generation: runtime.generation, busy: true }; sideParents.push(parent);
+      } else parent.busy = true;
+      const select = effort => boundedRpc(runtime, 'session/selectModel', { request: { sessionId: parent.id, provider: route.route, model: route.modelId, ...(effort ? { reasoningEffort: effort } : {}) } }, signal);
+      let effort;
+      try { await select('off'); effort = 'off'; } catch { await select(null); }
+      await applyMode(runtime, parent.id, 'plan');
+      signal?.throwIfAborted();
+      const prompt = JSON.stringify({ conversation: history, sideQuestion: message });
+      // A never-prompted parent only has a pending model selection. Pass the
+      // resolved route explicitly instead of inheriting its creation default.
+      const receipt = await boundedRpc(runtime, 'commands/execute', { agentId: parent.id, line: `/strata-btw-start ${JSON.stringify({ prompt, provider: route.route, model: route.modelId, effort })}`, submittedAttachments: [] });
+      if (receipt?.result?.kind !== 'success') throw new Error('The side-question subagent could not start.');
+      const child = JSON.parse(receipt.result.text);
+      if (child.parentSessionId !== parent.id || !child.childSessionId || child.childSessionId === parent.id) throw new Error('The side-question subagent address is invalid.');
+      onFrame({ type: 'btw-agent', ...child });
+      const projector = new TurnProjector({ window: route.contextWindow });
+      let lastSeq = -1, settled = false;
+      await new Promise((resolve, reject) => {
+        const finish = error => { if (settled) return; settled = true; error ? reject(error) : resolve(); };
+        cancel = () => finish(signal?.reason ?? new Error('The side question was stopped.'));
+        signal?.addEventListener('abort', cancel, { once: true });
+        if (signal?.aborted) return cancel();
+        const fold = item => {
+          if (settled) return;
+          if (item.type === 'event') { if (item.event.seq <= lastSeq) return; lastSeq = item.event.seq; }
+          for (const frame of projector.consume(item)) if (['delta', 'reasoning', 'stats'].includes(frame.type)) onFrame(frame);
+          if (item.type === 'event' && item.event.type === 'turn/end') {
+            const reason = item.event.data?.reason?.kind ?? 'completed';
+            if (reason === 'error' || reason === 'blocked' || reason === 'interrupted') return finish(new Error('The side-question subagent could not finish.'));
+            onFrame({ type: 'done', finishReason: reason === 'aborted' ? 'aborted' : 'stop', cancelled: reason === 'aborted', model: route.name, agent: true }); finish();
+          }
+        };
+        follow = runtime.gw.openStream('session/follow', { request: { address: { kind: 'subagent', ...child }, assistantStream: true } }, {
+          onItem: item => { if (item.type === 'snapshot') { for (const row of item.records ?? []) if (row.type === 'event') fold({ type: 'event', event: row.event }); } else fold(item); },
+          onError: () => finish(new Error('Lost contact with the side-question subagent.')),
+          onEnd: () => { if (!settled) finish(new Error('The side-question subagent stream ended early.')); },
+        });
+      });
+    } finally {
+      if (cancel) signal?.removeEventListener('abort', cancel);
+      follow?.close();
+      if (parent) {
+        const ended = await boundedRpc(runtime, 'commands/execute', { agentId: parent.id, line: '/strata-btw-end', submittedAttachments: [] }).catch(() => null);
+        if (ended?.result?.kind === 'success') parent.busy = false;
+      }
+      sideRuns.delete(reservation); notifyIdle();
+      for (let i = sideParents.length - 1; i >= 0; i--) if (sideParents[i].generation !== runtime.generation) sideParents.splice(i, 1);
+    }
+  }
+
   const planGone = () => new AgentUnavailable('There is no plan waiting in this chat. Ask for one with /plan followed by what you want done.', 'plan-gone');
   function planOf(chatId, planId) {
     const plan = plans.get(chatId);
@@ -2300,7 +2368,7 @@ ${note.text}
       ?? null;
   }
 
-  return { prepareForUpdate, resumeAfterUpdate, compactCommand, messageHelper, stopHelper, helperState, answerQuestion, goalState, goalControl, harnessDir, status, turnOf, runningTurns, wokenTurns, attach, runTurn, goalCommand, planCommand, researchCommand, llmTarget, noteToolMarker, setPlanBriefing, resetSession, reopenPlan, skipStep, planGoal, planControl, planState, steerMessage, queueMessage, cancelQueued, takeQueue, forget, approve, setMode, stop, pendingFor, pendingAll, close, sessionOf: chatId => sessionMap[chatId]?.sessionId ?? null, workingFolder: chatId => sessionMap[chatId]?.cwd ?? null, isRunning: chatId => !!chats.get(chatId)?.turn, _debug: () => ({ rt, sessionMap, chats }) };
+  return { prepareForUpdate, resumeAfterUpdate, btw, compactCommand, messageHelper, stopHelper, helperState, answerQuestion, goalState, goalControl, harnessDir, status, turnOf, runningTurns, wokenTurns, attach, runTurn, goalCommand, planCommand, researchCommand, llmTarget, noteToolMarker, setPlanBriefing, resetSession, reopenPlan, skipStep, planGoal, planControl, planState, steerMessage, queueMessage, cancelQueued, takeQueue, forget, approve, setMode, stop, pendingFor, pendingAll, close, sessionOf: chatId => sessionMap[chatId]?.sessionId ?? null, workingFolder: chatId => sessionMap[chatId]?.cwd ?? null, isRunning: chatId => !!chats.get(chatId)?.turn, _debug: () => ({ rt, sessionMap, chats }) };
 }
 
 /** A goal that stopped by itself, in words. */

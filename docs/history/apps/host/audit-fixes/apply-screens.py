@@ -1,4 +1,9 @@
-exec((__import__('pathlib').Path(__file__).parent/'apply-shared.py').read_text().split("append('src/lib/format.ts'")[0])
+from pathlib import Path
+
+# Load only the helpers. The rest of apply-shared.py makes independent changes.
+shared = {"__file__": __file__}
+exec(Path(__file__).with_name("apply-shared.py").read_text().split("append('src/lib/format.ts'")[0], shared)
+root, edit, append = shared["root"], shared["edit"], shared["append"]
 p=root/'src/screens/Setup.tsx';s=p.read_text();s=s.replace('Bar, Btn, Dialog, Icon, Pill, Steps','Bar, Btn, Icon, Pill, Steps, ErrorNotice, PreviewBadge');s=s.replace('DemoTest, MemoryBudget, PerformancePreview, ProfileChoice, TuningDials','DemoTest, MemoryBudget');s=s.replace("import { ModelPicker } from '../components/ModelCatalog';", "import { VersionLadder } from '../components/VersionLadder';\nimport { modelVersions, recommendedVersion, versionFit } from '../lib/model-versions';\nimport { Select } from '../components/ui';")
 s=s.replace('estimate, recommend','estimate');s=s.replace('import { sizeGb }','import { sizeGb, formatModelName }');s=s.replace("const [profile, setProfile]", "const [profile, setProfile]")
 s=s.replace("const [adjust, setAdjust] = useState(false); const [picker, setPicker] = useState(false); ", '');s=s.replace("const [workload, setWorkload] = useState<Workload>('document');", "const workload:Workload='document';")

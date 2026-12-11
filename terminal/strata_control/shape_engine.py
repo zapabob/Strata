@@ -141,6 +141,8 @@ def exe_name(shape: str | None = None, *, target: str | None = None) -> str:
         base = "strata-inkling"
     elif shape == LING32_SHAPE:
         base = "strata-ling32"
+    elif shape == "qwen38_dense":
+        base = "strata-q38"
     else:
         base = "strata"
     win = target.startswith("windows") if target else (os.name == "nt")

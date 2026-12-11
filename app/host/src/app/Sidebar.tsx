@@ -28,7 +28,7 @@ import { HakuaLlamaChat, type LlamaMemoryAccess } from '../components/HakuaLlama
 import { api } from '../lib/client';
 import { useCopy } from '../lib/use-copy';
 import { SidebarUpdateCard } from '../components/SidebarUpdateCard';
-import { addWorkspace, deleteSession, deleteWorkspaceSessions, go, isUnread, liveChatIds, moveSession, newSession, pickWorkspace, pushToast, renameSession, removeWorkspace, renameWorkspace, selectSession, setActiveWorkspace, setNavOpen, toggleArchive, togglePin, toggleRail, setTheme, useStore, deleteDamagedChat } from '../lib/store';
+import { addWorkspace, deleteSession, deleteSelectedSessions, deleteWorkspaceSessions, go, isUnread, liveChatIds, moveSession, newSession, pickWorkspace, pushToast, renameSession, removeWorkspace, renameWorkspace, selectSession, setActiveWorkspace, setNavOpen, toggleArchive, togglePin, toggleRail, setTheme, useStore, deleteDamagedChat } from '../lib/store';
 export function Sidebar({ containerRef }: {
     containerRef: RefObject<HTMLElement | null>;
 }) {
@@ -82,6 +82,8 @@ export function Sidebar({ containerRef }: {
     const [moveChat, setMoveChat] = useState<string | null>(null), [destination, setDestination] = useState('');
     const [workspaceBusy, setWorkspaceBusy] = useState(false);
     const [clearChats, setClearChats] = useState<{ workspaceId: string; ids: string[] } | null>(null);
+    const [confirmBulk, setConfirmBulk] = useState(false);
+    const [bulkSelected, setBulkSelected] = useState<ReadonlySet<string>>(new Set());
     const menuTrigger = useRef<HTMLElement | null>(null);
     const railTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     useEffect(() => () => {
@@ -115,11 +117,11 @@ export function Sidebar({ containerRef }: {
     const nativeSize = nativeFamily?.sizes.find(s => s.id === nativeCurrent!.model);
     // A model picked from an API connection (chat header) is a model to chat with: the chip names it and its connection while no local model is loaded.
     const remoteChoice = useStore(s => s.remoteModel), remoteProviders = useStore(s => s.providers);
-    const remoteChosen = !current && !nativeCurrent ? chosenRemote(remoteProviders, remoteChoice) : null;
-    const modelName = nativeFamily?.title ?? nativeCurrent?.label ?? (current?.local ? current.name : current?.family) ?? remoteChosen?.model.name ?? tr('No model loaded');
+    const remoteChosen = chosenRemote(remoteProviders, remoteChoice);
+    const modelName = remoteChosen?.model.name ?? nativeFamily?.title ?? nativeCurrent?.label ?? (current?.local ? current.name : current?.family) ?? tr('No model loaded');
     // The version from the catalog and the card it runs on ("Q2_0 · GPU 2"), not the file id.
     const nativeSecond = nativeCurrent ? [nativeSize?.model ?? nativeCurrent.model.toUpperCase(), nativeCurrent.gpus.length ? nativeCurrent.gpus.map(g => `GPU ${g + 1}`).join(' + ') : ''].filter(Boolean).join(' · ') : null;
-    const modelQuant = nativeSecond ?? current?.quant ?? remoteChosen?.connection.name ?? tr('View model versions');
+    const modelQuant = remoteChosen?.connection.name ?? nativeSecond ?? current?.quant ?? tr('View model versions');
     const modelState = projectedModelState(nativeCurrent, monitor, !!current || !!remoteChosen);
     const status = modelState.status;
     // The model is busy with a chat that is not the one in front of the person: the chip says which one (a title, or how many).
@@ -131,18 +133,37 @@ export function Sidebar({ containerRef }: {
     const menuWorkspace = workspaces.find(w => w.id === workspaceMenu?.id);
     const clearingWorkspace = workspaces.find(w => w.id === clearChats?.workspaceId);
     const confirmedChatIds = new Set(clearChats?.ids ?? []);
-    const clearingChats = sessions.filter(s => confirmedChatIds.has(s.id) && workspaceIdForSession(workspaces, s) === clearChats?.workspaceId);
+    const clearingChats = sessions.filter(s => !s.pinned && confirmedChatIds.has(s.id) && workspaceIdForSession(workspaces, s) === clearChats?.workspaceId);
     const clearingLive = clearingChats.some(s => working.has(s.id));
     const q = query.trim().toLowerCase();
     const matchesQuery = (s: Session) => !q || `${sessionTitle(s)} ${s.messages.map(m => m.content).join(' ')}`.toLowerCase().includes(q);
     const sortSessions = (a: Session, b: Session) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt.localeCompare(a.updatedAt);
     const matching = sessions.filter(s => (!s.archived || !!q || includeArchived) && matchesQuery(s)).sort(sortSessions);
-    const allMatching = sessions.filter(matchesQuery).sort(sortSessions);
+    const allMatching = sessions.filter(s => (!s.archived || includeArchived) && matchesQuery(s)).sort(sortSessions);
+    const eligible = allMatching.filter(s => !s.pinned && !working.has(s.id));
     function openMenu(id: string, trigger: HTMLElement) { menuTrigger.current = trigger; setMenuId(id); }
     function closeMenu() { setMenuId(null); menuTrigger.current?.focus(); }
     function showFiles(id: string, kind: WorkspaceFileCommand['kind']) {
         setActiveWorkspace(id); setFolders(f => ({ ...f, [id]: true })); setWorkspaceMenu(null);
         setFileCommands(commands => ({ ...commands, [id]: { id: (commands[id]?.id ?? 0) + 1, kind } }));
+    }
+    function toggleBulkSelect(id: string) {
+        setBulkSelected(previous => { const next = new Set(previous); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+    }
+    const bulkIds = allMatching.filter(s => !s.pinned && bulkSelected.has(s.id)).map(s => s.id);
+    const bulkLive = bulkIds.some(id => working.has(id));
+    function closeRecent() {
+        setBulkSelected(new Set()); setConfirmBulk(false); setRecentOpen(false);
+    }
+    async function deleteBulkSelected() {
+        if (!bulkIds.length || bulkLive || workspaceBusy) return;
+        setWorkspaceBusy(true);
+        try {
+            if (await deleteSelectedSessions(bulkIds)) {
+                closeRecent();
+                if (activeSession && bulkIds.includes(activeSession)) go('chat');
+            } else setConfirmBulk(false);
+        } finally { setWorkspaceBusy(false); }
     }
     return <>
     <aside className="nav" ref={containerRef} aria-label={tr("Main navigation")} aria-modal={navOpen && compact ? true : undefined} role={navOpen && compact ? 'dialog' : undefined} tabIndex={-1}>
@@ -158,7 +179,7 @@ export function Sidebar({ containerRef }: {
                         e.preventDefault();
                         closeSearch();
                     }
-                }}/><IconBtn name="x" title={tr("Close chat search")} onClick={closeSearch}/></div> : <><span className="navgroup__label">{tr(workspaces.length <= 1 ? 'Chats' : 'Workspaces')}</span><div className="ws__tools"><button ref={searchTrigger} type="button" className="st-btn st-btn--icon" aria-label={tr("Search chats")} title={tr("Search chats")} onClick={() => setSearchOpen(true)}><Icon name="search" size={18}/></button><IconBtn name="clock" title={tr('Archived chats')} onClick={() => setArchivedOpen(true)}/><IconBtn name="folder-plus" title={tr("Add a workspace folder")} onClick={() => { void pickWorkspace().then(path => path ? addWorkspace(path) : undefined); }}/></div></>)}</div>
+                }}/><IconBtn name="x" title={tr("Close chat search")} onClick={closeSearch}/></div> : <><span className="navgroup__label">{tr(workspaces.length <= 1 ? 'Chats' : 'Workspaces')}</span><div className="ws__tools"><IconBtn name="chat" title={tr('All chats')} onClick={() => setRecentOpen(true)}/><button ref={searchTrigger} type="button" className="st-btn st-btn--icon" aria-label={tr("Search chats")} title={tr("Search chats")} onClick={() => setSearchOpen(true)}><Icon name="search" size={18}/></button><IconBtn name="clock" title={tr('Archived chats')} onClick={() => setArchivedOpen(true)}/><IconBtn name="folder-plus" title={tr("Add a workspace folder")} onClick={() => { void pickWorkspace().then(path => path ? addWorkspace(path) : undefined); }}/></div></>)}</div>
           {workspaces.length <= 1 && workspaces[0]?.id === 'root' ? (() => {
                 const w = workspaces[0];
                 const rows = matching;
@@ -205,7 +226,7 @@ export function Sidebar({ containerRef }: {
       <div className="nav__foot">
         <SidebarUpdateCard collapsed={collapsed}/>
         <button className="enginechip" data-state={status === 'Ready' ? 'ready' : ['Reading prompt', 'Thinking', 'Generating', 'Loading'].includes(status) ? 'busy' : 'off'} data-active={['models', 'tuning'].includes(location.route) || undefined} aria-current={['models', 'tuning'].includes(location.route) ? 'page' : undefined} onClick={() => go('models')} title={tr("{0} \u00B7 {1} \u00B7 {2}", [modelName, modelLine, tr(status)])} aria-label={tr("{0} \u00B7 {1}", [modelName, modelQuant])}><span className="enginechip__family"><Icon name={modelFamilyIcon(current?.family)} size={20}/><span className="enginechip__dot"/></span><span className="enginechip__text nav__rail-hide"><span className="enginechip__title">{modelName}</span><span className="enginechip__sub">{modelLine}</span></span></button>
-        {tr(native?.capabilities?.hakuaChatbot ? <button type="button" className="st-btn nav-hakua" disabled={hakuaOpening || (!current && nativeCurrent?.status !== 'ready')} aria-busy={hakuaOpening} title={tr(hakuaOpening ? 'Preparing memory chat…' : 'Open Hakua memory chat for the loaded model.')} aria-label={tr("Hakua memory chat")} onClick={() => { setHakuaOpening(true); const local=nativeCurrent?.status !== 'ready'; void api.post<{profileKey?: string; profileRoot?: string; runtimeId?: string; memorySessionId?: string; transport?: 'native'}>(local?'/api/hakua/access':'/api/native/hakua-chat', { instanceId: nativeCurrent?.id, ...(!local?{mode:'app'}:{}) }).then(access => { if((local||access.transport==='native') && access.profileKey && access.runtimeId) setLlamaAccess({profileKey:access.profileKey,profileRoot:access.profileRoot,runtimeId:access.runtimeId,memorySessionId:access.memorySessionId,transport:access.transport,nativeInstanceId:!local?nativeCurrent?.id:undefined}); else if(access.profileKey) setHakuaAccess({profileKey:access.profileKey,profileRoot:access.profileRoot}); else pushToast('info', 'Hakua memory chat', 'Opened the local memory page. Enter your own memory key there; the Host key is not used.'); }, error => pushToast('warn', 'Could not open Hakua chat', error instanceof Error ? error.message : String(error))).finally(()=>setHakuaOpening(false)); }}><Icon name="chat" size={18}/><span className="nav__rail-hide">{tr("Hakua memory")}</span></button> : null)}
+        {tr(native?.capabilities?.hakuaChatbot ? <button type="button" className="st-btn nav-hakua" disabled={hakuaOpening || (!current && nativeCurrent?.status !== 'ready')} aria-busy={hakuaOpening} title={tr(hakuaOpening ? 'Preparing memory chat…' : 'Open Hakua memory chat for the loaded model.')} aria-label={tr("Hakua memory chat")} onClick={() => { setHakuaOpening(true); const local=nativeCurrent?.status !== 'ready'; void api.post<{profileKey?: string; profileRoot?: string; runtimeId?: string; memorySessionId?: string; transport?: 'native'}>(local?'/api/hakua/access':'/api/native/hakua-chat', { instanceId: nativeCurrent?.id, ...(!local?{mode:'app'}:{}) }).then(access => { if((local||access.transport==='native') && access.profileKey && access.runtimeId) setLlamaAccess({profileKey:access.profileKey,profileRoot:access.profileRoot,runtimeId:access.runtimeId,memorySessionId:access.memorySessionId,transport:access.transport,nativeInstanceId:!local?nativeCurrent?.id:undefined}); else if(access.profileKey) setHakuaAccess({profileKey:access.profileKey,profileRoot:access.profileRoot}); else pushToast('info', 'Hakua memory chat', 'Opened the local memory page. Enter your own memory key there; the Host key is not used.'); }, error => pushToast('warn', 'Could not open Hakua chat', error instanceof Error ? error.message : String(error))).finally(()=>setHakuaOpening(false)); }}><Icon name="chat" size={18}/><span className="nav__rail-hide">{tr("HakuaChat")}</span></button> : null)}
         <NavLink route="tasks" label={tr("Tasks")} icon="clock" current={location.route} badge={boardNeed > 0 ? boardNeed : undefined}/>
         <NavLink route="skills" label={tr("Skills")} icon="skills" current={location.route}/>
                     <NavLink route="benchmarks" label={tr("Benchmarks")} icon="gauge" current={location.route}/>
@@ -221,7 +242,7 @@ export function Sidebar({ containerRef }: {
       <button role="menuitem" className="menu__item" onClick={() => showFiles(menuWorkspace.id, 'recovery')}><Icon name="trash"/>{tr('Workspace trash')}</button>
       <button role="menuitem" className="menu__item" onClick={() => { setWsName(menuWorkspace.name); setRenameWsId(menuWorkspace.id); setWorkspaceMenu(null); setNavOpen(false); }}><Icon name="pencil"/>{tr('Rename workspace')}</button>
       <button role="menuitem" className="menu__item" onClick={() => { void api.post('/api/workspace/open', { root: menuWorkspace.id, path: '' }).catch(error => pushToast('error', 'Could not open folder', String(error))); setWorkspaceMenu(null); }}><Icon name="folder"/>{tr('Open in app')}</button>
-      <button role="menuitem" className="menu__item menu__item--danger" disabled={!sessions.some(s => workspaceIdForSession(workspaces, s) === menuWorkspace.id)} onClick={() => { setClearChats({ workspaceId: menuWorkspace.id, ids: sessions.filter(s => workspaceIdForSession(workspaces, s) === menuWorkspace.id).map(s => s.id) }); setWorkspaceMenu(null); setNavOpen(false); }}><Icon name="trash"/>{tr('Delete all chats in folder')}</button>
+      <button role="menuitem" className="menu__item menu__item--danger" disabled={!sessions.some(s => !s.pinned && workspaceIdForSession(workspaces, s) === menuWorkspace.id)} onClick={() => { setClearChats({ workspaceId: menuWorkspace.id, ids: sessions.filter(s => !s.pinned && workspaceIdForSession(workspaces, s) === menuWorkspace.id).map(s => s.id) }); setWorkspaceMenu(null); setNavOpen(false); }}><Icon name="trash"/>{tr('Delete unpinned chats in folder')}</button>
       {menuWorkspace.id !== 'root' ? <button role="menuitem" className="menu__item" onClick={() => { setRemoveWorkspaceId(menuWorkspace.id); setWorkspaceMenu(null); setNavOpen(false); }}><Icon name="x"/>{tr('Remove from sidebar')}</button> : null}
     </FloatingMenu> : null}
     {tr(menuId && menuSession ? <FloatingMenu anchor={menuTrigger.current} title={tr("Actions for {0}", [sessionTitle(menuSession)])} onClose={closeMenu}>
@@ -251,17 +272,42 @@ export function Sidebar({ containerRef }: {
                     deleteSession(deleteId);
                 setDeleteId(null);
             }}>{tr("Delete chat")}</Btn></>}><p>{tr("This chat will be permanently deleted.")}</p></Dialog>
-    <Dialog open={!!clearChats && !!clearingWorkspace} compact title={tr('Delete all chats in folder?')} noClose={workspaceBusy} onClose={() => setClearChats(null)} actions={<><Btn disabled={workspaceBusy} onClick={() => setClearChats(null)}>{tr('Cancel')}</Btn><Btn variant="danger" disabled={workspaceBusy || clearingLive || !clearingChats.length} onClick={() => {
+    <Dialog open={!!clearChats && !!clearingWorkspace} compact title={tr('Delete unpinned chats in folder?')} noClose={workspaceBusy} onClose={() => setClearChats(null)} actions={<><Btn disabled={workspaceBusy} onClick={() => setClearChats(null)}>{tr('Cancel')}</Btn><Btn variant="danger" disabled={workspaceBusy || clearingLive || !clearingChats.length} onClick={() => {
                 if (clearChats) { setWorkspaceBusy(true); void deleteWorkspaceSessions(clearChats.workspaceId, clearChats.ids).then(deleted => { if (deleted) { setClearChats(null); if (!activeSession || confirmedChatIds.has(activeSession)) go('chat'); } }).finally(() => setWorkspaceBusy(false)); }
             }}>{tr('Delete {0} chats', [clearingChats.length])}</Btn></>}>
       <p>{tr('Permanently delete {0} chats from {1}?', [clearingChats.length, clearingWorkspace?.name ?? ''])}</p>
-      <p className="small muted">{tr('Archived chats are included. Files in the folder stay on your computer.')}</p>
+      <p className="small muted">{tr('Pinned chats and files are kept. Unpinned archived chats are included.')}</p>
       {clearingLive ? <p role="status">{tr('Finish or stop the replies in this folder before deleting its chats.')}</p> : null}
     </Dialog>
     <Dialog open={!!removeWorkspaceId} title={tr("Remove workspace from sidebar?")} noClose={workspaceBusy} onClose={() => setRemoveWorkspaceId(null)} actions={<><Btn disabled={workspaceBusy} onClick={() => setRemoveWorkspaceId(null)}>{tr("Keep workspace")}</Btn><Btn disabled={workspaceBusy} onClick={() => {
                 if (removeWorkspaceId) { setWorkspaceBusy(true); void removeWorkspace(removeWorkspaceId).then(removed => { if (removed) setRemoveWorkspaceId(null); }).finally(() => setWorkspaceBusy(false)); }
             }}>{tr("Remove from sidebar")}</Btn></>}><p>{tr("Files stay on your computer. Add this folder again to reopen its chats.")}</p></Dialog>
-    <Dialog open={recentOpen} title={tr("All chats")} onClose={() => setRecentOpen(false)}><div className="stack"><label className="row small"><input type="checkbox" checked={includeArchived} onChange={e => setIncludeArchived(e.target.checked)}/>{tr("Include archived chats")}</label><input type="search" className="st-input" placeholder={tr("Search chats…")} aria-label={tr("Search all chats")} value={query} onChange={e => setQuery(e.target.value)}/>{tr(allMatching.map(s => <button className="recent-chat" key={s.id} onClick={() => { selectSession(s.id); go('chat', s.id); setRecentOpen(false); }}><span>{sessionTitle(s)}</span><span className="xs muted">{tr(relTime(s.updatedAt))}{s.archived ? ` · ${tr("Archived")}` : ''}</span></button>))}{tr(!allMatching.length ? <p className="small muted">{tr("No matching chats. Try another search.")}</p> : null)}</div></Dialog>
+    <Dialog open={recentOpen} title={tr(confirmBulk ? 'Delete selected chats?' : 'All chats')} noClose={workspaceBusy} onClose={closeRecent}
+        actions={confirmBulk ? <>
+            <Btn disabled={workspaceBusy} onClick={() => setConfirmBulk(false)}>{tr('Cancel')}</Btn>
+            <Btn variant="danger" disabled={workspaceBusy || !bulkIds.length || bulkLive} onClick={() => void deleteBulkSelected()}>{tr('Delete {0} chats', [bulkIds.length])}</Btn>
+        </> : <>
+            <Btn onClick={() => setBulkSelected(new Set())} disabled={!bulkIds.length}>{tr('Clear selection')}</Btn>
+            <Btn variant="danger" disabled={!bulkIds.length || bulkLive} onClick={() => setConfirmBulk(true)}>{tr('Delete {0} chats', [bulkIds.length])}</Btn>
+        </>}>
+      {confirmBulk ? <p>{tr('Permanently delete {0} selected chats? Pinned chats are kept.', [bulkIds.length])}</p> :
+        <div className="stack">
+          <input type="search" className="st-input" placeholder={tr("Search chats…")} aria-label={tr("Search all chats")} value={query}
+            onChange={e => { setQuery(e.target.value); setBulkSelected(new Set()); }}/>
+          <label className="row small"><input type="checkbox" checked={includeArchived} onChange={e => { setIncludeArchived(e.target.checked); setBulkSelected(new Set()); }}/>{tr("Include archived chats")}</label>
+          <Btn size="sm" disabled={!eligible.length} onClick={() => setBulkSelected(new Set(eligible.map(s => s.id)))}>{tr('Select unpinned chats ({0})', [eligible.length])}</Btn>
+          {allMatching.map(s => <div className="recent-chat recent-chat--row" key={s.id}>
+            <input type="checkbox" aria-label={tr('Select {0} for deletion', [sessionTitle(s)])} checked={!s.pinned && bulkSelected.has(s.id)}
+                disabled={!!s.pinned || working.has(s.id)} onChange={() => toggleBulkSelect(s.id)}/>
+            <button className="recent-chat__open" onClick={() => { selectSession(s.id); go('chat', s.id); closeRecent(); }}>
+              <span>{sessionTitle(s)}{s.pinned ? ' · ' + tr('Pinned') : ''}</span>
+              <span className="xs muted">{tr(relTime(s.updatedAt))}{s.archived ? ' · ' + tr("Archived") : ''}</span>
+            </button>
+          </div>)}
+          {!allMatching.length ? <p className="small muted">{tr("No matching chats. Try another search.")}</p> : null}
+        </div>}
+      {bulkLive ? <p role="status" className="small muted">{tr('Finish or stop the replies in the selected chats before deleting them.')}</p> : null}
+    </Dialog>
     <Dialog open={archivedOpen} title={tr('Archived chats')} onClose={() => setArchivedOpen(false)} actions={<Btn onClick={() => setArchivedOpen(false)}>{tr('Close')}</Btn>}>
       <p className="small muted">{tr('Archived chats keep their messages and can be restored.')}</p>
       <div className="stack">{sessions.filter(s => s.archived).map(s => <div className="row" key={s.id}><span className="workspace-files__path">{sessionTitle(s)}</span><Btn size="sm" aria-label={tr('Restore chat {0}', [sessionTitle(s)])} onClick={() => toggleArchive(s.id)}>{tr('Restore chat')}</Btn></div>)}</div>

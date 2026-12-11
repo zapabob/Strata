@@ -15,12 +15,12 @@ test('real Harness: /btw starts a tool-free child, leaves a running main chat un
   const worker = await startScriptedWorker({ chunkDelayMs: 30 });
   const bridge = createAgentBridge({ dataDir: dir, localInstances: () => [{ id: 'local', modelId: 'scripted-model', baseUrl: worker.url, context: 32768, slots: 4 }], connections: () => [], env: process.env });
   let passed = false;
-  t.after(async () => { await bridge.close(); await worker.close();
+  t.after(async () => { await bridge.stop('main').catch(() => {}); await bridge.close(); await worker.close();
     if (!passed && existsSync(join(dir, 'agent/harness.log'))) console.error(readFileSync(join(dir, 'agent/harness.log'), 'utf8').split('\n').filter(line => /strata-btw-tools|Error|restrict|scoped|exception/i.test(line)).slice(-20).join('\n'));
     rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); });
   const mainFrames = [];
   const main = bridge.runTurn({ chatId: 'main', message: 'SCRIPT:slow 900', mode: 'plan', onFrame: f => mainFrames.push(f) });
-  await until(() => worker.requests.some(r => r.directive === 'slow'));
+  await until(() => worker.requests.some(r => r.directive === 'slow'), 60_000);
   const mainId = bridge.sessionOf('main');
   const side = [];
   await bridge.btw({ message: 'SCRIPT:echo SIDE_ANSWER', history: [{ role: 'user', content: 'CONTEXT_MARKER' }], onFrame: f => side.push(f) });

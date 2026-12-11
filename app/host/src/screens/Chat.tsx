@@ -618,6 +618,20 @@ export function ChatScreen() {
             textarea.current?.focus({ preventScroll: true });
     }, [setupVisible, readyForChat, session?.id, messageCount]);
     const submit = useCallback((rawDraft: string, actions: { setDraft: (v: string) => void; clearAttachments: () => void; getDraft: () => string }, attachments?: { id: string; name: string; kind: 'text' | 'pdf'; content?: string }[]) => {
+        if (/^\/btw(?:\s|$)/i.test(rawDraft.trim())) {
+            const text = rawDraft.trim();
+            if (!/^\/btw\s+\S/i.test(text) || text.replace(/^\/btw\s+/i, '').length > 4000) {
+                pushToast('info', 'Add a side question of 1–4000 characters after /btw.');
+                return;
+            }
+            if (attachments?.length || queuedPhotos.length) {
+                pushToast('info', 'Remove attachments before using /btw.');
+                return;
+            }
+            actions.setDraft('');
+            void sendMessage(text, { sessionId: session?.id });
+            return;
+        }
         // While a QuestionCard is waiting above the composer, direct keyboard input to the question card instead of refusing with "still answering" (#6668).
         if (session && getState().agentAsks[session.id]?.length) {
             const askInput = document.querySelector<HTMLInputElement>('.askq .askq__own:not(:disabled)');
@@ -631,7 +645,6 @@ export function ChatScreen() {
         if (text === '/resume-agents') { actions.setDraft(''); actions.clearAttachments(); void resumeAfterUpdate(); return; }
         if (!text && !queuedPhotos.length)
             return;
-        if (/^\/btw(?:\s|$)/i.test(text)) { actions.setDraft(''); actions.clearAttachments(); void sendMessage(text); return; }
         if (streaming) {
             // Typed while a goal runs: it waits in the queue, shown under the conversation. With no goal running there is nothing to queue behind.
             if (!text || !session)
@@ -795,7 +808,7 @@ function useSlashCommands(clear: () => void, setDraft: (value: string) => void, 
         { id: 'plan', label: '/plan', hint: 'Have the assistant write a plan first; nothing runs until you approve it', icon: 'check', run: () => setDraft('/plan ') },
         { id: 'research', label: '/research', hint: autonomous?'Search the web, read the pages and answer with sources':'Open Search web to choose a query and attach snippets', icon: 'search', run: () => autonomous?setDraft('/research '):onSearch() },
         { id: 'deepresearch', label: '/deepresearch', hint: 'Compare sources with multiple searches and page reads', icon: 'search', run: () => setDraft('/deepresearch ') },
-        { id: 'btw', label: '/btw', hint: 'Ask a separate question without interrupting the main task', icon: 'chat', run: () => setDraft('/btw ') },
+        { id: 'btw', label: '/btw', hint: 'Interrupt a running agent or ask a side question', icon: 'chat', run: () => setDraft('/btw ') },
         { id: 'loop', label: '/loop', hint: 'Repeat a message every few minutes while this chat is open', icon: 'refresh', run: () => setDraft('/loop 10m ') },
         { id: 'website', label: '/website', hint: 'Open a website in the preview sidebar', icon: 'link', run: () => { clear(); window.dispatchEvent(new Event('strata:open-website')); } },
         { id: 'preview', label: '/preview', hint: 'Open a local file in the preview sidebar', icon: 'file', run: () => { clear(); window.dispatchEvent(new Event('strata:open-preview')); } },
@@ -1091,12 +1104,14 @@ function Composer({ onSearch, searchControls, composerRef, loaded, streaming, on
           <div className="st-composer__bar">
             <ComposerControls draft={draft} onDraft={setDraft} session={session} onPreview={onPreview} streaming={streaming} onSlash={() => { setSlashDismissed(false); setSlashOpen(true); requestAnimationFrame(() => textareaRef.current?.focus()); }} onError={setFileError} onAttach={(name, text) => { setAttachedFiles(prev => [...prev, { id: crypto.randomUUID(), name, kind: 'text', content: text }]); requestAnimationFrame(() => textareaRef.current?.focus()); }} onAttachFile={(file) => { setAttachedFiles(prev => [...prev, { id: crypto.randomUUID(), ...file }]); requestAnimationFrame(() => textareaRef.current?.focus()); }}/>
             {streaming ? <>
-              {whileBusy !== 'wait' && (!!draft.trim() || !!attachedFiles.length) && <button type="button" className="composer-send" aria-label={tr("Send")} title={tr("Send")} onClick={handleSend}><Icon name="arrow-up" size={17}/></button>}
+              {!draft.trim() && <button type="button" className="st-btn st-btn--quiet" title={tr("Interrupt the current conversation")} onClick={() => { setDraft('/btw '); textareaRef.current?.focus(); }}>/btw</button>}
+              {(whileBusy !== 'wait' || /^\/btw\s/i.test(draft.trim())) && (!!draft.trim() || !!attachedFiles.length) && <button type="button" className="composer-send" aria-label={tr("Send")} title={tr("Send")} onClick={handleSend}><Icon name="arrow-up" size={17}/></button>}
               <button type="button" className="composer-stop" aria-label={tr("Stop")} title={tr("Stop")} onClick={stopStreaming}><Icon name="stop" size={14}/></button>
             </> : ((!!draft.trim() && draft.trim() !== '/') || photos.length > 0 || attachedFiles.length > 0) ? <button type="button" className="composer-send" aria-label={tr("Send")} title={tr("Send")} disabled={(!canChat && timeSkipPrompt(draft) === null)} onClick={handleSend}><Icon name="arrow-up" size={17}/></button> : null}
           </div>
         </div>
-        {tr(streaming && draft.trim() && whileBusy !== 'wait' ? <p className="xs muted composer__busy-hint" role="status">{tr(whileBusy === 'queue' ? "Enter sends it when the answer is done." : "Enter sends it at the next step, or after the answer if needed.")}</p> : null)}
+        {streaming && /^\/btw(?:\s|$)/i.test(draft.trim()) ? <p className="xs muted composer__busy-hint" role="status">{tr('Interrupt the running agent. In plain chat, ask a side question.')}</p> : null}
+        {tr(streaming && draft.trim() && !/^\/btw(?:\s|$)/i.test(draft.trim()) && whileBusy !== 'wait' ? <p className="xs muted composer__busy-hint" role="status">{tr(whileBusy === 'queue' ? "Enter sends it when the answer is done." : "Enter sends it at the next step, or after the answer if needed.")}</p> : null)}
         {tr(showNoModelHint({ streaming, canChat, hasText: !!draft.trim(), hasPhotos: photos.length > 0, bareSlash: draft.trim() === '/', isTimeSkip: timeSkipPrompt(draft) !== null }) ? <p className="xs muted composer__busy-hint" role="status">{tr("No model is loaded. Load one in Models to send this message.")} <button type="button" className="composer__hint-action" onClick={() => go('models')}>{tr("Models")}</button></p> : null)}
         <ChatTelemetry session={session}/>
         </div>

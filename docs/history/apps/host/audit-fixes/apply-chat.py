@@ -1,4 +1,9 @@
-exec((__import__('pathlib').Path(__file__).parent/'apply-shared.py').read_text().split("append('src/lib/format.ts'")[0])
+from pathlib import Path
+
+# Load only the helpers. The rest of apply-shared.py makes independent changes.
+shared = {"__file__": __file__}
+exec(Path(__file__).with_name("apply-shared.py").read_text().split("append('src/lib/format.ts'")[0], shared)
+root, edit, append = shared["root"], shared["edit"], shared["append"]
 p=root/'src/components/ComposerControls.tsx';s=p.read_text();s=s.replace("import { Btn, Dialog, Icon }", "import { Btn, Dialog, Icon, ErrorNotice }");s="import { formatModelName } from '../lib/format';\nimport { features } from '../lib/features';\n"+s
 start=s.index('    <button ref={accessTrigger}');end=s.index('    <span className="spacer"/>',start);s=s[:start]+s[start:end].replace('<button','{features.toolAccess&&<button',1).replace('</button>','</button>}')+s[end:]
 start=s.index('    <button className="composer-choice composer-model"');end=s.index('    {menu?',start)

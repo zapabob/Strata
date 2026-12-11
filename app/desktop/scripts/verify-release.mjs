@@ -8,6 +8,7 @@ import {HARNESS_SEARCH_PATCH} from './harness-search-partial.mjs';
 import {HARNESS_MCP_SESSION_PATCH} from './harness-mcp-session.mjs';
 import {missingHarnessImports} from './harness-prune.mjs';
 import {LOCAL_BACKENDS,findLocalBackend,verifyLocalBackend} from '../../host/server/local-backends.mjs';
+import {SPEECH_SHA256} from '../../host/server/speech.mjs';
 import {RUSTXNG_VERSION,RUSTXNG_SHA256} from '../../host/server/rustxng-runtime.mjs';
 const root=resolve(import.meta.dirname,'../../..');
 const resources=join(root,'app/desktop/src-tauri/resources');
@@ -18,7 +19,8 @@ const product=read(join(root,'VERSION')).trim();
 // The shipped engine component is 0.6.3; engine/CMakeLists.txt now carries the
 // independent upstream engine version (0.1.62), so read the component's own
 // manifest version instead of the CMake project version.
-const engine=json(engineManifestPath()).version;
+const denseComponent=process.env.STRATA_Q38_DENSE_COMPONENT_DIR;
+const engine=denseComponent ? 'Q38 Dense '+json(join(denseComponent,'engine-component.json')).version : json(engineManifestPath()).version;
 function engineManifestPath(){
  const dir=join(root,'app/desktop/src-tauri/resources/engine-bundle');
  const folder=readdirSync(dir).filter(n=>existsSync(join(dir,n,'engine-component.json')));
@@ -86,6 +88,14 @@ for(const specification of [HARNESS_SEARCH_PATCH,HARNESS_MCP_SESSION_PATCH]) {
 }
 if(missingHarnessImports(harness).length)throw new Error('Missing Harness runtime dependencies');
 if(process.platform==='win32') {
+ const speech=join(harness,'speech'),source=json(join(import.meta.dirname,'speech-source.json'));
+ if(source.sha256!==SPEECH_SHA256 || sha256(join(speech,'speech.exe'))!==SPEECH_SHA256 ||
+    JSON.stringify(json(join(speech,'SOURCE.json')))!==JSON.stringify(source) ||
+    !read(join(control,'strata_cli/tts.py')).includes(SPEECH_SHA256))throw new Error('Stage the verified speech.cpp bundle');
+ for(const [name,hash] of Object.entries(source.licenses))
+   if(sha256(join(speech,name.replaceAll('/','-')+'.txt'))!==hash)throw new Error('Speech attribution changed: '+name);
+ const speechVersion=spawnSync(join(speech,'speech.exe'),['--version'],{encoding:'utf8',timeout:15000,windowsHide:true,env:{...process.env,PATH:join(process.env.SystemRoot??'C:/Windows','System32')}});
+ if(speechVersion.status!==0 || !(speechVersion.stdout+speechVersion.stderr).includes('speech.cpp '+source.version))throw new Error('Speech version check failed');
  const search=join(harness,'rustxng'),searchSource=json(join(search,'SOURCE.json'));
  if(searchSource.version!==RUSTXNG_VERSION || searchSource.profile!=='full' || searchSource.sourceCommit!=='86d190c3d956c2b5ab81e5633f5ef0bb1716af40' || sha256(join(search,'rustxng.exe'))!==RUSTXNG_SHA256)throw new Error('Stage the pinned RustXNG Full distribution');
  for(const name of ['LICENSE','NOTICE','corresponding-source.tar.gz'])if(!searchSource.files?.[name] || sha256(join(search,name))!==searchSource.files[name].sha256)throw new Error('RustXNG source or attribution changed: '+name);
@@ -114,7 +124,28 @@ if(process.platform==='win32') {
   // The bundled public-key signature check is replaced by the manifest-pinned
   // SHA-256 digest below plus e.verify(full=True) file-by-file digests.
   const preview=process.env.STRATA_Q38_PREVIEW_COMPONENT_DIR;
-  if(preview) {
+  if(denseComponent && preview)throw new Error('Choose one GPU companion');
+  if(denseComponent) {
+   // This release ships only the signed Q38 component, independently of the ordinary engine.
+   const folder=realpathSync(resolve(denseComponent));
+   const verify=[
+    'import sys, pathlib, json, runpy',
+    'sys.path.insert(0,sys.argv[1])',
+    'from strata_control import engine_component as ec, shape_engine as se',
+    'folder=pathlib.Path(sys.argv[2])',
+    'c=ec.read_manifest_any(folder)',
+    'assert c.shape=="qwen38_dense" and c.entrypoint=="strata-q38.exe" and c.backend=="cuda"',
+    'assert ec.verify_signature(c)=="verified"',
+    'ec.verify(c,full=True)',
+    'assert se._test_start(c.exe,shape=c.shape)[0]',
+    'record=json.loads((folder/"q38-build.json").read_text(encoding="utf-8"))',
+    'assert record["releaseQualified"] is False and record["sha256"]==ec._sha256(c.exe)',
+    'assert record["sources"]==runpy.run_path(sys.argv[3])["sources"]()',
+   ].join('\n');
+   const checked=spawnSync(py,['-I','-B','-c',verify,control,folder,join(root,'tools/packaging/package_q38_dense.py')],{encoding:'utf8',timeout:180000,windowsHide:true});
+   if(checked.error||checked.status!==0)throw new Error('Failed Q38 package signature, source or launch check: '+(checked.error??checked.stderr));
+   console.log('Verified signed Q38 Dense component, compiled inputs, CUDA runtime and geometry');
+  } else if(preview) {
    const folder=resolve(preview), manifestPath=join(folder,'engine-component.json');
    const verify="import sys; from pathlib import Path; sys.path.insert(0,sys.argv[1]); from strata_control import engine_component as e; c=e.read_manifest_any(Path(sys.argv[2])); e.verify(c,full=True); print(len(c.files))";
    const checked=spawnSync(py,['-I','-B','-c',verify,control,folder],{encoding:'utf8',timeout:900000,windowsHide:true});
