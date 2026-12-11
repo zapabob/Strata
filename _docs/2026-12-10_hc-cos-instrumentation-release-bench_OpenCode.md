@@ -191,7 +191,53 @@ exp(-mean logprob):
   2 exe の bytes/sha256 更新、**検証 ALL MATCH**。
 - gr_parity 0 failures により既定パスのバイト同一性は証明済み。
 
+## 追記: 重大発見 — mHC 縮小混合が出荷パスで死未コード (2026-12-11)
+
+### 経緯
+
+hc-cos デバッグ (STRATA_HC_COS_DEBUG=1) が一切出力しない問題を切り分けた結果、
+**根本的な配線ミス**を発見した:
+
+- `prefill.cpp` L8941: `if (gr_unfused()) gr_mix(...); else gr_mix_r(...)` —
+  **gr_mix (shrink を実装したカーネル) は `STRATA_GR_UNFUSED=1` の A/B アーム
+  でのみ呼ばれる**。既定の生産パスは **fused `gr_upmix_cuda_kernel`**
+  (up 投影 + sigmoid ゲート + mix を 1 カーネルで実行、prefill.cpp L5011/L5024)。
+- つまり**出荷済みの STRATA_HC_SHRINK は既定パス上で何もしない**。
+- 診断を難しくした要因: (a) gr_mix_r の announce は無条件出力なのに生産パスで
+  不呼び出し → 沈黙、(b) serve.server 直起動は .engine.log を書かない
+  (エンジン stderr はランナ経由でのみログへ) → 直起動テストの出力が虚空へ、
+  (c) cudaMalloc 失敗説で静的シンボル版に書き換えたが無関係だった。
+
+### A/B 戦績の撤回
+
+3 変数 A/B (baseline/shrink-025/shrink-050) は**生産パスが shrink を適用して
+いないため、実質すべて α=0 の反復**。GSM8K 96.5/97.5/97.0%、MMLU
+51.25/48.75/47.50% の差は**ラン間非決定性ノイズ** (McNemar p=0.625 は
+「同じ構成の再現性」として読むのが正しい)。 shrink の品質効果は**未測定**。
+
+### 修正 (v4)
+
+- **gr_upmix_cuda_kernel (生産パス) に shrink + cos debug を実装**: epilogue の
+  mix 計算 (L2948-2960 相当) に unweighted mean の蓄積を追加
+  (s' = (1-α)s + α·(Σx/HC)、重み和 ≤ 1 の非拡大性を保存)、
+  静的 `__device__` シンボルへの atomicAdd 3 成分。
+- gr_mix_r にも同一実装 (フォールバック アーム)、gr_mix は既存のまま。
+- α=0 では s の演算列が不変 (m 蓄積は独立レジスタ) → **gr_parity 0 failures**
+  で bit-exact を再証明 (10:36 / 11:08 の両ビルド)。
+- gr_upmix ラッパーに無条件 announce を追加: `[hc-cos] gr_upmix: raw=<env値>
+  debug=<判定> alpha=<値>` — エンジンが見た env の実値を初回呼び出しで告白。
+
+### 残る検証
+
+1. announce で env 伝播の成否を確定 (生産パス初回呼び出し時)
+2. env 伝播が確認できたら: 真 の A/B 再実行 (shrink-025/050、baseline は
+   α=0 として既存値を引き継ぎ可能 — gr_parity で bit-exact 証明済み)
+3. cos 測定 (α=0 セルフテスト → 0.25/0.5)
+4. README/リリース ノートの A/B 記述を撤回・訂正
+
 ## 実行コマンド
+
+
 
 
 
