@@ -283,6 +283,20 @@ shrink-025/shrink-050 を v5 ビルド (生産パス shrink 有効) で再実行
   MMLU トレードオフの実測記録付きで維持。発散防止 (非拡大性) は理論証明 +
   cos 実測 (方向保持) の両面で裏付け済み。
 
+## 追記: リリース完了 (2026-12-11)
+
+- README 8 言語の mHC セクションを訂正 (撤回 + 修正版実測値 + cos)、
+  バージョン バンプ 0.11.15 (host/desktop/Cargo.toml/Cargo.lock)。
+- strata-desktop 再起動 (GUI 復旧、測定干渉が消えた最終段階で実施)。
+- タグ v0.11.15 (= fb7cbb9f2) を push、GitHub Release を作成:
+  https://github.com/zapabob/Strata/releases/tag/v0.11.15
+  (ソース + タグ、アセットなし — 0.11.12 以降のインストーラは 0.11.12 の
+  まま変更なし)。
+- gh release create は --repo zapabob/Strata の明示が必要 (デフォルトが
+  上流 Niko1221/Strata を参照するため)。
+- コンポーネント: hc-cos-debug-q4lite-20261210-sm86-sm120a (manifest ALL MATCH、
+  旧 mhc-shrink ビルドは .pre-hc-cos.bak に保存)。
+
 ## 実行コマンド
 
 
