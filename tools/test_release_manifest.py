@@ -22,15 +22,17 @@ class ReleaseManifest(unittest.TestCase):
         self.assertIn("Strata-%s-linux-x86_64.AppImage.sig" % m["product_version"], fixed)
 
     def test_version_lines_are_rewritten_and_a_second_pass_changes_nothing(self):
-        m = rm.load()
+        m = rm.load()["upstream"]
         page, regex, keys = [r for r in rm.LINES if r[0] == "AGENTS.md"][0]
-        text = "Keep upstream Niko1221 0.2.5 at its recorded source."
+        text = "Version 0.2.5, engine 0.1.1."
         once = rm.rewrite(text, regex, keys, m)
-        self.assertEqual(once, "Keep upstream Niko1221 %s at its recorded source." % m["product_version"])
+        self.assertEqual(once, "Version %s, engine %s." % (m["product_version"], m["engine_version"]))
         self.assertEqual(rm.rewrite(once, regex, keys, m), once)
 
     def test_a_drifting_manifest_is_reported(self):
         m = copy.deepcopy(rm.load())
+        m.pop("public_version", None)
+        m.pop("installer_names", None)
         m["product_version"] = "0.2.99"
         m["tag"] = "v0.2.99"
         m.pop("terminal_version", None)                             # the Terminal then has to say the product version
@@ -50,7 +52,7 @@ class ReleaseManifest(unittest.TestCase):
         # not Control. Keep the upstream Terminal hotfix check below as well.
         self.assertIn("CONTROL_VERSION says", problems)
         wrong = copy.deepcopy(m)
-        wrong["engine_version"] = "0.1.58"                          # engines two builds behind Control: not a hotfix
+        wrong["engine_source_version"] = "0.1.58"                 # CMake tracks the source version in the fork
         self.assertIn("CMakeLists.txt (engine) says", "\n".join(rm.check(wrong)))
         wrong = copy.deepcopy(m)
         wrong["terminal_version"] = m["product_version"] + ".9"     # the manifest names a Terminal the source does not say
@@ -87,6 +89,16 @@ class ReleaseManifest(unittest.TestCase):
             self.assertIn("CMakeLists.txt (engine) says", "\n".join(rm.check(gone)))
         finally:
             rm.code_versions = real
+
+    def test_preview_uses_a_public_suffix_bound_to_the_build(self):
+        m = rm.load()
+        m.update(tag="v0.11.15a", public_version="0.11.15a", product_version="0.11.15+1",
+                 installer_names=["Strata-v{v}-windows-x64-setup.exe"])
+        self.assertEqual(rm.expand(m), ["Strata-v0.11.15a-windows-x64-setup.exe"])
+        m["public_version"] = "0.11.16a"
+        problems = "\n".join(rm.check(m))
+        self.assertIn("public_version must use", problems)
+        self.assertIn("does not match release version", problems)
 
     def test_installer_names_in_the_manifest_asset_list(self):
         m = rm.load()

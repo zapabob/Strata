@@ -1,19 +1,18 @@
 {
  "_about": "Current Hakua Windows fork source release. Upstream references and immutable historical installers are declared independently; the checker never rewrites their URLs.",
- "tag": "v0.11.10",
- "product_version": "0.11.10",
+ "tag": "v0.11.15a",
+ "public_version": "0.11.15a",
+ "product_version": "0.11.15+1",
  "control_version": "0.8.0",
- "engine_version": "0.11.10",
+ "engine_version": "0.11.15",
  "installer_names": [
-  "Strata-{v}-windows-x64-setup.exe"
+  "Strata-v{v}-windows-x64-setup.exe"
  ],
  "assets": [
-  "Strata-0.11.10-windows-x64-setup.exe",
-  "strata-engine-0.11.10-windows-x86_64-cuda-cuda13-langguard.tar.gz",
-  "strata-q4-lite-0.11.10-windows-x86_64-cuda-cuda13-gsq.tar.gz",
-  "strata-inkling-0.11.10-windows-x86_64-cuda-cuda13.tar.gz",
-  "strata-feed.json",
-  "strata-feed.json.sig"
+  "Strata-v0.11.15a-windows-x64-setup.exe",
+  "Strata-Q38-Dense-v0.11.15a-windows-x64-cuda13.zip",
+  "Strata-PrismML-0.4.1-v0.11.15a-windows-x64-cuda13-sm86-sm120.zip",
+  "SHA256SUMS"
  ],
  "upstream": {
   "_about": "The release the current docs describe. tools/release_manifest.py --write puts these values into the version lines and installer file names of the current pages; --check fails when a page or a version source disagrees. Historical pages (release notes, measurements, history/) keep their own versions.",
@@ -415,8 +414,15 @@
    "assets": [
     "Strata-0.11.7-windows-x64-setup.exe"
    ]
+  },
+  {
+   "tag": "v0.11.10",
+   "product_version": "0.11.10",
+   "assets": [
+    "Strata-0.11.10-windows-x64-setup.exe"
+   ]
   }
  ],
- "terminal_version": "0.11.10",
+ "terminal_version": "0.11.15+1",
  "engine_source_version": "0.1.77"
 }

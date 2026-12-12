@@ -1,3 +1,19 @@
+## 0.11.15a Windows preview
+
+[Strata v0.11.15a](https://github.com/zapabob/Strata/releases/tag/v0.11.15a) uses
+internal build 0.11.15+1 and Control 0.8.0. The installer includes speech.cpp and
+RustXNG Full. Model weights are separate. [Release notes and build steps](../_docs/2026-12-12_v01115a-release.md)
+cover the local model picker, safe stop and restart, sidebar, chat controls and test limits.
+
+For Q38 Dense, import the Q38 ZIP from the release as an engine component.
+For PrismML, verify SHA256SUMS and extract the PrismML ZIP into
+%LOCALAPPDATA%/Strata/components. Choose PrismML for your local GGUF.
+The Windows host checks the manifest and every file in local-backends/prism-sm86-sm120.
+An earlier copy in local-backends/prism can stay in place.
+This preview does not change the automatic update feed.
+
+Upstream source baseline (app and Terminal 0.2.26, Control 0.1.74, engines 0.1.74).
+
 ## 0.11.8 Windows release
 
 Hakua 0.11.8 fixes the two defects that checking the running 0.11.7 install exposed. The engines, Control (0.8.0) and the engine source version (`0.1.75.0`) are unchanged; the Tauri shell and the public UI were rebuilt at 0.11.8.

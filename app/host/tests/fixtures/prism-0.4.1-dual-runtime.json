@@ -1,0 +1,212 @@
+{
+  "schema": 1,
+  "backend": "prism",
+  "version": "0.4.1",
+  "id": "prism-0.4.1-1965755c-cuda135-sm86-sm120",
+  "source": {
+    "repository": "https://github.com/PrismML-Eng/llama.cpp.git",
+    "baseCommit": "73bfe6cc485554822f80c473a3c0c4f25e80f41b",
+    "commit": "1965755ceee6738b9a04ceaf5d30e6305d6ccd00",
+    "tree": "ae33fd73e8811fd0def3f13488c6942848ac5138",
+    "dirty": false,
+    "byteVerification": {
+      "sourceCommit": "1965755ceee6738b9a04ceaf5d30e6305d6ccd00",
+      "sourceTree": "ae33fd73e8811fd0def3f13488c6942848ac5138",
+      "trackedFiles": 3590,
+      "exactRawOverrides": 0,
+      "verified": true
+    },
+    "gitStatusReportedDirty": false,
+    "patches": [
+      {
+        "path": "qwen35_absent_mtp.patch",
+        "sha256": "d40d21c784c411a316dd33ea01665bcbb56511a3641073088c128edba83ddbe9",
+        "id": "qwen35-absent-mtp-v1"
+      },
+      {
+        "path": "spin8_backend_sm120.patch",
+        "sha256": "a291a22cd8915edee441e39b08b1c948e5ecc18b41060529c120701bfcf26ddd",
+        "id": "prism-standard-sm120-v1"
+      }
+    ],
+    "sourcePatchSHA256": "f95abdc644fe6f4de7e3ea20ff5dea8aa2cfe998fb88cd0fac11ff8f95c66bf8"
+  },
+  "target": "windows-x86_64-cuda13-sm86-sm120",
+  "privateCandidate": false,
+  "releaseQualified": false,
+  "build": {
+    "device": "cuda",
+    "cudaCubins": [
+      "sm_86",
+      "sm_120"
+    ],
+    "cudaToolkit": "13.5",
+    "cudaUnits": 179,
+    "jobs": 5,
+    "options": [
+      "-DCMAKE_BUILD_TYPE=Release",
+      "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+      "-DCMAKE_CUDA_ARCHITECTURES=120",
+      "-DGGML_CUDA_STANDARD_SM120=ON",
+      "-DCMAKE_CUDA_FLAGS=--generate-code=arch=compute_86,code=sm_86",
+      "-DGGML_CUDA=ON",
+      "-DGGML_NATIVE=OFF",
+      "-DGGML_OPENMP=ON",
+      "-DGGML_CCACHE=OFF",
+      "-DLLAMA_BUILD_TESTS=OFF",
+      "-DLLAMA_BUILD_EXAMPLES=OFF",
+      "-DLLAMA_BUILD_APP=OFF",
+      "-DLLAMA_BUILD_UI=OFF",
+      "-DLLAMA_USE_PREBUILT_UI=OFF",
+      "-DLLAMA_OPENSSL=OFF",
+      "-DLLAMA_BUILD_SERVER=ON",
+      "-DBUILD_SHARED_LIBS=ON",
+      "-DGGML_CUDA_FA_ALL_QUANTS=OFF"
+    ]
+  },
+  "cacheTypes": [
+    "f16",
+    "bf16",
+    "q8_0",
+    "q4_0"
+  ],
+  "cacheTypesK": [
+    "f16",
+    "bf16",
+    "q8_0",
+    "q4_0"
+  ],
+  "cacheTypesV": [
+    "f16",
+    "bf16",
+    "q8_0",
+    "q4_0"
+  ],
+  "files": [
+    {
+      "path": "cublas64_13.dll",
+      "bytes": 55212656,
+      "sha256": "db5a1d5a0ed0ef126e005fc7449d3584353aaeb8739a18d716fe74be1254a3da"
+    },
+    {
+      "path": "cublasLt64_13.dll",
+      "bytes": 499102832,
+      "sha256": "ca478e1ea932f883ef4fc284f8f33d910079df4e77f9a2ec38d9b4387795f96f"
+    },
+    {
+      "path": "cudart64_13.dll",
+      "bytes": 551024,
+      "sha256": "16ab35d8150b6105b7e49da264d360db4ece090157ad48d226c1dc7254136008"
+    },
+    {
+      "path": "ggml-base.dll",
+      "bytes": 678400,
+      "sha256": "472b3e875e9f2ae95959652832b0434c8aed6b47f96b93d81faaa4e0c9a9c8d2"
+    },
+    {
+      "path": "ggml-cpu.dll",
+      "bytes": 984576,
+      "sha256": "96952bef76c243f8926997afb5f2c22ae34578426a3b16556b3dd0464091c233"
+    },
+    {
+      "path": "ggml-cuda.dll",
+      "bytes": 88604160,
+      "sha256": "605161d191219993db8611e457f704a015ae26db92d6c089c41cbe3e058ae96c"
+    },
+    {
+      "path": "ggml.dll",
+      "bytes": 67072,
+      "sha256": "0e33bf469f94909e538588cbba8ee86f63685f7594c82386c897e757b106ad1d"
+    },
+    {
+      "path": "LICENSE-jsonhpp.txt",
+      "bytes": 1075,
+      "sha256": "c0d068392ea65358b798b8c165103560f06e9e3b38c4ab4e2d8810a7b931af86"
+    },
+    {
+      "path": "LICENSE.txt",
+      "bytes": 1078,
+      "sha256": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"
+    },
+    {
+      "path": "llama-common.dll",
+      "bytes": 8517120,
+      "sha256": "f07ca630953bf3efe833d128ad2e387057ce428db496fc76669f810ecfc20e5d"
+    },
+    {
+      "path": "llama-server-impl.dll",
+      "bytes": 3170816,
+      "sha256": "1c7916eecd25dd3074b5385f3adfa2bf458fd78a5779907ad5cc4b0b00adfa01"
+    },
+    {
+      "path": "llama-server.exe",
+      "bytes": 10752,
+      "sha256": "68c0c46e765ac98e236d74fea7484ca8d1f234b8bd8c65a363595c65ce3e10b7"
+    },
+    {
+      "path": "llama.dll",
+      "bytes": 2610688,
+      "sha256": "776d5a68468ecf2739cce7eae8dff11a8f845d3e4203ba6f172e4c77640023be"
+    },
+    {
+      "path": "Microsoft-Visual-C-Runtime-2015-2022.docx",
+      "bytes": 39644,
+      "sha256": "f1e3d56ceb2ad68aae0711b910375009e651ac5530fa0760f0dea6e81e54fae1"
+    },
+    {
+      "path": "MSVCP140.dll",
+      "bytes": 557728,
+      "sha256": "0f885b509a685d2bbfa652fed26b5fb31d88fbdab0a978c641d1c7b8aa460aa9"
+    },
+    {
+      "path": "mtmd.dll",
+      "bytes": 2378240,
+      "sha256": "257d5c6168295cb390c8a8bf13653929a0df95bd8a0e9effc95acfcaee4a223a"
+    },
+    {
+      "path": "NVIDIA-EULA.txt",
+      "bytes": 82497,
+      "sha256": "b305b6a8403837284106bed3b03aca0f7692ee321895a21aa9091757a5eebd64"
+    },
+    {
+      "path": "NVIDIA-LICENSE.txt",
+      "bytes": 82497,
+      "sha256": "b305b6a8403837284106bed3b03aca0f7692ee321895a21aa9091757a5eebd64"
+    },
+    {
+      "path": "qwen35_absent_mtp.patch",
+      "bytes": 3631,
+      "sha256": "d40d21c784c411a316dd33ea01665bcbb56511a3641073088c128edba83ddbe9"
+    },
+    {
+      "path": "source-patch.diff",
+      "bytes": 6792,
+      "sha256": "f95abdc644fe6f4de7e3ea20ff5dea8aa2cfe998fb88cd0fac11ff8f95c66bf8"
+    },
+    {
+      "path": "spin8_backend_sm120.patch",
+      "bytes": 2855,
+      "sha256": "a291a22cd8915edee441e39b08b1c948e5ecc18b41060529c120701bfcf26ddd"
+    },
+    {
+      "path": "VCOMP140.DLL",
+      "bytes": 193152,
+      "sha256": "55aba23cdcd6484fbb06f4155b8ca75adfce7a881f10afd0c49457165e677164"
+    },
+    {
+      "path": "VCRUNTIME140.dll",
+      "bytes": 124544,
+      "sha256": "d5e4d9a3e835fa679450145d6a7d94e36573a509317111904d9b3712c30d9066"
+    },
+    {
+      "path": "VCRUNTIME140_1.dll",
+      "bytes": 49792,
+      "sha256": "1f2d41c4aa5db0bc33ebf7b66d72943a817d7ce6cbe880502a9403823633093f"
+    },
+    {
+      "path": "yukon-cudafast.txt",
+      "bytes": 1070,
+      "sha256": "ba09b933a534294cd81b728c0316b400b24d81b50a944ba30dcf8d63717731bd"
+    }
+  ]
+}

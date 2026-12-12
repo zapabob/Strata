@@ -28,6 +28,9 @@ const PRISM_041=Object.freeze({
   Object.freeze({path:'spin8_backend_sm120.patch',id:'prism-standard-sm120-v1',sha256:PRISM_PATCH}),
  ]),
 });
+// The Windows companion keeps the reviewed source but has different binaries.
+export const PRISM_DUAL_SHA256='1d8ceda5e6085d2898e66a0926d1ce6fdc984e1d921cb85cd2ed2e0757c2ada4';
+const PRISM_DUAL=Object.freeze({...PRISM_041,manifestSHA256:PRISM_DUAL_SHA256});
 export const LOCAL_BACKENDS=Object.freeze({
  PrismML:Object.freeze({id:'prism',packageVersion:'0.4.1',repository:'https://github.com/PrismML-Eng/llama.cpp.git',commit:PRISM_041.commit,
   versions:Object.freeze({'0.4.0':Object.freeze({commit:PRISM_BASE,patchSHA256:PRISM_PATCH}),'0.4.1':PRISM_041})}),
@@ -57,15 +60,20 @@ export function verifyLocalBackendSource(manifest,choice) {
   return {approved,patchFiles:approved.patchFiles};
  }
  if(approved.manifestSHA256) {
-  // This exact private artifact has raw-byte evidence for Git's dirty-status
-  // false positive. It grants no exception to any other source or package.
+  // Only the old private artifact needed the four raw-byte overrides.
+  const dual=approved===PRISM_041 && manifest.id==='prism-0.4.1-1965755c-cuda135-sm86-sm120';
   const proof=source.byteVerification;
-  if(source.dirty!==false||source.baseCommit!==approved.baseCommit||source.tree!==approved.tree||source.gitStatusReportedDirty!==true||
-     proof?.verified!==true||proof.sourceCommit!==approved.commit||proof.sourceTree!==approved.tree||proof.trackedFiles!==3590||proof.exactRawOverrides!==4||
+  if(dual && (manifest.target!=='windows-x86_64-cuda13-sm86-sm120' ||
+      manifest.build?.cudaToolkit!=='13.5' || manifest.build.device!=='cuda' ||
+      JSON.stringify(manifest.build.cudaCubins)!=='["sm_86","sm_120"]')) {
+    throw new Error('The PrismML CUDA target differs from the reviewed build.');
+  }
+  if(source.dirty!==false||source.baseCommit!==approved.baseCommit||source.tree!==approved.tree||source.gitStatusReportedDirty!==(!dual)||
+     proof?.verified!==true||proof.sourceCommit!==approved.commit||proof.sourceTree!==approved.tree||proof.trackedFiles!==3590||proof.exactRawOverrides!==(dual?0:4)||
      source.sourcePatchSHA256!==approved.sourcePatchSHA256||patches.length!==approved.patches.length||
      patches.some((patch,i)=>!patch||patch.path!==approved.patches[i].path||patch.id!==approved.patches[i].id||patch.sha256!==approved.patches[i].sha256))throw new Error('The local runtime has unreviewed version-specific source changes.');
-  if(manifest.privateCandidate!==true||manifest.releaseQualified!==false)throw new Error('The private runtime qualification record changed.');
-  return {approved,patchFiles:[...approved.patches,{path:'source-patch.diff',sha256:approved.sourcePatchSHA256}]};
+  if(manifest.privateCandidate!==(!dual)||manifest.releaseQualified!==false)throw new Error('The runtime qualification record changed.');
+  return {approved:dual?PRISM_DUAL:approved,patchFiles:[...approved.patches,{path:'source-patch.diff',sha256:approved.sourcePatchSHA256}]};
  }
  const patched=source.dirty===true&&patches.length===1&&patches[0]?.id===expected.id+'-standard-sm120-v1'&&patches[0].sha256===approved.patchSHA256;
  if(!(source.dirty===false&&patches.length===0)&&!patched)throw new Error('The local runtime has unreviewed source changes.');
@@ -105,6 +113,15 @@ export function findLocalBackend(choice,{componentsDir,installRoot=resolve(dirna
  const definition=Object.hasOwn(LOCAL_BACKENDS,choice)?LOCAL_BACKENDS[choice]:null;
  if(!definition)throw new Error('Choose a supported local llama-server adapter explicitly.');
  if(choice===BASINKV_BACKEND&&platform!=='win32')return null;
+ // A separately installed dual-SM companion takes precedence only for an
+ // explicit PrismML selection. A damaged copy must fail verification in place.
+ if(choice==='PrismML' && platform==='win32' && componentsDir) {
+  const dir=join(componentsDir,'local-backends','prism-sm86-sm120');
+  if(existsSync(dir))return {
+   path:join(dir,'llama-server.exe'),manifestPath:join(dir,'runtime.json'),
+   source:choice,backend:definition.id,version:'0.4.1',componentRuntimeSha256:PRISM_DUAL_SHA256,
+  };
+ }
  const roots=[{dir:join(installRoot,'local-backends',definition.id)},...(componentsDir?[{dir:join(componentsDir,'local-backends',definition.id)}]:[]),...componentBackendRoots(componentsDir,definition,platform)];
  const candidates=[];
  for(const {dir:root,componentRuntimeSha256} of roots) {
@@ -122,11 +139,12 @@ async function hash(path) {const digest=createHash('sha256');for await(const chu
 export async function verifyLocalBackend(binary,choice) {
  const expected=Object.hasOwn(LOCAL_BACKENDS,choice)?LOCAL_BACKENDS[choice]:null;
  if(!expected||!binary?.manifestPath)throw new Error('A verified local '+choice+' runtime is required.');
- if(binary.componentRuntimeSha256&&await hash(binary.manifestPath)!==binary.componentRuntimeSha256)throw new Error('Local runtime component manifest changed. Reinstall the engine package.');
  const root=dirname(resolve(binary.manifestPath));
-  const bytes=readFileSync(binary.manifestPath),manifest=JSON.parse(bytes.toString('utf8'));
-  const {approved,patchFiles}=verifyLocalBackendSource(manifest,choice);
-  if(approved.manifestSHA256&&createHash('sha256').update(bytes).digest('hex')!==approved.manifestSHA256)throw new Error('The local runtime manifest differs from the exact approved package.');
+ const bytes=readFileSync(binary.manifestPath),digest=createHash('sha256').update(bytes).digest('hex');
+ if(binary.componentRuntimeSha256&&digest!==binary.componentRuntimeSha256)throw new Error('Local runtime component manifest changed. Reinstall the engine package.');
+ const manifest=JSON.parse(bytes.toString('utf8'));
+ const {approved,patchFiles}=verifyLocalBackendSource(manifest,choice);
+ if(approved.manifestSHA256&&digest!==approved.manifestSHA256)throw new Error('The local runtime manifest differs from the exact approved package.');
  if(!Array.isArray(manifest.files)||!manifest.files.length||!Array.isArray(manifest.cacheTypes))throw new Error('The local runtime manifest is incomplete.');
  let entry=false;const seen=new Set();
  for(const file of manifest.files) {

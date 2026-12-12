@@ -4,7 +4,7 @@ import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {LOCAL_BACKENDS,localBackendChoice,findLocalBackend,verifyLocalBackend,verifyLocalBackendSource,requireRuntimeKv} from '../server/local-backends.mjs';
+import {LOCAL_BACKENDS,PRISM_DUAL_SHA256,localBackendChoice,findLocalBackend,verifyLocalBackend,verifyLocalBackendSource,requireRuntimeKv} from '../server/local-backends.mjs';
 import {findBinary,restart,status,buildArgs} from '../server/supervisor.mjs';
 import {resolveKvSettings,requireModelKvCompatible} from '../server/kv-settings.mjs';
 const setting=(id,value)=>({id,value});
@@ -13,7 +13,7 @@ const setting=(id,value)=>({id,value});
 const prism041Text=readFileSync(new URL('./fixtures/prism-0.4.1-runtime.json',import.meta.url),'utf8').replaceAll('\r\n','\n').trimEnd().replaceAll('\n','\r\n');
 const prism041=()=>JSON.parse(prism041Text);
 
-test('Prism 0.4.1 is one exact private source/package approval; 0.4.0 remains explicit',()=>{
+test('Prism 0.4.1 retains the exact private source/package approval; 0.4.0 remains explicit',()=>{
  assert.equal(createHash('sha256').update(prism041Text).digest('hex'),'9c729c73eb050dc466203fe149a27acd5be48763a33ea2c5d2b89f78e4ddcbaa');
  assert.equal(LOCAL_BACKENDS.PrismML.packageVersion,'0.4.1');
  assert.deepEqual(Object.keys(LOCAL_BACKENDS.PrismML.versions),['0.4.0','0.4.1']);
@@ -23,6 +23,42 @@ test('Prism 0.4.1 is one exact private source/package approval; 0.4.0 remains ex
  for(const version of ['0.3.3','0.4.2','0.4.1-local','1.0.0','99.0.0','__proto__','constructor']){
   const changed=prism041();changed.version=version;assert.throws(()=>verifyLocalBackendSource(changed,'PrismML'),/version is not approved/);
  }
+});
+
+test('dual-SM PrismML uses its own clean source and exact Windows manifest',()=>{
+ const bytes=readFileSync(new URL('./fixtures/prism-0.4.1-dual-runtime.json',import.meta.url),'utf8').replaceAll('\r\n','\n');
+ assert.equal(createHash('sha256').update(bytes).digest('hex'),PRISM_DUAL_SHA256);
+ const dual=JSON.parse(bytes);
+ assert.equal(verifyLocalBackendSource(dual,'PrismML').approved.manifestSHA256,PRISM_DUAL_SHA256);
+ assert.notEqual(verifyLocalBackendSource(prism041(),'PrismML').approved.manifestSHA256,PRISM_DUAL_SHA256);
+ for(const alter of [
+  m=>m.id='private',m=>m.target='windows-x86_64-cuda13-sm120',m=>m.build.cudaCubins.shift(),
+  m=>m.source.gitStatusReportedDirty=true,m=>m.source.byteVerification.exactRawOverrides=4,
+  m=>m.privateCandidate=true,m=>m.releaseQualified=true,
+ ]){
+  const changed=structuredClone(dual);
+  alter(changed);
+  assert.throws(()=>verifyLocalBackendSource(changed,'PrismML'));
+ }
+});
+
+test('only Windows PrismML prefers the side-by-side companion and a substituted manifest is rejected',async t=>{
+ const root=mkdtempSync(join(tmpdir(),'hakua-dual-'));
+ t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const options={componentsDir:root,installRoot:join(root,'absent'),platform:'win32'};
+ for(const name of ['prism','prism-sm86-sm120']){
+  const folder=join(root,'local-backends',name);
+  mkdirSync(folder,{recursive:true});
+  writeFileSync(join(folder,'llama-server.exe'),'fixture');
+  writeFileSync(join(folder,'runtime.json'),prism041Text);
+ }
+ const selected=findLocalBackend('PrismML',options);
+ assert.equal(selected.path,join(root,'local-backends','prism-sm86-sm120','llama-server.exe'));
+ assert.equal(selected.componentRuntimeSha256,PRISM_DUAL_SHA256);
+ await assert.rejects(verifyLocalBackend(selected,'PrismML'),/component manifest changed/);
+ assert.equal(findLocalBackend('PrismML',{...options,platform:'linux'}),null);
+ assert.equal(findLocalBackend('TurboQuant',options),null);
+ assert.equal(findBinary({...options,backend:'Automatic'}),null);
 });
 
 for(const [name,alter] of [

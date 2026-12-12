@@ -3,3 +3,4 @@
 !.gitignore
 !package_q38_dense.py
 !verify_hakua_assets.py
+!package_prism_cuda.py

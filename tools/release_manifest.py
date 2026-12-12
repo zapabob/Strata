@@ -39,7 +39,7 @@ MANIFEST = os.path.join(ROOT, "docs", "data", "release.json")
 
 INSTALLER_NAMES = ("Strata-{v}-windows-x64-setup.exe", "Strata-{v}-linux-x86_64.AppImage", "Strata-{v}-macos-arm64.dmg")
 # Any installer-looking file name in a current page.  Group 1 is the version.
-INSTALLER_RE = re.compile(r"Strata-(\d+\.\d+(?:\.\d+)*)-(?:windows-x64-setup\.exe|linux-x86_64\.AppImage|macos-arm64\.dmg)")
+INSTALLER_RE = re.compile(r"Strata-v?(\d+\.\d+(?:\.\d+)*[a-z]?)-(?:windows-x64-setup\.exe|linux-x86_64\.AppImage|macos-arm64\.dmg)")
 
 V = r"(\d+\.\d+(?:\.\d+)*)"
 # (page, regex, manifest keys): the regex has one group per key, each holding a version.  A rule that matches nothing is
@@ -67,7 +67,7 @@ LINES = [
     ("tools/packaging/UPDATES.md", r'"version": "' + V + r'", "platform": "linux-x86_64", "backend": "cuda"', ["engine_version"]),
     ("tools/packaging/UPDATES.md", r"engine/strata-engine-" + V + r"-linux-x86_64-cuda-cuda13", ["engine_version"]),
     ("docs/MEDIA_KIT.md", r"for Strata " + V + r"\.", ["product_version"]),
-    ("tools/packaging/README.md", r"\(app and Terminal " + V + r", Control " + V + r", engines " + V + r"\)", ["product_version", "control_version", "engine_version"]),
+    ("docs/HAKUA_RELEASE.md", r"\(app and Terminal " + V + r", Control " + V + r", engines " + V + r"\)", ["product_version", "control_version", "engine_version"]),
     ("tools/packaging/ENGINE-COMPONENT.md", r'"name": "strata-engine", "version": "' + V + '"', ["engine_version"]),
     ("tools/packaging/ENGINE-COMPONENT.md", r"package_engine.py --src <build folder> --backend cuda --version " + V, ["engine_version"]),
 ]
@@ -103,7 +103,8 @@ def code_versions():
 
 
 def expand(manifest):
-    return [n.format(v=manifest["product_version"]) for n in manifest.get("installer_names", INSTALLER_NAMES)]
+    version = manifest.get("public_version", manifest["product_version"])
+    return [n.format(v=version) for n in manifest.get("installer_names", INSTALLER_NAMES)]
 
 
 def rewrite(text, regex, keys, manifest):
@@ -149,8 +150,13 @@ def check(manifest):
             problems.append("docs/data/release.json has no %r" % key)
     if problems:
         return problems
-    if manifest["tag"] != "v" + manifest["product_version"]:
-        problems.append("tag %s does not match product_version %s" % (manifest["tag"], manifest["product_version"]))
+    public = manifest.get("public_version", manifest["product_version"])
+    if "public_version" in manifest:
+        preview = re.fullmatch(r"(\d+\.\d+\.\d+)[a-z]", public)
+        if not preview or not re.fullmatch(re.escape(preview[1]) + r"\+\d+", manifest["product_version"]):
+            problems.append("public_version must use the app build's version and a preview letter")
+    if manifest["tag"] != "v" + public:
+        problems.append("tag %s does not match release version %s" % (manifest["tag"], public))
     for where, (found, key) in code_versions().items():
         want = manifest.get(key, manifest["product_version"]) if key == "terminal_version" else manifest[key]
         if where == "CMakeLists.txt (engine)" and "upstream" in manifest:
@@ -194,7 +200,7 @@ def check(manifest):
             tail = re.match(r"[A-Za-z0-9_.-]*", text[m.start():]).group(0).rstrip(".")
             if tail not in allowed_assets:
                 problems.append("%s:%d names %s, which is not in a declared release's asset list" % (rel_path, line, tail))
-        for link in re.finditer(r"https://github\.com/[^\s/]+/Strata/releases/download/v([0-9.]+)/(?P<asset>Strata-[^\s)`]+)", text):
+        for link in re.finditer(r"https://github\.com/[^\s/]+/Strata/releases/download/v([0-9.]+[a-z]?)/(?P<asset>Strata-[^\s)`]+)", text):
             installer = INSTALLER_RE.match(link.group('asset'))
             if installer and installer.group(1) != link.group(1):
                 problems.append("%s: installer version differs from its immutable download tag" % rel_path)

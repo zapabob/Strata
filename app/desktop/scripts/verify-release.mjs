@@ -7,7 +7,7 @@ import {HARNESS_BUDGET_PATCH} from './harness-budget.mjs';
 import {HARNESS_SEARCH_PATCH} from './harness-search-partial.mjs';
 import {HARNESS_MCP_SESSION_PATCH} from './harness-mcp-session.mjs';
 import {missingHarnessImports} from './harness-prune.mjs';
-import {LOCAL_BACKENDS,findLocalBackend,verifyLocalBackend} from '../../host/server/local-backends.mjs';
+import {LOCAL_BACKENDS,PRISM_DUAL_SHA256,findLocalBackend,verifyLocalBackend} from '../../host/server/local-backends.mjs';
 import {SPEECH_SHA256} from '../../host/server/speech.mjs';
 import {RUSTXNG_VERSION,RUSTXNG_SHA256} from '../../host/server/rustxng-runtime.mjs';
 const root=resolve(import.meta.dirname,'../../..');
@@ -105,8 +105,12 @@ if(process.platform==='win32') {
  if(sha256(node)!=='86fc4785327db5f5c7558dc6156c543b433c313e813a222e088086222ab4afa6')throw new Error('Stage the verified Node 24.22.3 Windows runtime');
  const nodeProbe=spawnSync(node,['--version'],{encoding:'utf8',timeout:15000,windowsHide:true});
  if(nodeProbe.status!==0||nodeProbe.stdout.trim()!=='v24.22.3')throw new Error('Bundled Node runtime version mismatch');
- for(const choice of Object.keys(LOCAL_BACKENDS)) {
-  const staged=findLocalBackend(choice,{installRoot:resources});
+ const runtimes=Object.keys(LOCAL_BACKENDS).map(choice=>({choice}));
+ const dualRoot=process.env.STRATA_PRISM_DUAL_ROOT;
+ if(dualRoot)runtimes.push({choice:'PrismML',componentsDir:dualRoot});
+ for(const {choice,componentsDir} of runtimes) {
+  const staged=findLocalBackend(choice,{installRoot:resources,componentsDir});
+  if(componentsDir&&staged?.componentRuntimeSha256!==PRISM_DUAL_SHA256)throw new Error('Missing the dual-SM PrismML companion');
   // The Windows installer omits these archives. Staging may point at a
   // previously verified archive root; resolve only that root before hashing.
   const directory=staged&&realpathSync(dirname(staged.path));
