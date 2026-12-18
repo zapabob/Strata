@@ -10857,6 +10857,42 @@ def make_handler(svc: Service):
             else:
                 self._json(404, {"error": {"message": "not found"}})
 
+        def _voice(self, path):
+            # Optional voice multimodal (STRATA_VOICE=1): OpenAI audio API
+            # shape over external CPU STT/TTS binaries. Off by default;
+            # see serve/voice.py and notices/VOICE-NOTICE.md.
+            from serve import voice as voice_mod
+            if not voice_mod.enabled():
+                self._json(404, {"error": {"message": "voice is disabled (set STRATA_VOICE=1)",
+                                           "type": "invalid_request_error", "code": "voice_disabled"}})
+                return
+            cfg = voice_mod.VoiceConfig()
+            try:
+                if path == "/v1/audio/transcriptions":
+                    body = self._body()
+                    wav = voice_mod.parse_multipart_file(
+                        body, self.headers.get("Content-Type", "")) or body
+                    text, dt = voice_mod.transcribe(cfg, wav)
+                    self._json(200, {"text": text, "timings": {"stt_s": dt}})
+                    return
+                req = json.loads(self._body() or b"{}")
+                text = str(req.get("input") or "")
+                if not text:
+                    raise ValueError("send JSON with an 'input' text")
+                parts, dt = voice_mod.synthesize(cfg, text)
+                body = parts[0] if len(parts) == 1 else b"".join(parts)
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/wav")
+                self.send_header("X-Strata-Voice-Parts", str(len(parts)))
+                self.send_header("X-Strata-Voice-Tts-S", f"{dt:.3f}")
+                self._cors()
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            except Exception as e:
+                self._json(503, {"error": {"message": str(e), "type": "server_error",
+                                           "code": "voice_unavailable"}})
+
         def do_POST(self):
             try:
                 self._post()
@@ -10869,6 +10905,9 @@ def make_handler(svc: Service):
             path = self.path.split("?")[0].rstrip("/")   # issue #55: Claude Code posts /v1/messages?beta=true
             path = V1_V1_ALIASES.get(path, path)         # an Anthropic client given ".../v1" as its base posts /v1/v1/messages
             if (path.startswith("/v1/") or path == "/completion") and self._foreign_page():
+                return
+            if path in ("/v1/audio/transcriptions", "/v1/audio/speech"):
+                self._voice(path)
                 return
             if path == "/settings":
                 self._settings()

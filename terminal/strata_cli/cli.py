@@ -92,6 +92,13 @@ def parser() -> argparse.ArgumentParser:
     serve.add_argument("--json", action="store_true", help="alias for --plan --output json")
     serve.add_argument("--quiet", action="store_true", help="suppress human informational output")
 
+    voice = sp.add_parser("voice", help="optional voice turn: WAV -> Haas-ja STT (CPU) -> Strata -> Irodori TTS (CPU)")
+    voice.add_argument("wav", help="16 kHz WAV file to transcribe and answer")
+    voice.add_argument("--out-dir", default="voice-out", help="directory for reply WAV parts")
+    voice.add_argument("--url", default="http://127.0.0.1:47831", help="Strata server base URL")
+    voice.add_argument("--model", default="default")
+    voice.add_argument("--output", choices=("human", "json"), default="human")
+
     profile = sp.add_parser("profile", help="edit saved serving overrides outside setup's run config")
     profile_sp = profile.add_subparsers(dest="profile_command", required=True)
     profile_create = profile_sp.add_parser("create", help="save a named profile from an installed run config")
@@ -2369,10 +2376,49 @@ def _repair_access(a: argparse.Namespace) -> int:
     return 0 if not report["failed"] else 5
 
 
+def _voice(a: argparse.Namespace) -> int:
+    # Optional voice multimodal: WAV -> Haas-ja STT (CPU) -> Strata chat
+    # -> Irodori TTS (CPU). Opt-in via STRATA_VOICE=1; see serve/voice.py.
+    import urllib.request
+    from serve import voice as voice_mod
+    if not voice_mod.enabled():
+        print("strata voice: disabled (set STRATA_VOICE=1 and STRATA_VOICE_HAAS_EXE/MODEL, "
+              "STRATA_VOICE_TTS_CMD)", file=sys.stderr)
+        return 2
+    cfg = voice_mod.VoiceConfig()
+    try:
+        transcript, t_stt = voice_mod.transcribe(cfg, Path(a.wav).read_bytes())
+        body = json.dumps({"model": a.model,
+                           "messages": [{"role": "user", "content": transcript}]}).encode()
+        req = urllib.request.Request(a.url.rstrip("/") + "/v1/chat/completions", data=body,
+                                     headers={"Content-Type": "application/json"})
+        t0 = time.perf_counter()
+        with urllib.request.urlopen(req, timeout=180) as resp:
+            reply = json.loads(resp.read())["choices"][0]["message"]["content"]
+        t_llm = time.perf_counter() - t0
+        parts, t_tts = voice_mod.synthesize(cfg, reply)
+        out_dir = Path(a.out_dir); out_dir.mkdir(parents=True, exist_ok=True)
+        files = []
+        for i, part in enumerate(parts):
+            p = out_dir / f"reply-{i}.wav"; p.write_bytes(part); files.append(str(p))
+    except Exception as e:
+        print(f"strata voice: {e}", file=sys.stderr)
+        return 1
+    result = {"transcript": transcript, "reply": reply, "audio_parts": files,
+              "timings": {"stt_s": t_stt, "llm_s": t_llm, "tts_s": t_tts}}
+    if a.output == "json":
+        print(json.dumps(result, ensure_ascii=False))
+    else:
+        print(f"you: {transcript}\nstrata: {reply}\naudio: {', '.join(files)}")
+    return 0
+
+
 def _run(a: argparse.Namespace) -> int:
     try:
         if a.command == "serve":
             return _serve(a)
+        if a.command == "voice":
+            return _voice(a)
         if a.command == "install":
             return _install(a)
         if a.command == "repair-access":
