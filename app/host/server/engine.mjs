@@ -261,6 +261,7 @@ export async function validate(draft = {}) {
     'gpu.cpuMoeLayers': [0, 256],
     'server.parallel': [1, 64], 'server.queue': [0, 10000], 'server.timeout': [1, 86400],
     'adv.rope': [0.01, 100], 'adv.ropeBase': [1, 1000000000],
+    'adv.fastWeightKvMib': [4, 4096], 'adv.fastWeightAnchors': [32, 16384],
   };
   const fractional = new Set(['sample.temp', 'sample.topP', 'sample.repeat', 'adv.rope']);
   for (const p of expertParams(hw.cpu.cores)) {

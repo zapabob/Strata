@@ -32,6 +32,14 @@ export const NATIVE_FIELDS=[
  {id:'dsv41_effort',label:'Effort by default',group:'Responses',type:'enum',choices:['none','low','medium','high','max'],hint:'How hard DeepSeek-V4.1-Flash-1214 thinks when a request says nothing. High is the model’s default (thinking ON); Off switches to direct chat mode.'},
  {id:'q4_mtp',label:'Draft layer (MTP)',group:'Serving',type:'enum',choices:['auto','on','off'],hint:'Auto turns the draft layer on for graphics cards of 6 GB or more. On forces it, Off never loads it. The file is 0.4 GB.'},
  {id:'q4_loop',label:'Loop (2 steps)',group:'Serving',type:'enum',choices:['off','on'],hint:'Looped transformer loops over each word twice. Performance will be slower but the quality of response will be higher with much less thinking.'},
+ {id:'dsv41_engram_dtype',label:'DSV4.1 Engram n-gram bridge',group:'Serving',type:'enum',choices:['off','bf16','q8'],defaultLabel:'Off (default)',choiceLabels:{off:'Off',bf16:'BF16 (DSV4.1)',q8:'Q8_0 (DSV4.1 unsloth .gguf_file)'},hint:'Connects DSV4.1 BF16 or unsloth DeepSeek-V4.1-Flash-1214-engram-Q8_0.gguf_file to Muse-Glimmer, Qwen4, and GLM-5.4 (--engram-dtype).'},
+ {id:'dsv41_shard3',label:'DSV4.1 Engram Q8_0 file (.gguf_file / shard3)',group:'Serving',type:'string',hint:'Path to unsloth DeepSeek-V4.1-Flash-1214-engram-Q8_0.gguf_file or shard3 GGUF (--dsv41-shard3). Auto-discovered in model folder or engram/ when Q8_0 is selected.'},
+ {id:'dsv41_engram_corr',label:'DSV4.1 Engram adapter file',group:'Serving',type:'string',hint:'Optional converted DSV4.1->Muse/Qwen4 Engram adapter (.gguf/.bin/.safetensors, --engram-corr).'},
+ {id:'grammar_moe',label:'Grammar MoE routing',group:'Responses',type:'enum',choices:['off','auto','strict'],defaultLabel:'Off (default)',choiceLabels:{off:'Off',auto:'Auto (route by prompt)',strict:'Strict (always enforce)'},hint:'Routes structured output across specialized GBNF grammar experts (json, code, math, tool).'},
+ {id:'grammar_moe_experts',label:'Grammar MoE experts',group:'Responses',type:'string',hint:'Comma-separated built-in experts (json,code,math,tool) or custom name=path.gbnf pairs.'},
+ {id:'fast_weight_kv',label:'O(1) Fast-Weight KV prefill',group:'GPU & memory',type:'enum',choices:['off','auto','strict'],defaultLabel:'Off (default)',hint:'Cleanroom MIT O(1) Fast-Weight associative KV + salience anchors with fail-closed SPILL across all engines (--fast-weight-kv).'},
+ {id:'fast_weight_kv_mib',label:'Fast-Weight KV budget (MiB)',group:'GPU & memory',type:'number',min:4,max:4096,hint:'Fixed O(1) Fast-Weight KV memory budget before fail-closed SPILL to exact KV (--fast-weight-kv-mib).'},
+ {id:'fast_weight_anchors',label:'Fast-Weight salience anchors',group:'GPU & memory',type:'number',min:32,max:16384,hint:'Max deterministic high-surprise anchor slots retained in O(1) KV (--fast-weight-anchors).'},
  {id:'ling_skip',label:'Expert skip',group:'Serving',type:'enum',choices:['off','medium','custom'],hint:'Faster answers with a small cost in accuracy. Off (the default) gives the exact answers. Medium lets the engine skip the experts that matter least for each word it writes: about 1 word in 60 differs. Applies the next time the model loads.'},
  {id:'thinking',label:'Thinking by default',group:'Responses',type:'enum',choices:['off','on'],hint:'Ling-3.2-Air thinks only when a request asks for it (the Thinking menu of a chat does). On makes every request that says nothing think first: slower, better on hard questions.'},
  {id:'drafting',label:'Drafting',group:'Serving',type:'enum',choices:['auto','mtp','dflash2','off'],hint:draftingHint(1.2)},
@@ -101,7 +109,7 @@ export function setSpeedSwitch(env,id,on){
 /** What the settings answer carries: each switch that applies, with its words, its default, the entries it writes outside the default, and whether the feature is on. */
 export function speedSwitchRows(env,context){return SPEED_SWITCHES.filter(s=>speedSwitchApplies(s.id,context)).map(s=>({...s,on:speedSwitchIsOn(env,s.id)}));}
 /** Settings the app itself applies when it starts a model (they are not read from the engine's source, so the engine's text never says it supports them). */
-export const APP_OWNED_FIELDS=['nemo_effort','glimmer_effort','dsv41_effort','mtp','batchMtp','drafting','ling_mtp','ling_skip','q4_mtp','q4_loop'];
+export const APP_OWNED_FIELDS=['nemo_effort','glimmer_effort','dsv41_effort','mtp','batchMtp','drafting','ling_mtp','ling_skip','q4_mtp','q4_loop','dsv41_engram_dtype','dsv41_shard3','dsv41_engram_corr','grammar_moe','grammar_moe_experts','fast_weight_kv','fast_weight_kv_mib','fast_weight_anchors'];
 /** The families that have a Drafting choice and the model names the DFlash2 drafter was made for (strata_control/drafting.py SUPPORTED_FAMILIES, _SUPPORTED_NAME): Qwen3.8-Flash-Next, Gyro and Unsloth's quantizations of the same weights; not Swift, Coder or NVFP4. */
 export const DRAFTING_FAMILIES=GENERATED_DRAFTING_FAMILIES;
 const DFLASH2_MODEL=new RegExp(DFLASH2_MODEL_PATTERN,'i');
@@ -147,7 +155,7 @@ export function validateNativeSettings(values){
   if(value===null||value===''){result[key]=null;continue;}
   if(field.type==='number'&&(!Number.isFinite(value)||value<field.min||value>field.max||!Number.isInteger(value)))throw new Error(`${field.label}: choose a whole number from ${field.min} to ${field.max}.`);
   if(field.type==='boolean'&&typeof value!=='boolean')throw new Error(`${field.label}: choose on or off.`);
-  if(field.type==='string'&&(typeof value!=='string'||value.length>256))throw new Error(`${field.label}: enter at most 256 characters.`);
+  if(field.type==='string'&&(typeof value!=='string'||value.length>1024))throw new Error(`${field.label}: enter at most 1024 characters.`);
   if(field.type==='enum'&&!(key==='drafting'&&(value==='dfly2'||value==='dspark'))&&!(key==='q4_mtp'&&value==='dflash2')&&!field.choices.includes(value))throw new Error(`${field.label}: choose a supported option.`);
   if(field.type==='array'&&(!Array.isArray(value)||value.length>24||value.some(v=>typeof v!=='string'||!v.trim()||v.length>80)||new Set(value).size!==value.length))throw new Error('Choose distinct model aliases, up to 80 characters each.');
   if(key==='layer_split'&&value!=='auto'){const points=value.split(',').map(Number);if(!points.length||points.some((n,i)=>!Number.isInteger(n)||n<1||n>=48||(i>0&&n<=points[i-1])))throw new Error('Layer split points must increase from 1 to 47, for example 16,32.');}

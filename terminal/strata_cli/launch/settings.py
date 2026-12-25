@@ -184,6 +184,15 @@ class LaunchSettings:
     kv: str | None = None                      # None = int8 above 8K, as setup
     hp_lightcone: str | None = None            # auto respects a saved or inherited value, otherwise on
     photon_kv: str | None = None               # Q4 Lite has its own CUDA selector
+    engram_dtype: str | None = None            # DSV4.1 Engram bridge dtype: off | bf16 | q8
+    engram_corr: str | None = None             # converted DSV4.1 Engram adapter path
+    dsv41_shard3: str | None = None            # unsloth DeepSeek-V4.1-Flash-1214-engram-Q8_0.gguf_file or shard3 GGUF
+    grammar_moe: str | None = None             # Grammar MoE routing mode: off | auto | strict
+    grammar_moe_experts: str | None = None     # Grammar MoE experts spec (json,code,math,tool or name=path.gbnf)
+    fast_weight_kv: str | None = None          # Cleanroom O(1) Fast-Weight KV mode: off | auto | strict
+    fast_weight_kv_mib: int | None = None      # O(1) Fast-Weight KV budget MiB
+    fast_weight_anchors: int | None = None     # O(1) Fast-Weight KV salience anchors
+    no_fast_weight_spill: bool = False         # Disable fail-closed SPILL escalation
     control_vector: list[str] = field(default_factory=list)
     output_language: str | None = None         # owned dense only: ja or model-default
     vision: str | None = None                  # None = the default (on when the model can read pictures and the engine has the reader), off | on | gpu | cpu

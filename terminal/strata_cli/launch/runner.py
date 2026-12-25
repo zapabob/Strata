@@ -1195,6 +1195,49 @@ def derive_config(base: dict, s: S.LaunchSettings, *, bool_flags: frozenset[str]
     for mode, key in ((s.hp_lightcone, "STRATA_HP_LIGHTCONE"), (s.photon_kv, "STRATA_PHOTON_KV")):
         if mode in ("on", "off"):
             cfg.setdefault("env", {})[key] = "1" if mode == "on" else "0"
+    # Wire DSV4.1 Engram Q8_0/BF16 bridge, Grammar MoE, and O(1) Fast-Weight KV from CLI LaunchSettings
+    if getattr(s, "engram_dtype", None):
+        cfg["dsv41_engram_dtype"] = s.engram_dtype
+    if getattr(s, "engram_corr", None):
+        cfg["dsv41_engram_corr"] = s.engram_corr
+    if getattr(s, "dsv41_shard3", None):
+        cfg["dsv41_shard3"] = s.dsv41_shard3
+        cfg.setdefault("env", {})["STRATA_DSV41_ENGRAM_Q8"] = s.dsv41_shard3
+        cfg.setdefault("env", {})["STRATA_MUSE_DSV41_SHARD3"] = s.dsv41_shard3
+    if getattr(s, "grammar_moe", None):
+        cfg["grammar_moe"] = s.grammar_moe
+    if getattr(s, "grammar_moe_experts", None):
+        cfg["grammar_moe_experts"] = s.grammar_moe_experts
+    if getattr(s, "fast_weight_kv", None):
+        cfg["fast_weight_kv"] = s.fast_weight_kv
+    if getattr(s, "fast_weight_kv_mib", None):
+        cfg["fast_weight_kv_mib"] = int(s.fast_weight_kv_mib)
+    if getattr(s, "fast_weight_anchors", None):
+        cfg["fast_weight_anchors"] = int(s.fast_weight_anchors)
+    if isinstance(cfg.get("args"), list):
+        from strata_control.engram_bridge import engram_bridge_args
+        from strata_control.fast_weight_kv import fast_weight_kv_args, fast_weight_kv_env
+        from serve.grammar_moe import grammar_moe_args
+        _fam_hint = str(cfg.get("arch") or cfg.get("family") or s.family or "")
+        cfg["args"] = [*cfg["args"], *engram_bridge_args(cfg, family=_fam_hint or None)]
+        cfg["args"] = [*cfg["args"], *grammar_moe_args(cfg)]
+        _fw_mode = cfg.get("fast_weight_kv")
+        if _fw_mode and str(_fw_mode).lower() != "off":
+            _fw_args = fast_weight_kv_args(
+                _fw_mode,
+                budget_mib=cfg.get("fast_weight_kv_mib"),
+                anchors=cfg.get("fast_weight_anchors"),
+                fail_closed_spill=not bool(getattr(s, "no_fast_weight_spill", False)),
+            )
+            for _i in range(0, len(_fw_args)):
+                if _fw_args[_i] not in cfg["args"]:
+                    cfg["args"].append(_fw_args[_i])
+            cfg.setdefault("env", {}).update(fast_weight_kv_env(
+                _fw_mode,
+                budget_mib=cfg.get("fast_weight_kv_mib"),
+                anchors=cfg.get("fast_weight_anchors"),
+                fail_closed_spill=not bool(getattr(s, "no_fast_weight_spill", False)),
+            ))
     cfg["open_browser"] = False                              # strata launch never opens a browser by itself (only `--open` does, after the start)
     if isinstance(cfg.get("args"), list):
         cfg["args"] = [a for a in cfg["args"] if a != "--open"]

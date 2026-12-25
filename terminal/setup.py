@@ -1398,6 +1398,7 @@ KQ_LIB = "strata_kq.dll" if WIN else "libstrata_kq.so"
 #: #4941: --output jsonl. The JSON lines go to the real stdout (kept here); stdout itself is pointed at stderr, so every human line and every program setup
 #: runs (pip, the downloads' helpers, the packer) writes there and the JSON stream stays clean. Events: step, ok, warning, progress, error, done.
 _JSONL: list = []
+_JSONL_LOCK = threading.Lock()
 _RUN_CONFIGS: list = []                                # the run configs this setup wrote (write_config), the last one is the "done" event's
 
 
@@ -1413,8 +1414,13 @@ def jsonl_start() -> None:
 def event(_name: str, **fields) -> None:
     """One JSON line of --output jsonl (nothing without it). The name is positional: an error event has a field called "kind"."""
     if _JSONL:
-        _JSONL[0].write(json.dumps({"schema_version": 1, "event": _name, **fields}, ensure_ascii=False) + "\n")
-        _JSONL[0].flush()
+        line = json.dumps({"schema_version": 1, "event": _name, **fields}, ensure_ascii=False) + "\n"
+        with _JSONL_LOCK:
+            try:
+                _JSONL[0].write(line)
+                _JSONL[0].flush()
+            except OSError:
+                pass
 
 
 _PROGRESS_SENT: dict = {}

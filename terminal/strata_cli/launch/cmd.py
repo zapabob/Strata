@@ -395,6 +395,16 @@ def settings_from_args(a: argparse.Namespace, catalog=None) -> tuple[S.LaunchSet
         s.hp_lightcone = a.hp_lightcone
     if getattr(a, "photon_kv", None) is not None:
         s.photon_kv = a.photon_kv
+    for _k in (
+        "engram_dtype", "engram_corr", "dsv41_shard3",
+        "grammar_moe", "grammar_moe_experts",
+        "fast_weight_kv", "fast_weight_kv_mib", "fast_weight_anchors",
+    ):
+        _v = getattr(a, _k, None)
+        if _v is not None:
+            setattr(s, _k, _v)
+    if getattr(a, "no_fast_weight_spill", False):
+        s.no_fast_weight_spill = True
     if a.preset and s.family == "hy4-flash" and getattr(a, "resident_experts", None) is not None:
         s.extra.pop("--expert-host", None)
     if a.preset and getattr(a, "dfly_model", None):
