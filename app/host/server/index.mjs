@@ -85,7 +85,7 @@ import { CONTEXT_TOKENS, VARIANTS, localModels, variant } from './catalog.mjs';
 import { browseLocalModels, inspectLocalModel } from './local-models.mjs';
 import { requireModelKvCompatible } from './kv-settings.mjs';
 import { keepStreamAlive } from './stream-beat.mjs';
-import { EventHub, InvalidJsonError, badRequest, error, json, readBody, readRaw, requestUrl, sameSecret, uid } from './util.mjs';
+import { BodyTooLargeError, EventHub, InvalidJsonError, badRequest, error, inferenceBodyLimit, json, readBody, readRaw, requestUrl, sameSecret, uid } from './util.mjs';
 import { createUploads } from './chat-uploads.mjs';
 import { createNativeDrops } from './native-drop.mjs';
 import { createVisionProbe, effectiveContext, effectiveVision, readsPicturesByDefault } from './vision-probe.mjs';
@@ -248,7 +248,7 @@ const startupRelease = control && process.env.STRATA_PACKAGED === '1'
     if (!result?.ok) console.warn('[strata] Some earlier runtimes could not be verified. They were left alone.');
   }).catch(() => console.warn('[strata] Could not check earlier runtimes.'))
   : Promise.resolve();
-const native=createNativeControl({control,beforeUpdate:()=>agent.prepareForUpdate(),afterUpdate:()=>agent.resumeAfterUpdate(),ready:Promise.all([bundledEngine,startupRelease]),appUpdater,hardwareProbe:()=>(hardware.cachedHardware()?.gpus??[]).map((g,n)=>({index:g.index??n,vram_gb:g.vramGb})),directory:store.DATA_DIR,modelsDirectory:()=>store.MODELS_DIR,nativeDataDirectory:store.nativeDataDirectory,providersFile:join(store.DATA_DIR,'model-providers.json'),beforeLoad:async()=>{if(models.REAL&&models.library().loaded){if(serving.state().requests.some(r=>runtimeModels.state().instances.some(i=>i.id===r.instanceId)&&["queued","generating"].includes(r.state)))throw new Error("Finish requests before switching engines.");await models.unload();runtimeState();}},requests:()=>serving.state().requests,changed:value=>hub.send('native',value)});
+const native=createNativeControl({control,apiKey:()=>store.get().serving?.apiKey??null,beforeUpdate:()=>agent.prepareForUpdate(),afterUpdate:()=>agent.resumeAfterUpdate(),ready:Promise.all([bundledEngine,startupRelease]),appUpdater,hardwareProbe:()=>(hardware.cachedHardware()?.gpus??[]).map((g,n)=>({index:g.index??n,vram_gb:g.vramGb})),directory:store.DATA_DIR,modelsDirectory:()=>store.MODELS_DIR,nativeDataDirectory:store.nativeDataDirectory,providersFile:join(store.DATA_DIR,'model-providers.json'),beforeLoad:async()=>{if(models.REAL&&models.library().loaded){if(serving.state().requests.some(r=>runtimeModels.state().instances.some(i=>i.id===r.instanceId)&&["queued","generating"].includes(r.state)))throw new Error("Finish requests before switching engines.");await models.unload();runtimeState();}},requests:()=>serving.state().requests,changed:value=>hub.send('native',value)});
 /* The agent: chats become DeepSeek Harness sessions when that component is installed. It is a separate
    pinned component (STRATA_HARNESS_DIR), not part of this host, so its absence is a visible capability
    state and the chat falls back to the direct path with a notice, never silently to another model. */
@@ -1834,6 +1834,17 @@ async function api(req, res, path, method, url) {
   const providerMatch = /^\/api\/model-providers\/([a-zA-Z0-9-]+)$/.exec(path);
   if (providerMatch && method === 'DELETE') return json(res, 200, withPictureAnswers(modelProviders.remove(providerMatch[1])));
 
+  if (path === '/api/hf-discovery/download' && method === 'POST') {
+    if (!localReferenceControl(req)) return error(res, 403, 'Open the catalog in the local Strata app.');
+    if (!control) return error(res, 503, 'This is part of the Strata app.');
+    try {
+      const selected = hfDiscovery.selection(await readBody(req, 4096));
+      const dest = native.state().downloadDirectory || store.MODELS_DIR;
+      return json(res, 202, { item: await control.downloadsHub(selected, dest) });
+    } catch (err) {
+      return error(res, 400, err.message);
+    }
+  }
   // Hugging Face Hub discovery is opt-in: the GET reads the saved answer and only the POST asks the Hub.
   if (path === '/api/hf-discovery' || path === '/api/hf-discovery/refresh') {
     const controller = new AbortController();
@@ -3454,6 +3465,11 @@ async function openai(req, res, path, method, via) {
   try {
     return await routeInference(req, res, path, method, via);
   } catch (err) {
+    if (err instanceof BodyTooLargeError) {
+      const message = `Request body too large (limit: ${err.limit / (1024 * 1024)} MiB)`;
+      if (path === '/v1/messages') return json(res, 413, { type: 'error', error: { type: 'request_too_large', message } });
+      return json(res, 413, { error: { type: 'invalid_request_error', message, param: null, code: 'request_too_large' } });
+    }
     if (!(err instanceof InvalidJsonError)) throw err;
     if (res.headersSent) return res.end();
     const message = 'Invalid JSON in request body';
@@ -3466,7 +3482,12 @@ async function openai(req, res, path, method, via) {
 async function routeInference(req, res, path, method, via) {
   if(native.state().instances.length){
     if(path==='/v1/models'&&method==='GET')return json(res,200,{object:'list',data:nativeModelEntries(native.state().instances)});
-    if(method==='POST'&&['/v1/chat/completions','/v1/messages','/v1/responses'].includes(path)){if(store.get().serving?.pauseServing)return error(res,503,'New API requests are paused.');if(path==='/v1/responses'&&!native.state().capabilities.responses)return error(res,501,'Update the native Strata installation to use the Responses API.');return nativeGateway({req,res,path,body:await readBody(req,12*1024*1024),control:native,serving,mcpAllowed:model=>serving.mcpToolsAllowed(req,via,model)});}
+    if (method === 'POST' && ['/v1/chat/completions', '/v1/messages', '/v1/responses'].includes(path)) {
+      if (store.get().serving?.pauseServing) return error(res, 503, 'New API requests are paused.');
+      if (path === '/v1/responses' && !native.state().capabilities.responses) return error(res, 501, 'Update the native Strata installation to use the Responses API.');
+      const body = await readBody(req, inferenceBodyLimit());
+      return nativeGateway({ req, res, path, body, control: native, serving, mcpAllowed: model => serving.mcpToolsAllowed(req, via, model) });
+    }
   }
   if(path==='/v1/responses'&&method==='POST')return error(res,503,'Load a native Strata model to use the Responses API.');
 
@@ -3477,7 +3498,7 @@ async function routeInference(req, res, path, method, via) {
 
   if ((path === '/v1/chat/completions' || path === '/v1/messages') && method === 'POST') {
     if (store.get().serving?.pauseServing) return error(res, 503, 'New API requests are paused. Resume them in Serving.');
-    const body = await readBody(req);
+    const body = await readBody(req, inferenceBodyLimit());
     if (body && Object.prototype.hasOwnProperty.call(body, 'strata_memory')) return error(res, 400, 'strata_memory requires a directly authenticated Python server client.');
     const client = clientName(req);
     const anthropic = path === '/v1/messages';

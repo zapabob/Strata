@@ -1,26 +1,66 @@
-﻿# Hakua / Strata
-
-**Release:** [v0.13.7b](https://github.com/zapabob/Strata/releases/tag/v0.13.7bb) · upstream base: [Niko1221/Strata v0.2.40](https://github.com/Niko1221/Strata/releases/tag/v0.2.40) (`715c2c3b1`) · [Deutsch](README.de.md) · [English](README.md) · [日本語](README.ja.md)
+# Hakua / Strata
 
 [English](README.md) · [日本語](README.ja.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Français](README.fr.md) · [Polski](README.pl.md) · [Português (Brasil)](README.pt-BR.md) · [简体中文](README.zh-CN.md)
 
-![Strata Hakua v0.13.7 · DeepSeek-V4.1 · Muse-Glimmer 30B MoE-4 · CUDA 13.5 · Multi-GPU](docs/assets/strata_hakua_v0_13_2_banner.png)
+Führe ein KI-Modell auf deinem PC aus, stelle Fragen in **Chat** und beobachte Speichernutzung und Generierungsgeschwindigkeit in **Monitor**. Andere Anwendungen können über die lokale OpenAI- oder Anthropic-kompatible API zugreifen.
 
-Hakua ist ein Strata-Fork für Windows mit lokalen Modellen, Multi-GPU-Platzierung und eigenen Werkzeugen. Die unsigned Windows-Builds werden manuell über GitHub Releases verteilt. Modelldateien sind nicht enthalten.
+[Downloads](https://github.com/zapabob/Strata/releases) · [Versionshinweise zu v0.14.1](_docs/RELEASE_NOTES_v0.14.1.md) · [Fehlerbehebung](docs/TROUBLESHOOTING.md)
 
-## Neuerungen in v0.13.7
+## Windows-x64-Paket auswählen
 
-- **Upstream v0.2.40 übernommen:** Katalogliste, Modellauswahl (Model Picker) und die erweiterten Einstellungen im Fortgeschrittenenmodus wurden mit allen Hakua-Funktionen zusammengeführt.
-- **DeepSeek-V4.1-Flash-1214:** offizielle 5-Shard-GSQ-RCO-Builds `IQ1_S` (Standard), `IQ1_M` und `IQ2_XXS` mit DSpark-3, Engram und Vision.
-- **Erhaltene Hakua-Funktionen:** Muse-Glimmer MoE-4/QSA/Engram, DSV4.1- und Qwen4-Split-Werkzeuge, RustXNG 1.2.0, Hakua Memory, speech.cpp + Irodori, GPU-Rollen und Serving-Policy.
+Die Desktop-Vorschau v0.14.1 ist nicht signiert. Sichere Chats und Einstellungen vor dem Update. Prüfe zuerst die [Hardwareanforderungen](docs/AI_REFERENCE.md) und [Modellgrößen](docs/MODELS.md). Das All-in-One-ZIP enthält die CUDA-13.5-Engines Flash Next und Q4 Lite für NVIDIA-GPUs. Installiere den GPU-Treiber separat. Für alle Pakete ist ein separater Modell-Download nötig.
 
-## Installation und Prüfung
+| Paket | Start |
+| --- | --- |
+| `Strata-All-in-One-v0.14.1-windows-x64-cuda135.zip` | Alles in einen kurzen lokalen Pfad entpacken, Strata schließen und `Start-Strata.cmd` ausführen. |
+| `Strata-0.14.1-windows-x64-setup.exe` | Das Installationsprogramm für dein Windows-Konto ausführen und Strata öffnen. |
+| `Strata-0.14.1-windows-x64-portable.zip` | In einen neuen Ordner entpacken und `Strata\strata-desktop.exe` öffnen. |
 
-- [Windows-Installationsanleitung](docs/HAKUA_INSTALL.md) · [Modellliste](docs/MODELS.md) · [Release Notes](_docs/RELEASE_NOTES_v0.13.7.md)
-- **Unsignierter Windows-Installer:** [Strata-0.13.7-windows-x64-setup.exe](https://github.com/zapabob/Strata/releases/download/v0.13.7b/Strata-0.13.7-windows-x64-setup.exe) (NSIS 3.13, 130.567.120 Bytes, SHA-256 `85b0ee039375c0ab3bd72836ecb3eab60d960fe3cae8a7730774df9fcf58b100`) und [SHA256SUMS](https://github.com/zapabob/Strata/releases/download/v0.13.7b/SHA256SUMS).
-- Dieses Release ist ein **unsigned Build**. Prüfe Downloads vor dem Start mit `Get-FileHash -Algorithm SHA256` gegen `SHA256SUMS` und umgehe keine SmartScreen-Warnung.
-- Vor einem manuellen Überschreiben Einstellungen und Chats sichern; Modelldateien und Chats liegen außerhalb der Programmordner.
+Lade vor dem Öffnen eines Pakets `SHA256SUMS` aus derselben Veröffentlichung herunter. Führe in PowerShell den passenden Befehl im Downloadordner aus und vergleiche den gesamten **Hash**-Wert mit dem Eintrag für diesen Dateinamen.
 
-## Dokumentation
+```powershell
+Get-FileHash .\Strata-All-in-One-v0.14.1-windows-x64-cuda135.zip -Algorithm SHA256
+Get-FileHash .\Strata-0.14.1-windows-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Strata-0.14.1-windows-x64-portable.zip -Algorithm SHA256
+```
 
-[Terminal](docs/TERMINAL_LAUNCH.md) · [Fehlerbehebung](docs/TROUBLESHOOTING.md) · [Quellinstallation](docs/SOURCE_INSTALL.md) · [Hakua-Release-Verlauf](docs/HAKUA_RELEASE.md) · [MIT-Lizenz](LICENSE)
+## Ubuntu 24.04 x86_64
+
+Ubuntu-Pakete sind nicht Teil der Veröffentlichung v0.14.1; baue sie auf Ubuntu 24.04 mit `tools/release/build_ubuntu.py`. Ein Ubuntu-All-in-One-Archiv enthält die Browser-Oberfläche, Node, Control und beide CUDA-13.5-Engines. Installiere einen passenden NVIDIA-Treiber und lade das Archiv und `SHA256SUMS` aus derselben Veröffentlichung herunter. Führe diese Befehle im Downloadordner aus.
+
+```sh
+archive=Strata-All-in-One-v0.14.1-ubuntu-x86_64-cuda135.tar.gz
+grep -F "  $archive" SHA256SUMS | sha256sum --check --strict - &&
+mkdir strata-0.14.1 &&
+tar -xzf "$archive" -C strata-0.14.1 &&
+./strata-0.14.1/start-strata.sh
+```
+
+Öffne `http://127.0.0.1:8791` auf diesem PC. Lass das Terminal geöffnet, solange du Strata verwendest. Drücke dort Ctrl+C, um den Server zu stoppen. Lade das Modell separat herunter.
+
+## Ein Gespräch starten
+
+1. Nutze beim eigenständigen Installationsprogramm oder beim portablen ZIP **Settings → Update engine**, um die Engine für deine GPU zu laden. Wähle in allen Varianten ein passendes Modell in **Models** aus. In **Settings** kannst du Modelleinstellungen ändern oder [die Arbeit auf mehrere GPUs verteilen](docs/MULTI_GPU.md).
+2. Sende in **Chat** eine kurze Eingabe. Für Bildfragen wähle ein Vision-Modell und öffne **+ → Take a photo**. Warte auf die Vorschau, bevor du **Capture** drückst. Wenn die Kamera nicht funktioniert, versuche **Flip camera**. Das Foto wird als JPEG angehängt.
+3. Prüfe in **Monitor** die Speichernutzung und den Verlauf der Anfragen. Um eine andere Anwendung zu verbinden, öffne **Serving** und kopiere den Endpunkt. Behalte `127.0.0.1` bei, wenn nur dieser PC zugreifen soll.
+
+## GUI-Regressionstests ausführen
+
+Verwende Node 24.22.3 sowie Edge oder Chromium. Führe in `app/host` in PowerShell die folgenden Befehle aus.
+
+```powershell
+npm ci
+npm run typecheck
+npm run build
+node tests/browser/camera-capture.mjs
+node tests/browser/hakua-nav-regression.mjs
+npm run serve
+```
+
+Lass den Host laufen. Führe in einem zweiten Terminal in `app/host` `node scripts/pw-real-e2e.mjs` aus. Setze `STRATA_URL`, wenn der Host eine andere Adresse als `http://127.0.0.1:8791` verwendet.
+
+Playwright prüft Chat, Models, Settings, Monitor und Serving sowie den Hakua-Chat und die Kameraaufnahme mit einem simulierten Videostream. Echte GPU-Inferenz muss separat geprüft werden. Siehe die [experimentellen GLM-5.4-CUDA-Tests](engine/tests/glm54/README.md). Die bloße Prüfung eines DFlash2-Pakets belegt kein spekulatives Dekodieren.
+
+[Terminal](docs/TERMINAL_LAUNCH.md) · [Installation aus dem Quellcode](docs/SOURCE_INSTALL.md) · [Upstream-Strata](https://github.com/Niko1221/Strata) · [MIT-Lizenz](LICENSE)
+
+Für Modelle gelten eigene Lizenzen.

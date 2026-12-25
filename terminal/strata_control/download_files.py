@@ -23,6 +23,9 @@ def urls_for(setup, spec: dict, f: dict) -> list[str]:
     parts = str(f.get("key") or "").split("|")
     family, model, role = (parts[0], parts[1], parts[2]) if len(parts) >= 4 else (spec.get("family"), spec.get("model"), f.get("role"))
     name = f["name"]
+    if family == "hf-gguf" and len(parts) == 4:
+        from strata_control.hf_discovery import resolve_gguf
+        return [resolve_gguf(*parts[1:])]
     try:
         from strata_control import qwen4_family
         if family == qwen4_family.FAMILY:
@@ -40,9 +43,13 @@ def urls_for(setup, spec: dict, f: dict) -> list[str]:
             mod = __import__(f"strata_control.{modname}", fromlist=["x"])
             if getattr(mod, "FAMILY", None) == family:
                 out = []
-                for src in mod.sources():
+                srcs = mod.sources_for_file(name) if hasattr(mod, "sources_for_file") else mod.sources()
+                for src in srcs:
                     out += mod.urls_for(name, src)
                 return out
+        if family == "glimmer":
+            from strata_control import glimmer_family
+            return glimmer_family.urls_for(name)
         if family == "hy4-flash":
             from strata_control import hy4_gguf
             return [hy4_gguf.url_of(name)]
@@ -73,7 +80,10 @@ def main(spec_path: str) -> int:
         last = None
         for i, url in enumerate(urls):
             try:
-                setup.download(url, dest, f["name"])
+                if spec.get("family") == "hf-gguf":
+                    setup.download(url, dest, f["name"], expect=(f["bytes"], f["sha256"]))
+                else:
+                    setup.download(url, dest, f["name"])
                 last = None
                 break
             except SystemExit as exc:                     # fail() ended this source: the next one gets its turn

@@ -295,8 +295,8 @@ def install_root(explicit: str | os.PathLike | None = None, src: str | os.PathLi
     return discovery.find_install(here=installer_folder(src))[0]
 
 
-# Intel Arc cards by PCI id: (name, memory in GB).  The kernel does not tell an ordinary user how much memory the card has, so the discrete
-# cards are listed (the same ids as sycl/setup_intel.py; tests/terminal/test_intel_cards_029.py keeps the two in step).  An id that is not
+# Intel Arc cards by PCI id: (name, memory in GB).  The memory figure is the fallback: a card's own size (arc_vram_gb: sysfs, else Level
+# Zero sysman) is used when it can be read, and the kernel does not always tell an ordinary user. The discrete cards are listed (the same ids as sycl/setup_intel.py; tests/terminal/test_intel_cards_029.py keeps the two in step).  An id that is not
 # here is NOT counted: it is skipped, because an Intel chip built into the processor shares this vendor id and must never be named as a card.
 # (A770: the 8 GB model shares the id of the 16 GB one, so the smaller figure is used.)
 INTEL_ARC = {"0x56a1": ("Arc A750", 8.0), "0x56a2": ("Arc A580", 8.0), "0x56a0": ("Arc A770", 8.0), "0x56a5": ("Arc A380", 6.0),
@@ -386,6 +386,7 @@ def intel_arc_cards(root: str = "/sys/class/drm") -> list[dict]:
         if entry is None:
             continue
         name, gb = entry
+        gb = arc_vram_gb(card) or gb                         # the card's own size; the table (an unlisted id: the family's smallest) when unread
         cards.append({"vendor": "intel", "name": "Intel " + name, "vram_gb": gb, "usable": True, "index": len(cards)})
     return cards
 
@@ -742,12 +743,15 @@ class Catalog:
                                   if f.name in ling32_family.FILES) / 1e9
                     elif r.family == "nemochonk":
                         from strata_control import nemochonk_family
-                        got = sum(f.stat().st_size for f in folder.glob("*.strata")
-                                  if f.name in nemochonk_family.FILES) / 1e9
+                        need_names = set(nemochonk_family.files_of(r.model, True, True)) if r.model in nemochonk_family.ALL_MODEL_FILES else set(nemochonk_family.ALL_FILES)
+                        got = sum(f.stat().st_size for f in folder.iterdir()
+                                  if f.is_file() and f.name in need_names) / 1e9
                     elif r.family == "glimmer":
                         from strata_control import glimmer_family
+                        resolved_g = glimmer_family.resolve_build(r.model)
+                        need_names = set(glimmer_family.files_of(resolved_g, True, True)) if resolved_g else set(glimmer_family.FILE_BYTES)
                         got = sum(f.stat().st_size for f in folder.glob("*.gguf")
-                                  if f.name in glimmer_family.FILE_BYTES) / 1e9
+                                  if f.name in need_names) / 1e9
                     elif r.family == "qwen4-35b-a3b":
                         from strata_control import qwen4_family
                         gguf_names = {v[0] for v in qwen4_family.gguf_files(r.model).values()}      # this quant's shard 1 and the shared files
@@ -786,9 +790,17 @@ class Catalog:
             return family, "Q4_K_M"
         if family == "nemochonk":                       # a community file the person already has (setup's --model Q4_K_M / BF16-MXFP4 ... with --gguf-dir): the size names setup itself accepts
             from strata_control import nemochonk_family
+            resolved_n = nemochonk_family.resolve_build(model)
+            if resolved_n in nemochonk_family.ALL_BUILDS:
+                return family, resolved_n
             own = next((n for n in nemochonk_family.COMMUNITY_SIZES if n.lower() == model.lower()), None)
             if own:
                 return family, own
+        if family == "glimmer":
+            from strata_control import glimmer_family
+            resolved_g = glimmer_family.resolve_build(model)
+            if resolved_g:
+                return family, resolved_g
         models, families, _ctx, _src = self.tables()
         all_families = _merge_families(self, families)
         names = list(dict.fromkeys([*models, *self.strata.own_size_names()]))
