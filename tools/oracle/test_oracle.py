@@ -15,6 +15,14 @@ import numpy as np
 from tools.oracle.catalog import inspect_gguf_header, inspect_hf_config, list_catalog, lookup_model
 from tools.oracle.chips import chips_dynamic_quant_plan, orthogonalize_weight_direction, parse_hf_gguf_filename
 from tools.oracle.cli import main as cli_main, run_selftest
+from tools.oracle.cross_quant import (
+    assert_same_tokenizer,
+    compare_cross_quant_logits,
+    diff_gguf_quant_maps,
+    inspect_gguf_for_cross_quant,
+    select_quant_tolerance,
+    tokenizer_fingerprint_from_vocab,
+)
 from tools.oracle.dflash2 import (
     depthwise_causal_conv1d,
     dflash2_context_project,
@@ -270,6 +278,66 @@ class OracleReferenceTests(unittest.TestCase):
         self.assertEqual(topk_jaccard(logits, logits, k=32), 1.0)
         self.assertAlmostEqual(hidden_stage_error(logits, logits)["cosine_sim"], 1.0)
         self.assertTrue(evaluate_parity_gate("id", logits, logits).passed)
+
+    def test_cross_quant_and_mixed_quant_same_tokenizer(self) -> None:
+        def _gguf_with_tok(tokens: list[str], tensors: list[tuple[str, list[int], int]]) -> io.BytesIO:
+            buf = io.BytesIO()
+            buf.write(b"GGUF")
+            buf.write(struct.pack("<IQQ", 3, len(tensors), 4))
+            # general.architecture
+            for k, v in (("general.architecture", "muse-glimmer"), ("tokenizer.ggml.model", "gpt2")):
+                kb, vb = k.encode(), v.encode()
+                buf.write(struct.pack("<Q", len(kb)) + kb + struct.pack("<I", 8) + struct.pack("<Q", len(vb)) + vb)
+            # bos_token_id
+            kb = b"tokenizer.ggml.bos_token_id"
+            buf.write(struct.pack("<Q", len(kb)) + kb + struct.pack("<II", 4, 1))
+            # tokenizer.ggml.tokens (STRING ARRAY)
+            kb = b"tokenizer.ggml.tokens"
+            buf.write(struct.pack("<Q", len(kb)) + kb + struct.pack("<IIQ", 9, 8, len(tokens)))
+            for t in tokens:
+                tb = t.encode()
+                buf.write(struct.pack("<Q", len(tb)) + tb)
+            for tname, dims, qtype in tensors:
+                tb = tname.encode()
+                buf.write(struct.pack("<Q", len(tb)) + tb + struct.pack("<I", len(dims)))
+                for d in dims:
+                    buf.write(struct.pack("<Q", d))
+                buf.write(struct.pack("<IQ", qtype, 0))
+            buf.seek(0)
+            return buf
+
+        vocab = [f"tok_{i}" for i in range(64)]
+        # Reference: Q8_0 (8.5 bpw); Candidate: GSQ-RCO mixed quant (Q8_0 attn + IQ1_M experts)
+        ref_g = _gguf_with_tok(vocab, [("blk.0.attn_q.weight", [64, 64], 8), ("blk.0.ffn_gate_exps.weight", [256, 64], 8)])
+        cand_g = _gguf_with_tok(vocab, [("blk.0.attn_q.weight", [64, 64], 8), ("blk.0.ffn_gate_exps.weight", [256, 64], 29)])
+        ref_fp, ref_t, ref_bpw = inspect_gguf_for_cross_quant(ref_g)
+        cand_fp, cand_t, cand_bpw = inspect_gguf_for_cross_quant(cand_g)
+        assert_same_tokenizer(ref_fp, cand_fp)
+        self.assertGreater(ref_bpw, 8.0)
+        self.assertLess(cand_bpw, 3.5)
+
+        qdiff = diff_gguf_quant_maps(ref_t, cand_t)
+        self.assertEqual(qdiff["identical_qtype_tensors"], 1)
+        self.assertEqual(qdiff["changed_qtype_tensors"], 1)
+        self.assertEqual(qdiff["changes_sample"]["blk.0.ffn_gate_exps.weight"], {"ref": "Q8_0", "cand": "IQ1_M"})
+
+        # Different tokenizer must be refused
+        bad_fp = tokenizer_fingerprint_from_vocab([f"other_{i}" for i in range(64)])
+        with self.assertRaises(ValueError):
+            assert_same_tokenizer(ref_fp, bad_fp)
+
+        # Cross-quant logits comparison with realistic quantization perturbation passes mid/low-bit gate
+        rng = np.random.default_rng(77)
+        ref_logits = rng.standard_normal((16, 64)) * 3.0
+        cand_logits = ref_logits + rng.standard_normal((16, 64)) * 0.15
+        rep = compare_cross_quant_logits(
+            ref_logits, cand_logits,
+            ref_tokenizer=ref_fp, cand_tokenizer=cand_fp,
+            cand_effective_bpw=cand_bpw, quant_diff=qdiff,
+        )
+        self.assertTrue(rep["passed"])
+        self.assertTrue(rep["tokenizer_match"])
+        self.assertEqual(select_quant_tolerance(1.75).tier, "ultra-low-bit (<2 bpw)")
 
     def test_cli_selftest_and_commands(self) -> None:
         self.assertTrue(run_selftest()["ok"])

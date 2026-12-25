@@ -29,6 +29,18 @@ from .catalog import (
     list_catalog,
     lookup_model,
 )
+from .cross_quant import (
+    QuantToleranceProfile,
+    TokenizerFingerprint,
+    assert_same_tokenizer,
+    compare_cross_quant_logits,
+    diff_gguf_quant_maps,
+    estimate_effective_bpw,
+    inspect_gguf_for_cross_quant,
+    select_quant_tolerance,
+    tokenizer_fingerprint_from_hf,
+    tokenizer_fingerprint_from_vocab,
+)
 from .parity import ParityReport, evaluate_parity_gate, kl_divergence, top1_agreement, topk_jaccard
 
 __all__ = [
@@ -36,12 +48,22 @@ __all__ = [
     "CatalogEntry",
     "CatalogSource",
     "ParityReport",
+    "QuantToleranceProfile",
+    "TokenizerFingerprint",
+    "assert_same_tokenizer",
+    "compare_cross_quant_logits",
+    "diff_gguf_quant_maps",
+    "estimate_effective_bpw",
     "evaluate_parity_gate",
+    "inspect_gguf_for_cross_quant",
     "inspect_gguf_header",
     "inspect_hf_config",
     "kl_divergence",
     "list_catalog",
     "lookup_model",
+    "select_quant_tolerance",
+    "tokenizer_fingerprint_from_hf",
+    "tokenizer_fingerprint_from_vocab",
     "top1_agreement",
     "topk_jaccard",
 ]

@@ -18,6 +18,14 @@ import numpy as np
 
 from .catalog import inspect_gguf_header, inspect_hf_config, list_catalog, lookup_model
 from .chips import chips_dynamic_quant_plan, orthogonalize_weight_direction, parse_hf_gguf_filename
+from .cross_quant import (
+    assert_same_tokenizer,
+    compare_cross_quant_logits,
+    diff_gguf_quant_maps,
+    inspect_gguf_for_cross_quant,
+    tokenizer_fingerprint_from_hf,
+    tokenizer_fingerprint_from_vocab,
+)
 from .dflash2 import dflash2_context_project, selector_codebook_gather, verify_draft_block_greedy, verify_draft_block_stochastic
 from .dsa import dsa_sparse_mla_forward, mla_absorbed_scores, mla_unabsorbed_scores
 from .engines_extra import (
@@ -224,6 +232,13 @@ def main(argv: list[str] | None = None) -> int:
     p_gguf = sub.add_parser("inspect-gguf", help="Inspect a GGUF file header & quant distribution")
     p_gguf.add_argument("gguf_path")
 
+    p_cq = sub.add_parser("compare-quant", help="Compare two GGUFs or tokenizer+logits dumps across mixed/different quant sizes")
+    p_cq.add_argument("--ref", required=True, help="Reference GGUF or HF tokenizer.json")
+    p_cq.add_argument("--cand", required=True, help="Candidate GGUF or HF tokenizer.json")
+    p_cq.add_argument("--ref-logits", help="Optional reference logits (.npy)")
+    p_cq.add_argument("--cand-logits", help="Optional candidate logits (.npy)")
+    p_cq.add_argument("--cand-bpw", type=float, default=None, help="Override candidate effective BPW (when not using GGUF)")
+
     p_st = sub.add_parser("selftest", help="Run all oracle reference self-tests")
     p_st.add_argument("--json", action="store_true")
 
@@ -248,6 +263,43 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "inspect-gguf":
         print(json.dumps(inspect_gguf_header(args.gguf_path), indent=2, ensure_ascii=False))
+        return 0
+    if args.cmd == "compare-quant":
+        ref_p, cand_p = str(args.ref), str(args.cand)
+        if ref_p.lower().endswith(".gguf") and cand_p.lower().endswith(".gguf"):
+            ref_fp, ref_t, ref_bpw = inspect_gguf_for_cross_quant(ref_p)
+            cand_fp, cand_t, cand_bpw = inspect_gguf_for_cross_quant(cand_p)
+            qdiff = diff_gguf_quant_maps(ref_t, cand_t)
+            same_q = qdiff["changed_qtype_tensors"] == 0 and not qdiff["only_in_ref"] and not qdiff["only_in_cand"]
+        else:
+            ref_fp = inspect_gguf_for_cross_quant(ref_p)[0] if ref_p.lower().endswith(".gguf") else tokenizer_fingerprint_from_hf(ref_p)
+            cand_fp = inspect_gguf_for_cross_quant(cand_p)[0] if cand_p.lower().endswith(".gguf") else tokenizer_fingerprint_from_hf(cand_p)
+            ref_bpw = 16.0
+            cand_bpw = args.cand_bpw if args.cand_bpw is not None else 4.25
+            qdiff = None
+            same_q = False
+        assert_same_tokenizer(ref_fp, cand_fp)
+        if args.ref_logits and args.cand_logits:
+            report = compare_cross_quant_logits(
+                np.load(args.ref_logits),
+                np.load(args.cand_logits),
+                ref_tokenizer=ref_fp,
+                cand_tokenizer=cand_fp,
+                cand_effective_bpw=args.cand_bpw if args.cand_bpw is not None else cand_bpw,
+                same_quant=same_q,
+                quant_diff=qdiff,
+            )
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+            return 0 if report["passed"] else 1
+        summary = {
+            "tokenizer_match": True,
+            "vocab_size": ref_fp.vocab_size,
+            "vocab_sha256": ref_fp.vocab_sha256,
+            "ref_effective_bpw": ref_bpw,
+            "cand_effective_bpw": args.cand_bpw if args.cand_bpw is not None else cand_bpw,
+            "quant_diff": qdiff,
+        }
+        print(json.dumps(summary, indent=2, ensure_ascii=False))
         return 0
     if args.cmd == "selftest":
         report = run_selftest()

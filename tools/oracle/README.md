@@ -37,6 +37,10 @@ python -m tools.oracle show muse-glimmer-1.5-30b
 python -m tools.oracle inspect-hf path/to/config.json
 python -m tools.oracle inspect-gguf path/to/model.gguf
 
+# Cross-quant & mixed-quant comparison (verifies identical tokenizer first!)
+python -m tools.oracle compare-quant --ref model-Q8_0.gguf --cand model-GSQ-RCO-IQ1_M.gguf
+python -m tools.oracle compare-quant --ref model-Q8_0.gguf --cand model-CHiPS-UD-IQ4_XS.gguf --ref-logits ref.npy --cand-logits cand.npy
+
 # Run all algorithmic oracle self-tests
 python -m tools.oracle selftest
 ```

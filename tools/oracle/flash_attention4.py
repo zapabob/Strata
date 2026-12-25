@@ -160,9 +160,12 @@ def flash_attention4_forward(
 
             m_ij = np.max(s_blk, axis=-1, keepdims=True)
             m_new = np.maximum(m_i, m_ij)
-            # Rescale previous accumulator
-            alpha = np.where(np.isfinite(m_i), np.exp(m_i - m_new), 0.0)
-            p_ij = np.where(np.isfinite(s_blk), np.exp(s_blk - np.where(np.isfinite(m_new), m_new, 0.0)), 0.0)
+            # Rescale previous accumulator without evaluating (-inf) - (-inf)
+            safe_m_i = np.where(np.isfinite(m_i), m_i, 0.0)
+            safe_m_new = np.where(np.isfinite(m_new), m_new, 0.0)
+            alpha = np.where(np.isfinite(m_i), np.exp(safe_m_i - safe_m_new), 0.0)
+            safe_s = np.where(np.isfinite(s_blk), s_blk, 0.0)
+            p_ij = np.where(np.isfinite(s_blk), np.exp(safe_s - safe_m_new), 0.0)
 
             l_i = alpha * l_i + np.sum(p_ij, axis=-1, keepdims=True)
             acc = alpha * acc + np.einsum("hqk,khv->hqv", p_ij, v_blk)
