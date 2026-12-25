@@ -1,50 +1,58 @@
 # Hakua / Strata（はくあ）
 
-[English](README.md) · [ダウンロード](https://github.com/zapabob/Strata/releases) · [v0.14.1 プレビューの変更点](_docs/RELEASE_NOTES_v0.14.1.md) · [トラブル対処](docs/TROUBLESHOOTING.md)
+[English](README.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Français](README.fr.md) · [Polski](README.pl.md) · [Português (Brasil)](README.pt-BR.md) · [简体中文](README.zh-CN.md)
 
-Hakua は、手元の PC で AI モデルを動かすデスクトップアプリです。**Chat** で質問しながら、**Monitor** でメモリ使用量や生成速度を確認できます。OpenAI・Anthropic 互換 API を通じて、同じ PC の別のアプリからも利用できます。
+手元の PC でローカル AI モデルを動かすデスクトップアプリです。**Chat** で対話し、**Models** でモデルを導入・管理しながら、**Monitor** でメモリ使用量や生成速度を確認できます。**Serving** の OpenAI・Anthropic 互換 API を使えば、同じ PC 上の外部アプリや開発ツールからも接続できます。
+
+[ダウンロード](https://github.com/zapabob/Strata/releases) · [v0.14.2 リリースノート](_docs/RELEASE_NOTES_v0.14.2.md) · [対応ハードウェア](docs/AI_REFERENCE.md) · [トラブル対処](docs/TROUBLESHOOTING.md)
+
+## v0.14.2 の主な変更点
+
+- **上流 v0.2.42 統合**: **NemoChonk-Nano-95B-A7B**（公式 ISTA-DASLab GSQ-RCO 5種と `IQ1_S`）、**DeepSeek-V4.1-Flash-1214**（2系統ランナー維持・非対称マルチ GPU の `--gpu-mode peer`・CUDA デコードグラフ）、**Qwen4-35B-A3B**、**Qwen3.8-Flash-Next**、**Hy4-Flash**、**Muse-Glimmer 1.5 30B**、**Ling-3.2-Air**、**Inkling 2 Mini** のカタログとエンジン改善を取り込みました。
+- **Hakua Desktop Hub とマルチ GPU 連携**: デスクトップからの Hub ダウンロード、統合 CUDA ターゲット、マルチ GPU 識別・並列サービングの整合性向上、オプションの Julietta ドラフト対応を統合しました。
+- **Chat からのカメラ撮影**: **＋ → Take a photo** で最初の映像フレームを待ってから **Capture** を有効化し、起動失敗時は **Flip camera** で再試行して JPEG 添付できます。
+- **API コンテキスト長への対応拡大**: OpenAI・Claude への直接接続でモデルごとのコンテキスト長を履歴・メーター・エージェントルーティングに反映し、収まる範囲で 40 件を超えるメッセージも保持できます。
+- **Windows の安定性改善**: サンプリングシードの初期化、エンジン終了時の診断情報、スロットログ収集を改善しました。
 
 ## Windows x64 版の選び方
 
-v0.14.1 は未署名のデスクトッププレビューです。更新前にチャットと設定をバックアップしてください。オールインワン版には NVIDIA GPU 用の CUDA 13.5 エンジン（Flash Next・Q4 Lite）を同梱しています。GPU ドライバーとモデルの重みは別途用意してください。先に[対応ハードウェア](docs/AI_REFERENCE.md)と[モデルの容量](docs/MODELS.md)を確認してください。
+v0.14.2 は未署名のデスクトップリリースです。更新前にチャット履歴と設定をバックアップしてください。先に[対応ハードウェア](docs/AI_REFERENCE.md)と[モデルの容量](docs/MODELS.md)を確認してください。GPU ドライバーとモデルの重みは別途用意します。
 
 | 配布ファイル | 起動方法 |
 | --- | --- |
-| `Strata-All-in-One-v0.14.1-windows-x64-cuda135.zip` | 短いパスにすべて展開し、起動中の Strata を閉じて `Start-Strata.cmd` を実行します。 |
-| `Strata-0.14.1-windows-x64-setup.exe` | 現在の Windows ユーザー用にインストールし、Strata を起動します。 |
-| `Strata-0.14.1-windows-x64-portable.zip` | 新しいフォルダーに展開し、`Strata\strata-desktop.exe` を開きます。 |
+| `Strata-0.14.2-windows-x64-setup.exe` | 現在の Windows ユーザー向けにインストールし、**Strata** を起動します。 |
+| `Strata-0.14.2-windows-x64-portable.zip` | 新しいローカルフォルダーに展開し、`Strata\strata-desktop.exe` を開きます。 |
 
-ファイルを開く前に、同じリリースから `SHA256SUMS` を入手します。保存先で PowerShell を開き、ダウンロードした形式に対応する行を実行してください。表示された **Hash** の全桁を `SHA256SUMS` の同じファイル名の行と照合します。
+ファイルを開く前に、同じリリースから `SHA256SUMS` をダウンロードしてください。保存先で PowerShell を開き、以下のコマンドで表示される **Hash** の全桁を `SHA256SUMS` と照合します。
 
 ```powershell
-Get-FileHash .\Strata-All-in-One-v0.14.1-windows-x64-cuda135.zip -Algorithm SHA256
-Get-FileHash .\Strata-0.14.1-windows-x64-setup.exe -Algorithm SHA256
-Get-FileHash .\Strata-0.14.1-windows-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\Strata-0.14.2-windows-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Strata-0.14.2-windows-x64-portable.zip -Algorithm SHA256
 ```
+
+## はじめかた
+
+1. **Settings → Update engine** で GPU に合うエンジンを導入し、**Models** で対応モデルを選びます。詳細設定や[複数 GPU への分散](docs/MULTI_GPU.md)は **Settings** から調整できます。
+2. **Chat** で質問を送ります。画像について尋ねる場合は視覚対応モデルを選び、**＋ → Take a photo** を開きます。プレビュー表示後に **Capture** を押すと JPEG が添付されます（カメラが起動しないときは **Flip camera** を試してください）。
+3. **Monitor** で VRAM/RAM 使用量とリクエスト履歴を確認します。外部アプリから使う場合は **Serving** でエンドポイントをコピーします。この PC 内だけで使う場合は `127.0.0.1` のままにしてください。
 
 ## Ubuntu 24.04 x86_64 版
 
-Ubuntu 版は v0.14.1 のリリースに含まれていません。Ubuntu 24.04 上で `tools/release/build_ubuntu.py` を使ってビルドします。Ubuntu 用オールインワン版にはブラウザー用 GUI、Node、Control、CUDA 13.5 の両エンジンが含まれます。対応する NVIDIA ドライバーをインストールし、同じリリースからアーカイブと `SHA256SUMS` を入手してください。ダウンロード先で次のコマンドを実行します。
+Ubuntu 版パッケージは v0.14.2 リリースには含まれていません。Ubuntu 24.04 上で `tools/release/build_ubuntu.py` を使ってビルドします。Ubuntu 用オールインワン版にはブラウザー GUI、Node、Control、CUDA 13.5 の両エンジン（`flash_next`・`q4_lite`）が含まれます。
 
 ```sh
-archive=Strata-All-in-One-v0.14.1-ubuntu-x86_64-cuda135.tar.gz
+archive=Strata-All-in-One-v0.14.2-ubuntu-x86_64-cuda135.tar.gz
 grep -F "  $archive" SHA256SUMS | sha256sum --check --strict - &&
-mkdir strata-0.14.1 &&
-tar -xzf "$archive" -C strata-0.14.1 &&
-./strata-0.14.1/start-strata.sh
+mkdir strata-0.14.2 &&
+tar -xzf "$archive" -C strata-0.14.2 &&
+./strata-0.14.2/start-strata.sh
 ```
 
-同じ PC のブラウザーで `http://127.0.0.1:8791` を開きます。使用中は端末を開いたままにし、終了時は端末で Ctrl+C を押してください。モデルの重みは別途ダウンロードします。
-
-## 最初のチャット
-
-1. インストーラー版とポータブル版では **Settings → Update engine** で GPU に合うエンジンを入手します。続いて各版共通で、**Models** で対応モデルを選びます。モデルの設定は **Settings** で変更できます。[複数 GPU の設定](docs/MULTI_GPU.md)も参照してください。
-2. **Chat** で短い質問を送ります。写真について質問するときは視覚対応モデルを選び、**＋ → Take a photo** を開きます。映像が出たら **Capture** で JPEG を添付します。カメラが起動しないときは **Flip camera** で再試行できます。
-3. **Monitor** でメモリ使用量とリクエスト履歴を確認します。別のアプリから使うときは **Serving** で接続先をコピーします。この PC 内で使う場合は `127.0.0.1` のままにします。
+同じ PC のブラウザーで `http://127.0.0.1:8791` を開きます。使用中は端末を開いたままにし、終了時は `Ctrl+C` を押してください。
 
 ## GUI 回帰テストを実行する
 
-Node 24.22.3 と Edge または Chromium を用意し、`app/host` で PowerShell を開きます。
+Node と Edge または Chromium を用意し、`app/host` で PowerShell から実行します。
 
 ```powershell
 npm ci
@@ -55,9 +63,9 @@ node tests/browser/hakua-nav-regression.mjs
 npm run serve
 ```
 
-ホストを起動したまま、別の端末で `app/host` を開き、`node scripts/pw-real-e2e.mjs` を実行します。接続先が既定の `http://127.0.0.1:8791` と異なる場合は `STRATA_URL` を指定します。
+ホストを起動したまま別の端末で `app/host` を開き、`node scripts/pw-real-e2e.mjs` を実行します（既定の `http://127.0.0.1:8791` 以外を使う場合は `STRATA_URL` を指定）。
 
-Playwright で Chat、Models、Settings、Monitor、Serving の表示と、Hakua チャット、仮想映像を使った撮影を確認します。GPU での実推論は別途検証します。[GLM-5.4 の実験用 CUDA テスト](engine/tests/glm54/README.md)も参照してください。DFlash2 のパック検査だけでは投機的デコードの動作は確認できません。
+Playwright で **Chat**・**Models**・**Settings**・**Monitor**・**Serving** の各画面と、Hakua チャット・仮想映像によるカメラ撮影を検証します。GPU での実推論は別途検証してください（[GLM-5.4 の実験用 CUDA テスト](engine/tests/glm54/README.md)参照）。
 
 [CLI](docs/TERMINAL_LAUNCH.md) · [ソースからの導入](docs/SOURCE_INSTALL.md) · [上流 Strata](https://github.com/Niko1221/Strata) · [MIT ライセンス](LICENSE)
 

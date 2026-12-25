@@ -4,36 +4,34 @@
 
 Exécutez un modèle d'IA sur votre PC, posez vos questions dans **Chat** et suivez l'utilisation de la mémoire et la vitesse de génération dans **Monitor**. D'autres applications peuvent s'y connecter via l'API locale compatible avec OpenAI ou Anthropic.
 
-[Téléchargements](https://github.com/zapabob/Strata/releases) · [Notes de la version préliminaire v0.14.1](_docs/RELEASE_NOTES_v0.14.1.md) · [Dépannage](docs/TROUBLESHOOTING.md)
+[Téléchargements](https://github.com/zapabob/Strata/releases) · [Notes de la version v0.14.2](_docs/RELEASE_NOTES_v0.14.2.md) · [Dépannage](docs/TROUBLESHOOTING.md)
 
 ## Choisir un paquet Windows x64
 
-L'aperçu de bureau v0.14.1 n'est pas signé. Sauvegardez vos discussions et vos réglages avant la mise à jour. Consultez d'abord la [configuration matérielle requise](docs/AI_REFERENCE.md) et la [taille des modèles](docs/MODELS.md). Le ZIP All-in-One contient les moteurs CUDA 13.5 Flash Next et Q4 Lite pour les GPU NVIDIA. Installez le pilote GPU séparément. Tous les paquets demandent un téléchargement de modèle distinct.
+La version de bureau v0.14.2 n'est pas signée. Sauvegardez vos discussions et vos réglages avant la mise à jour. Consultez d'abord la [configuration matérielle requise](docs/AI_REFERENCE.md) et la [taille des modèles](docs/MODELS.md). Installez le pilote GPU et téléchargez les modèles séparément.
 
 | Paquet | Démarrage |
 | --- | --- |
-| `Strata-All-in-One-v0.14.1-windows-x64-cuda135.zip` | Extrayez tout dans un chemin local court, fermez Strata et exécutez `Start-Strata.cmd`. |
-| `Strata-0.14.1-windows-x64-setup.exe` | Exécutez le programme d'installation pour votre compte Windows, puis ouvrez Strata. |
-| `Strata-0.14.1-windows-x64-portable.zip` | Extrayez le ZIP dans un nouveau dossier et ouvrez `Strata\strata-desktop.exe`. |
+| `Strata-0.14.2-windows-x64-setup.exe` | Exécutez le programme d'installation pour votre compte Windows, puis ouvrez Strata. |
+| `Strata-0.14.2-windows-x64-portable.zip` | Extrayez le ZIP dans un nouveau dossier et ouvrez `Strata\strata-desktop.exe`. |
 
 Avant d'ouvrir un paquet, téléchargez `SHA256SUMS` depuis la même version. Dans PowerShell, exécutez la commande correspondante dans votre dossier de téléchargement et comparez la valeur **Hash** complète à la ligne portant ce nom de fichier.
 
 ```powershell
-Get-FileHash .\Strata-All-in-One-v0.14.1-windows-x64-cuda135.zip -Algorithm SHA256
-Get-FileHash .\Strata-0.14.1-windows-x64-setup.exe -Algorithm SHA256
-Get-FileHash .\Strata-0.14.1-windows-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\Strata-0.14.2-windows-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Strata-0.14.2-windows-x64-portable.zip -Algorithm SHA256
 ```
 
 ## Ubuntu 24.04 x86_64
 
-Les paquets Ubuntu ne font pas partie de la version v0.14.1 ; compilez-les sur Ubuntu 24.04 avec `tools/release/build_ubuntu.py`. Une archive All-in-One Ubuntu contient l'interface dans le navigateur, Node, Control et les deux moteurs CUDA 13.5. Installez un pilote NVIDIA compatible et téléchargez l'archive et `SHA256SUMS` depuis la même version. Exécutez ces commandes dans votre dossier de téléchargement.
+Les paquets Ubuntu ne font pas partie de la version v0.14.2 ; compilez-les sur Ubuntu 24.04 avec `tools/release/build_ubuntu.py`. Une archive All-in-One Ubuntu contient l'interface dans le navigateur, Node, Control et les deux moteurs CUDA 13.5. Installez un pilote NVIDIA compatible et téléchargez l'archive et `SHA256SUMS` depuis la même version. Exécutez ces commandes dans votre dossier de téléchargement.
 
 ```sh
-archive=Strata-All-in-One-v0.14.1-ubuntu-x86_64-cuda135.tar.gz
+archive=Strata-All-in-One-v0.14.2-ubuntu-x86_64-cuda135.tar.gz
 grep -F "  $archive" SHA256SUMS | sha256sum --check --strict - &&
-mkdir strata-0.14.1 &&
-tar -xzf "$archive" -C strata-0.14.1 &&
-./strata-0.14.1/start-strata.sh
+mkdir strata-0.14.2 &&
+tar -xzf "$archive" -C strata-0.14.2 &&
+./strata-0.14.2/start-strata.sh
 ```
 
 Ouvrez `http://127.0.0.1:8791` sur ce PC. Laissez le terminal ouvert pendant l'utilisation de Strata. Appuyez sur Ctrl+C dans ce terminal pour arrêter le serveur. Téléchargez le modèle séparément.

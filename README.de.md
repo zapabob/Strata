@@ -4,36 +4,34 @@
 
 Führe ein KI-Modell auf deinem PC aus, stelle Fragen in **Chat** und beobachte Speichernutzung und Generierungsgeschwindigkeit in **Monitor**. Andere Anwendungen können über die lokale OpenAI- oder Anthropic-kompatible API zugreifen.
 
-[Downloads](https://github.com/zapabob/Strata/releases) · [Versionshinweise zu v0.14.1](_docs/RELEASE_NOTES_v0.14.1.md) · [Fehlerbehebung](docs/TROUBLESHOOTING.md)
+[Downloads](https://github.com/zapabob/Strata/releases) · [Versionshinweise zu v0.14.2](_docs/RELEASE_NOTES_v0.14.2.md) · [Fehlerbehebung](docs/TROUBLESHOOTING.md)
 
 ## Windows-x64-Paket auswählen
 
-Die Desktop-Vorschau v0.14.1 ist nicht signiert. Sichere Chats und Einstellungen vor dem Update. Prüfe zuerst die [Hardwareanforderungen](docs/AI_REFERENCE.md) und [Modellgrößen](docs/MODELS.md). Das All-in-One-ZIP enthält die CUDA-13.5-Engines Flash Next und Q4 Lite für NVIDIA-GPUs. Installiere den GPU-Treiber separat. Für alle Pakete ist ein separater Modell-Download nötig.
+Die Desktop-Version v0.14.2 ist nicht signiert. Sichere Chats und Einstellungen vor dem Update. Prüfe zuerst die [Hardwareanforderungen](docs/AI_REFERENCE.md) und [Modellgrößen](docs/MODELS.md). GPU-Treiber und Modellgewichte werden separat heruntergeladen.
 
 | Paket | Start |
 | --- | --- |
-| `Strata-All-in-One-v0.14.1-windows-x64-cuda135.zip` | Alles in einen kurzen lokalen Pfad entpacken, Strata schließen und `Start-Strata.cmd` ausführen. |
-| `Strata-0.14.1-windows-x64-setup.exe` | Das Installationsprogramm für dein Windows-Konto ausführen und Strata öffnen. |
-| `Strata-0.14.1-windows-x64-portable.zip` | In einen neuen Ordner entpacken und `Strata\strata-desktop.exe` öffnen. |
+| `Strata-0.14.2-windows-x64-setup.exe` | Das Installationsprogramm für dein Windows-Konto ausführen und Strata öffnen. |
+| `Strata-0.14.2-windows-x64-portable.zip` | In einen neuen Ordner entpacken und `Strata\strata-desktop.exe` öffnen. |
 
 Lade vor dem Öffnen eines Pakets `SHA256SUMS` aus derselben Veröffentlichung herunter. Führe in PowerShell den passenden Befehl im Downloadordner aus und vergleiche den gesamten **Hash**-Wert mit dem Eintrag für diesen Dateinamen.
 
 ```powershell
-Get-FileHash .\Strata-All-in-One-v0.14.1-windows-x64-cuda135.zip -Algorithm SHA256
-Get-FileHash .\Strata-0.14.1-windows-x64-setup.exe -Algorithm SHA256
-Get-FileHash .\Strata-0.14.1-windows-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\Strata-0.14.2-windows-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Strata-0.14.2-windows-x64-portable.zip -Algorithm SHA256
 ```
 
 ## Ubuntu 24.04 x86_64
 
-Ubuntu-Pakete sind nicht Teil der Veröffentlichung v0.14.1; baue sie auf Ubuntu 24.04 mit `tools/release/build_ubuntu.py`. Ein Ubuntu-All-in-One-Archiv enthält die Browser-Oberfläche, Node, Control und beide CUDA-13.5-Engines. Installiere einen passenden NVIDIA-Treiber und lade das Archiv und `SHA256SUMS` aus derselben Veröffentlichung herunter. Führe diese Befehle im Downloadordner aus.
+Ubuntu-Pakete sind nicht Teil der Veröffentlichung v0.14.2; baue sie auf Ubuntu 24.04 mit `tools/release/build_ubuntu.py`. Ein Ubuntu-All-in-One-Archiv enthält die Browser-Oberfläche, Node, Control und beide CUDA-13.5-Engines. Installiere einen passenden NVIDIA-Treiber und lade das Archiv und `SHA256SUMS` aus derselben Veröffentlichung herunter. Führe diese Befehle im Downloadordner aus.
 
 ```sh
-archive=Strata-All-in-One-v0.14.1-ubuntu-x86_64-cuda135.tar.gz
+archive=Strata-All-in-One-v0.14.2-ubuntu-x86_64-cuda135.tar.gz
 grep -F "  $archive" SHA256SUMS | sha256sum --check --strict - &&
-mkdir strata-0.14.1 &&
-tar -xzf "$archive" -C strata-0.14.1 &&
-./strata-0.14.1/start-strata.sh
+mkdir strata-0.14.2 &&
+tar -xzf "$archive" -C strata-0.14.2 &&
+./strata-0.14.2/start-strata.sh
 ```
 
 Öffne `http://127.0.0.1:8791` auf diesem PC. Lass das Terminal geöffnet, solange du Strata verwendest. Drücke dort Ctrl+C, um den Server zu stoppen. Lade das Modell separat herunter.
