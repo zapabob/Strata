@@ -762,6 +762,11 @@ int run(int argc, char** argv) {
             placement.dsv41_shard3 = next("--dsv41-shard3");
             if (placement.dsv41_shard3.empty()) return 2;
             placement_flags = true;
+        } else if (a == "--engram-dtype") {
+            const std::string dt = next("--engram-dtype");
+            if (dt.empty()) return 2;
+            (void)dt;
+            placement_flags = true;
         } else if (a == "--julietta-draft") {
             placement.julietta_draft = next("--julietta-draft");
             if (placement.julietta_draft.empty()) return 2;

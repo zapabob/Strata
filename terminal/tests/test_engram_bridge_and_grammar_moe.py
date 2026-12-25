@@ -41,6 +41,26 @@ class EngramBridgeAndGrammarMoeTests(unittest.TestCase):
         self.assertIn("--ngram-table", a_q4)
         self.assertIn("--engram-corr", a_q4)
 
+    def test_unsloth_engram_q8_gguf_file_for_muse_and_qwen4(self) -> None:
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            engram_dir = Path(td) / "engram"
+            engram_dir.mkdir()
+            gguf_file = engram_dir / "DeepSeek-V4.1-Flash-1214-engram-Q8_0.gguf_file"
+            gguf_file.write_bytes(b"GGUF")
+
+            cfg_muse = {"dsv41_engram_dtype": "q8", "model": str(Path(td) / "muse.gguf"), "args": []}
+            a_muse = engram_bridge_args(cfg_muse, family="muse-glimmer")
+            self.assertIn("--engram-dtype", a_muse)
+            self.assertIn("--dsv41-shard3", a_muse)
+            self.assertIn(str(gguf_file), a_muse)
+
+            cfg_q4 = {"dsv41_engram_dtype": "q8", "model": str(Path(td) / "qwen4.strata"), "args": []}
+            a_q4 = engram_bridge_args(cfg_q4, family="q4_lite")
+            self.assertIn("--dsv41-shard3", a_q4)
+            self.assertIn("--ngram-table", a_q4)
+            self.assertIn(str(gguf_file), a_q4)
+
     def test_grammar_moe_routing_and_args(self) -> None:
         experts = parse_grammar_moe_experts("json,code,sql=custom_sql.gbnf")
         self.assertIn("json", experts)

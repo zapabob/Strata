@@ -93,6 +93,10 @@ DENSE_TRUNK_GIB = 5.8
 # ---- Companions: Engram (3-format auto-select), DSpark-3 MoE drafter, Vision mmproj ----
 ENGRAM_IQ4_FILE = "DeepSeek-V4.1-Flash-1214-Engram-IQ4_NL.gguf"
 ENGRAM_Q8_FILE = "DeepSeek-V4.1-Flash-1214-Engram-Q8_0.gguf"
+ENGRAM_Q8_UNSLOTH_FILE = "DeepSeek-V4.1-Flash-1214-engram-Q8_0.gguf_file"
+ENGRAM_Q8_UNSLOTH_REPO = "unsloth/DeepSeek-V4.1-Flash-1214-GGUF"
+ENGRAM_Q8_UNSLOTH_PATH = "engram/DeepSeek-V4.1-Flash-1214-engram-Q8_0.gguf_file"
+ENGRAM_Q8_UNSLOTH_BYTES = 208_902_215_392  # 194.56 GiB exact (per_layer_token_embd.weight, Q8_0, L1@192 + L14@104449677888)
 ENGRAM_SAFETENSORS_SHARDS = (
     "model-00047-of-00048.safetensors",
     "model-00048-of-00048.safetensors",
@@ -701,13 +705,20 @@ def engram_sidecar(
         for d in dirs:
             if not d.is_dir():
                 continue
-            for exact in (ENGRAM_Q8_FILE, "engram-q8_0.gguf", "engram-Q8_0.gguf"):
+            for exact in (
+                ENGRAM_Q8_UNSLOTH_FILE,
+                f"engram/{ENGRAM_Q8_UNSLOTH_FILE}",
+                ENGRAM_Q8_FILE,
+                "engram-q8_0.gguf",
+                "engram-Q8_0.gguf",
+            ):
                 if (d / exact).is_file():
                     return d / exact
-            for f in sorted(d.glob("*.gguf")):
-                low = f.name.lower()
-                if "engram" in low and "q8_0" in low:
-                    return f
+            for pat in ("*.gguf_file", "*.gguf"):
+                for f in sorted(d.glob(pat)):
+                    low = f.name.lower()
+                    if "engram" in low and "q8_0" in low:
+                        return f
         return None
 
     def find_safetensors() -> Path | None:

@@ -43,6 +43,10 @@
 #include "q4_halo.hpp"
 #include "q4_r9700_draft.hpp"
 #include "q4_r9700_pf.hpp"
+#if __has_include("../../../tools/ds4_to_qwen4_engram/d4q4_nvme_cache.hpp")
+#include "../../../tools/ds4_to_qwen4_engram/d4q4_nvme_cache.hpp"
+#define STRATA_Q4_D4Q4_NVME_CACHE 1
+#endif
 
 #ifdef _WIN32
 #include <io.h>
@@ -129,6 +133,10 @@ struct Opts {
     int usage_swaps = 64;               // --usage-swaps N: swaps per round of the runtime expert usage tracking (0 = off)
     std::string usage_profile = "auto"; // --usage-profile PATH|auto|off: the per-user profile of the experts the runs really used (auto: STRATA_HOME/q4lite-usage/<model file>.bin)
     long long ram_budget_mib = -1;      // --ram-budget-mib N: pinned RAM the expert tier may hold; the coldest experts beyond it are read from the model file (the SSD tier). -1 auto: physical RAM less --ram-reserve-mib (2 GiB); 0: no limit
+    std::string dsv41_shard3;           // --dsv41-shard3 PATH: DeepSeek-V4.1-Flash-1214-engram-Q8_0.gguf_file (L1@192, L14@104449677888)
+    std::string engram_corr;            // --engram-corr PATH: converted DSV4.1->Qwen4 Engram adapter
+    std::string engram_dtype;           // --engram-dtype bf16|q8
+    std::string ngram_table;            // --ngram-table PATH: external n-gram / Engram table
 };
 
 // flags the app / Control pass that this build does not use yet: value = how many arguments follow (Q4-APP's table ENGINE_FILE_FLAGS and the generic server flags)
@@ -261,6 +269,10 @@ bool parse_args(int argc, char** argv, Opts& o) {
         else if (a == "--loop" || a == "--loop-passes") o.loop_passes = std::atoi(next());   // (--loop-passes / --loop-adapter: the names the other engines and the app use)
         else if (a == "--loop-file" || a == "--loop-adapter") o.loop_file = next();
         else if (a == "--loop-coda") o.loop_coda = next();
+        else if (a == "--dsv41-shard3") o.dsv41_shard3 = next();
+        else if (a == "--engram-corr") o.engram_corr = next();
+        else if (a == "--engram-dtype") o.engram_dtype = next();
+        else if (a == "--ngram-table") o.ngram_table = next();
         else if (const int ar = ignored_flag_arity(a); ar >= 0) {
             std::string w = a;
             if (ar > 0) { w += " "; w += next(); }
@@ -385,6 +397,26 @@ int main(int argc, char** argv) {
 #endif
     if (o.mtp_q4_selftest) { std::string rep; const bool ok = mtp_q4_selftest(o.device, rep); std::printf("%smtp-q4-selftest: %s\n", rep.c_str(), ok ? "PASS" : "FAIL"); return ok ? 0 : 1; }
     if (!o.encode_image.empty()) return encode_image_mode(o);
+#ifdef STRATA_Q4_D4Q4_NVME_CACHE
+    strata::d4q4::NvmeQ8RowCache dsv41_engram_l1, dsv41_engram_l14;
+    if (o.dsv41_shard3.empty()) {
+        if (const char* env_s3 = std::getenv("STRATA_MUSE_DSV41_SHARD3"); env_s3 && env_s3[0]) o.dsv41_shard3 = env_s3;
+        else if (const char* env_q8 = std::getenv("STRATA_DSV41_ENGRAM_Q8"); env_q8 && env_q8[0]) o.dsv41_shard3 = env_q8;
+    }
+    if (!o.dsv41_shard3.empty()) {
+        if (dsv41_engram_l1.init(o.dsv41_shard3, strata::d4q4::kDs4L1ByteOffset, 32768) &&
+            dsv41_engram_l14.init(o.dsv41_shard3, strata::d4q4::kDs4L14ByteOffset, 32768)) {
+            std::fprintf(stderr,
+                "strata-q4-lite: wired DSV4.1 Q8_0 Engram NVMe cache: %s (L1@%llu, L14@%llu, dtype=%s)\n",
+                o.dsv41_shard3.c_str(),
+                static_cast<unsigned long long>(strata::d4q4::kDs4L1ByteOffset),
+                static_cast<unsigned long long>(strata::d4q4::kDs4L14ByteOffset),
+                o.engram_dtype.empty() ? "q8" : o.engram_dtype.c_str());
+        } else {
+            std::fprintf(stderr, "strata-q4-lite: warning: failed to open DSV4.1 Engram Q8_0 file: %s\n", o.dsv41_shard3.c_str());
+        }
+    }
+#endif
     if (o.model.empty()) { std::fprintf(stderr, "usage: strata-q4-lite --model FILE.strata [--ple-gguf PLE.gguf] (--ids ... | --jobs ... --out DIR | --info)\n"); return 2; }
     // STRATA_HALO_Q4=1 (q4_halo.hpp: off by default; only on a real Strix Halo - gfx1151, 40 CUs, integrated - anything else refuses with one line and runs the stock paths).
     // 1 = exact form (greedy ids identical to the switch off), 2 = fast form (STRATA_HALO_Q4_EXACT unset).  Every decision below that reads `halo` is the stock one when it is 0.
