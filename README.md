@@ -16,16 +16,18 @@ Run local AI models on your PC, talk to them in **Chat**, manage downloads in **
 
 ## Choose a Windows x64 package
 
-The v0.14.2 desktop release is unsigned. Back up your chats and settings before updating. Check [hardware requirements](docs/AI_REFERENCE.md) and [model sizes](docs/MODELS.md) first. GPU drivers and model weights are downloaded separately.
+The v0.14.2 desktop release is unsigned. Back up your chats and settings before updating. Check [hardware requirements](docs/AI_REFERENCE.md) and [model sizes](docs/MODELS.md) first. The All-in-One ZIP bundles both unified CUDA 13.5 engines (`flash_next` and `q4_lite`, covering all 15 supported model families for `sm_86` and `sm_120` NVIDIA GPUs) together with CUDA 13.5 runtime DLLs. GPU drivers and model weights are downloaded separately.
 
 | Package | How to start |
 | --- | --- |
+| `Strata-All-in-One-v0.14.2-windows-x64-cuda135.zip` | Extract everything to a short local path, close Strata, and run `Start-Strata.cmd`. |
 | `Strata-0.14.2-windows-x64-setup.exe` | Run the per-user installer for your Windows account, then open **Strata**. |
 | `Strata-0.14.2-windows-x64-portable.zip` | Extract to a new local folder and open `Strata\strata-desktop.exe`. |
 
 Before opening a package, download `SHA256SUMS` from the same release. Run the matching command in PowerShell inside your download folder and compare the full **Hash** value with `SHA256SUMS`.
 
 ```powershell
+Get-FileHash .\Strata-All-in-One-v0.14.2-windows-x64-cuda135.zip -Algorithm SHA256
 Get-FileHash .\Strata-0.14.2-windows-x64-setup.exe -Algorithm SHA256
 Get-FileHash .\Strata-0.14.2-windows-x64-portable.zip -Algorithm SHA256
 ```

@@ -16,16 +16,18 @@
 
 ## Windows x64 版の選び方
 
-v0.14.2 は未署名のデスクトップリリースです。更新前にチャット履歴と設定をバックアップしてください。先に[対応ハードウェア](docs/AI_REFERENCE.md)と[モデルの容量](docs/MODELS.md)を確認してください。GPU ドライバーとモデルの重みは別途用意します。
+v0.14.2 は未署名のデスクトップリリースです。更新前にチャット履歴と設定をバックアップしてください。先に[対応ハードウェア](docs/AI_REFERENCE.md)と[モデルの容量](docs/MODELS.md)を確認してください。オールインワン版には全 15 ファミリ対応の統合 CUDA 13.5 エンジン 2 系統（`flash_next`・`q4_lite`、`sm_86` / `sm_120` 向け）と CUDA 13.5 ランタイム DLL を同梱しています。GPU ドライバーとモデルの重みは別途用意します。
 
 | 配布ファイル | 起動方法 |
 | --- | --- |
+| `Strata-All-in-One-v0.14.2-windows-x64-cuda135.zip` | 短いパスにすべて展開し、起動中の Strata を閉じて `Start-Strata.cmd` を実行します。 |
 | `Strata-0.14.2-windows-x64-setup.exe` | 現在の Windows ユーザー向けにインストールし、**Strata** を起動します。 |
 | `Strata-0.14.2-windows-x64-portable.zip` | 新しいローカルフォルダーに展開し、`Strata\strata-desktop.exe` を開きます。 |
 
 ファイルを開く前に、同じリリースから `SHA256SUMS` をダウンロードしてください。保存先で PowerShell を開き、以下のコマンドで表示される **Hash** の全桁を `SHA256SUMS` と照合します。
 
 ```powershell
+Get-FileHash .\Strata-All-in-One-v0.14.2-windows-x64-cuda135.zip -Algorithm SHA256
 Get-FileHash .\Strata-0.14.2-windows-x64-setup.exe -Algorithm SHA256
 Get-FileHash .\Strata-0.14.2-windows-x64-portable.zip -Algorithm SHA256
 ```
