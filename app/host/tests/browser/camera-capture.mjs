@@ -19,7 +19,7 @@ const result = await build({
 });
 const browser = await chromium.launch({executablePath: testBrowserExecutable()});
 try {
-  const page = await browser.newPage();
+  const page = await browser.newPage({locale: 'en-US'});
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route('http://localhost/**', route => route.fulfill({

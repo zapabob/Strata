@@ -1,27 +1,27 @@
 {
-  "_about": "Hakua 0.14.2 unsigned Windows x64 and Ubuntu x86_64 test candidate. Upstream and historical records are independent.",
-  "tag": "v0.14.2",
-  "product_version": "0.14.2",
-  "control_version": "0.14.2",
-  "engine_version": "0.14.2",
+  "_about": "Hakua 0.15.0 unsigned Windows x64 and Ubuntu x86_64 release.",
+  "tag": "v0.15.0",
+  "product_version": "0.15.0",
+  "control_version": "0.15.0",
+  "engine_version": "0.15.0",
   "planned_families": [
     "ling32"
   ],
   "distribution": "unsigned-manual",
   "windows_qualified": false,
   "additional_assets": [
-    "Strata-All-in-One-v0.14.2-windows-x64-cuda135.zip",
-    "Strata-0.14.2-ubuntu-x86_64-cuda135-flash-next.tar.gz",
-    "Strata-0.14.2-ubuntu-x86_64-cuda135-q4-lite.tar.gz",
-    "Strata-All-in-One-v0.14.2-ubuntu-x86_64-cuda135.tar.gz"
+    "Strata-All-in-One-v0.15.0-windows-x64-cuda135.zip",
+    "Strata-0.15.0-ubuntu-x86_64-cuda135-flash-next.tar.gz",
+    "Strata-0.15.0-ubuntu-x86_64-cuda135-q4-lite.tar.gz",
+    "Strata-All-in-One-v0.15.0-ubuntu-x86_64-cuda135.tar.gz"
   ],
   "additional_assets_qualified": false,
   "installer_names": [
-    "Strata-0.14.2-windows-x64-setup.exe"
+    "Strata-0.15.0-windows-x64-setup.exe"
   ],
   "assets": [
-    "Strata-0.14.2-windows-x64-setup.exe",
-    "Strata-0.14.2-windows-x64-portable.zip",
+    "Strata-0.15.0-windows-x64-setup.exe",
+    "Strata-0.15.0-windows-x64-portable.zip",
     "SHA256SUMS"
   ],
   "upstream": {
@@ -156,6 +156,13 @@
     ]
   },
   "historical_releases": [
+    {
+      "tag": "v0.14.2",
+      "product_version": "0.14.2",
+      "assets": [
+        "Strata-0.14.2-windows-x64-setup.exe"
+      ]
+    },
     {
       "tag": "v0.14.1",
       "product_version": "0.14.1",
@@ -606,8 +613,8 @@
       ]
     }
   ],
-  "terminal_version": "0.14.2",
-  "engine_source_version": "0.14.2",
+  "terminal_version": "0.15.0",
+  "engine_source_version": "0.15.0",
   "status": "unreleased",
   "upstream_patch": {
     "tag": "v0.2.42",

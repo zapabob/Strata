@@ -41,7 +41,7 @@ function ensureEnglish():Promise<void>{
   for(const legacy of ["Qwen3.6 has no tested prompt-cache isolation. Private cache flags were not removed to force a start.","This Qwen3.6 engine has no tested private-cache support. Install the matching private-cache component. Private cache flags were not removed to force a start."])ids.set(legacy,'gf12');
   patterns=Object.entries(merged).filter(([,value])=>/\{\d+\}/.test(value)).map(([id,value])=>{
    const slots:number[]=[];let expression='',at=0;
-   for(const match of value.matchAll(/\{(\d+)\}/g)){expression+=escape(value.slice(at,match.index))+'([\\s\\S]*?)';slots.push(Number(match[1]));at=match.index!+match[0].length;}
+   for(const match of value.matchAll(/\{(\d+)\}/g)){const cap=id==='gf06'?'(\\d+)':'([\\s\\S]*?)';expression+=escape(value.slice(at,match.index))+cap;slots.push(Number(match[1]));at=match.index!+match[0].length;}
    expression+=escape(value.slice(at));
    return{id,slots,pattern:new RegExp('^'+expression+'$'),specificity:value.replace(/\{\d+\}/g,'').length};
   }).sort((a,b)=>b.specificity-a.specificity);

@@ -44,9 +44,13 @@ def is_glm54(cfg: dict | None) -> bool:
 
 def engine_args(cfg: dict, exe: str | None = None, *, announce: bool = True) -> list[str]:
     from strata_control import user_args
+    from strata_control.engram_bridge import engram_bridge_args
+    from serve.grammar_moe import grammar_moe_args
     args = user_args.merge(cfg.get("args") or [], user_args.capture(cfg))
-    # StrataEngine supplies the protocol switch before the model arguments.
-    return [arg for arg in args if arg != "--serve"]
+    args = [arg for arg in args if arg != "--serve"]
+    args.extend(engram_bridge_args({**cfg, "args": args}, family=FAMILY))
+    args.extend(grammar_moe_args({**cfg, "args": args}))
+    return args
 
 
 def sampling_keys(sampling: dict, stop_ids=()) -> str:

@@ -4,34 +4,34 @@
 
 Ejecuta un modelo de IA en tu PC, haz preguntas en **Chat** y observa el uso de memoria y la velocidad de generación en **Monitor**. Otras aplicaciones pueden conectarse a través de la API local compatible con OpenAI o Anthropic.
 
-[Descargas](https://github.com/zapabob/Strata/releases) · [Notas de la versión v0.14.2](_docs/RELEASE_NOTES_v0.14.2.md) · [Solución de problemas](docs/TROUBLESHOOTING.md)
+[Descargas](https://github.com/zapabob/Strata/releases) · [Notas de la versión v0.15.0](_docs/RELEASE_NOTES_v0.15.0.md) · [Solución de problemas](docs/TROUBLESHOOTING.md)
 
 ## Elige un paquete para Windows x64
 
-La versión de escritorio v0.14.2 no está firmada. Haz una copia de seguridad de tus chats y ajustes antes de actualizar. Consulta primero los [requisitos de hardware](docs/AI_REFERENCE.md) y los [tamaños de modelo](docs/MODELS.md). Instala el controlador de la GPU y descarga los pesos del modelo por separado.
+La versión de escritorio v0.15.0 no está firmada. Haz una copia de seguridad de tus chats y ajustes antes de actualizar. Consulta primero los [requisitos de hardware](docs/AI_REFERENCE.md) y los [tamaños de modelo](docs/MODELS.md). Instala el controlador de la GPU y descarga los pesos del modelo por separado.
 
 | Paquete | Cómo iniciar |
 | --- | --- |
-| `Strata-0.14.2-windows-x64-setup.exe` | Ejecuta el instalador para tu cuenta de Windows y abre Strata. |
-| `Strata-0.14.2-windows-x64-portable.zip` | Extrae el ZIP en una carpeta nueva y abre `Strata\strata-desktop.exe`. |
+| `Strata-0.15.0-windows-x64-setup.exe` | Ejecuta el instalador para tu cuenta de Windows y abre Strata. |
+| `Strata-0.15.0-windows-x64-portable.zip` | Extrae el ZIP en una carpeta nueva y abre `Strata\strata-desktop.exe`. |
 
 Antes de abrir un paquete, descarga `SHA256SUMS` de la misma versión. En PowerShell, ejecuta el comando correspondiente en tu carpeta de descargas y compara el valor **Hash** completo con la entrada de ese nombre de archivo.
 
 ```powershell
-Get-FileHash .\Strata-0.14.2-windows-x64-setup.exe -Algorithm SHA256
-Get-FileHash .\Strata-0.14.2-windows-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\Strata-0.15.0-windows-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Strata-0.15.0-windows-x64-portable.zip -Algorithm SHA256
 ```
 
 ## Ubuntu 24.04 x86_64
 
-Los paquetes de Ubuntu no forman parte de la versión v0.14.2; compílalos en Ubuntu 24.04 con `tools/release/build_ubuntu.py`. Un archivo All-in-One de Ubuntu incluye la interfaz en el navegador, Node, Control y ambos motores CUDA 13.5. Instala un controlador NVIDIA compatible y descarga el archivo y `SHA256SUMS` de la misma versión. Ejecuta estos comandos en tu carpeta de descargas.
+Los paquetes de Ubuntu no forman parte de la versión v0.15.0; compílalos en Ubuntu 24.04 con `tools/release/build_ubuntu.py`. Un archivo All-in-One de Ubuntu incluye la interfaz en el navegador, Node, Control y ambos motores CUDA 13.5. Instala un controlador NVIDIA compatible y descarga el archivo y `SHA256SUMS` de la misma versión. Ejecuta estos comandos en tu carpeta de descargas.
 
 ```sh
-archive=Strata-All-in-One-v0.14.2-ubuntu-x86_64-cuda135.tar.gz
+archive=Strata-All-in-One-v0.15.0-ubuntu-x86_64-cuda135.tar.gz
 grep -F "  $archive" SHA256SUMS | sha256sum --check --strict - &&
-mkdir strata-0.14.2 &&
-tar -xzf "$archive" -C strata-0.14.2 &&
-./strata-0.14.2/start-strata.sh
+mkdir strata-0.15.0 &&
+tar -xzf "$archive" -C strata-0.15.0 &&
+./strata-0.15.0/start-strata.sh
 ```
 
 Abre `http://127.0.0.1:8791` en este PC. Mantén abierta la terminal mientras uses Strata. Pulsa Ctrl+C en ella para detener el servidor. Descarga el modelo aparte.

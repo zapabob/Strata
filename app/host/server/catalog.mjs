@@ -117,6 +117,11 @@ export function expertParams(cores = null) {
     { id: 'adv.tensorSplit', group: 'Advanced', label: 'Tensor split', effect: 'Layer distribution across GPUs', type: 'text', value: '', recommended: '', advanced: true },
     { id: 'adv.numa', group: 'Advanced', label: 'NUMA policy', effect: 'Memory locality on multi-socket hosts', type: 'select', options: ['Default', 'Distribute', 'Isolate', 'Number of cores'], value: 'Default', recommended: 'Default', advanced: true },
     { id: 'adv.grammar', group: 'Advanced', label: 'Grammar', effect: 'Forces structured output', type: 'text', value: '', recommended: '', advanced: true },
+    { id: 'adv.grammarMoe', group: 'Advanced', label: 'Grammar MoE routing', effect: 'Routes structured output across specialized grammar experts (JSON, code, math, tool)', type: 'select', options: ['Off', 'Auto', 'Strict'], value: 'Off', recommended: 'Off', advanced: true },
+    { id: 'adv.grammarMoeExperts', group: 'Advanced', label: 'Grammar MoE experts', effect: 'Comma-separated built-in experts or name=path.gbnf pairs', type: 'text', value: 'json,code,math,tool', recommended: 'json,code,math,tool', advanced: true },
+    { id: 'adv.engramBridge', group: 'Advanced', label: 'DSV4.1 Engram n-gram bridge', effect: 'Connects DSV4.1 BF16 or Q8_0 n-gram conversion circuit to Glimmer, GLM-5.4, and Qwen4', type: 'select', options: ['Off', 'BF16 (DSV4.1)', 'Q8_0 (DSV4.1)'], value: 'Off', recommended: 'Off', advanced: true },
+    { id: 'adv.engramCorr', group: 'Advanced', label: 'DSV4.1 Engram adapter file', effect: 'Path to converted BF16/Q8 Engram n-gram adapter (.gguf/.bin/.safetensors)', type: 'text', value: '', recommended: '', advanced: true },
+    { id: 'adv.dsv41Shard3', group: 'Advanced', label: 'DSV4.1 Engram shard3 GGUF', effect: 'Optional DSV4.1-Flash-1214 Engram shard3 GGUF for --engram-corr', type: 'text', value: '', recommended: '', advanced: true },
     { id: 'adv.logLevel', group: 'Advanced', label: 'Engine log level', effect: 'Verbosity of engine output', type: 'select', options: ['Error', 'Warn', 'Info', 'Debug'], value: 'Info', recommended: 'Info', advanced: true },
   ];
 }

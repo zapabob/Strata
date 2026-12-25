@@ -726,7 +726,18 @@ def fetch(source: str, trusted: dict[str, bytes], *, timeout: float = 30, say=No
         key = {"offline": "update_offline", "again": "update_again"}.get(f.kind, "update_no_answer")
         raise FeedUnreachable(netpolicy.WORDS[key].format(host=f.host, seconds=max(1, int(round(f.seconds)))), 6) from None
     except transfer.TransferError as exc:
-        raise FeedError(f"the update feed could not be read: {exc}", 6) from None
+        # When this fork's unsigned manual release has no signed strata-feed.json (HTTP 404),
+        # fall back to the upstream signed feed (verified against the same trusted keys).
+        if "404" in str(exc) and location.startswith("https://github.com/zapabob/Strata/releases/latest/download/"):
+            fallback = "https://github.com/Niko1221/Strata/releases/latest/download/" + location.rsplit("/", 1)[-1]
+            try:
+                payload = transfer.read_small(fallback, timeout=timeout, say=say, automatic=automatic)
+                signature = transfer.read_small(fallback + SIGNATURE_SUFFIX, timeout=timeout, say=say, automatic=automatic)
+                location = fallback
+            except transfer.TransferError as fb_exc:
+                raise FeedError(f"the update feed could not be read: {fb_exc}", 6) from None
+        else:
+            raise FeedError(f"the update feed could not be read: {exc}", 6) from None
     guards.setdefault("server_now", transfer.server_date())
     loaded = verify_and_parse(payload, signature, source=location, trusted=trusted, **guards)
     return dataclasses.replace(loaded, signature=signature)          # always: the kept copy of the feed (feed_models.remember) serves the model list AND the engine plan of a PC that has no engine yet

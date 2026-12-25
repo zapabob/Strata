@@ -82,12 +82,10 @@ def engine_args(cfg: dict, exe: str | None = None, *, announce: bool = True) -> 
     if cfg.get("ui_vision_enabled") is False:
         from serve.server_parts.http_api import strip_vision_flags
         args = strip_vision_flags(args)
-    engram_corr = cfg.get("glimmer_engram_corr") or cfg.get("engram_corr")
-    if isinstance(engram_corr, str) and engram_corr.strip() and "--engram-corr" not in args:
-        args.extend(["--engram-corr", engram_corr.strip()])
-        shard3 = cfg.get("glimmer_dsv41_shard3") or cfg.get("dsv41_shard3")
-        if isinstance(shard3, str) and shard3.strip() and "--dsv41-shard3" not in args:
-            args.extend(["--dsv41-shard3", shard3.strip()])
+    from strata_control.engram_bridge import engram_bridge_args
+    from serve.grammar_moe import grammar_moe_args
+    args.extend(engram_bridge_args({**cfg, "args": args}, family="glimmer"))
+    args.extend(grammar_moe_args({**cfg, "args": args}))
     qsa_index = cfg.get("glimmer_qsa_index") or cfg.get("qsa_index")
     if isinstance(qsa_index, str) and qsa_index.strip() and "--qsa-index" not in args:
         args.extend(["--qsa-index", qsa_index.strip()])

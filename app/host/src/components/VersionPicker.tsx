@@ -151,7 +151,7 @@ export function VersionPicker({ versions, selectedId, hardware, onSelect, onOwnG
   return <>
     <button ref={trigger} type="button" className="version-trigger" aria-haspopup="menu" aria-expanded={open} aria-label={tr("Model version")} onClick={() => setOpen(v => !v)}>
       <strong>{shown ? versionName(shown) : tr(moreLabel ?? "Choose a version")}</strong>{tr(shown?.sourceFamily === 'nemochonk' && !shown.custom && nemochonkVersionBadge(shown.model) ? <span className={cx('version-tag', (nemochonkVersionBadge(shown.model) === 'Smartest GGUF' || nemochonkVersionBadge(shown.model) === 'Smallest GGUF') && 'version-tag--have')}>{tr(nemochonkVersionBadge(shown.model)!)}</span> : null)}{tr(shown?.custom ? <span className="version-tag version-tag--custom">{tr("Custom")}</span> : shown && downloaded?.has(shown.id) ? <span className="version-tag version-tag--have">{tr("Downloaded")}</span> : shown?.files_on_disk ? <span className="version-tag version-tag--have">{tr("On disk")}</span> : null)}
-      <span className="version-trigger__need muted">{tr(shown ? need(shown, details) : '')}</span>
+      <span className="version-trigger__need muted">{shown ? need(shown, details) : ''}</span>
       <Icon name="chevron" size={14} className="version-trigger__chev"/>
     </button>
     {tr(open ? <FloatingMenu anchor={trigger.current} title={tr("Model version")} width={520} onClose={() => setOpen(false)}>

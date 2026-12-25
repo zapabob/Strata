@@ -727,6 +727,10 @@ SectionEnd
   Push $0
   Push $1
   GetFullPathName $0 "${INSTALLDIR}"
+  ; On a fresh install where INSTALLDIR does not exist yet, GetFullPathName can return empty.
+  ${If} $0 == ""
+    StrCpy $0 "${INSTALLDIR}"
+  ${EndIf}
   !if "${PREFIX}" == "un."
     ${un.GetRoot} "$0" $1
   !else

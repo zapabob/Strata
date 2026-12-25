@@ -204,8 +204,8 @@ export function linkEvidence(repro,plan,systemDirs,toolkit){
       if(sha!==sha256(expected.path))throw Error('Changed link input: '+name);
       seen.add(key);
       inputs.push({name:expected.name,sha256:sha});
-    }else if(toolkit&&cudaLib.test(name)&&['lib/x64','lib'].some(dir=>{
-      const path=join(toolkit,dir,name);
+    }else if(toolkit&&cudaLib.test(name.replace(/\.\d+(?=\.lib$)/i,''))&&['lib/x64','lib'].some(dir=>{
+      const path=join(toolkit,dir,name.replace(/\.\d+(?=\.lib$)/i,''));
       return existsSync(path)&&sha256(path)===sha;
     })){
       inputs.push({name:'cuda/'+name,sha256:sha});
@@ -334,7 +334,7 @@ function main(args){
   const folder=nativeOnly?build:join(build,'Release'),exe=join(folder,'strata.exe');
   if(!existsSync(exe))throw Error('The fresh engine executable is missing');
   const version=/project\(strata VERSION ([\d.]+)/.exec(text(join(engine,'CMakeLists.txt')))?.[1];
-  const probe=spawnSync(exe,['--version'],{encoding:'utf8',windowsHide:true,timeout:15000});
+  const probe=spawnSync(exe,['--version'],{encoding:'utf8',windowsHide:true,timeout:60000});
   if(probe.status!==0||!new RegExp('(^|\\s)'+version.replaceAll('.','\\.')+'(\\s|$)').test(probe.stdout??''))throw Error('Built executable reports the wrong version');
   let cudaSpillBaseline;
   const baseline=get('STRATA_CUDA_SPILL_BASELINE');

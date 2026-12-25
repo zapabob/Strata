@@ -167,5 +167,6 @@
   "nc03": "Imagens: lidas no processador (precisa de ~1,6 GiB de RAM)",
   "nc04": "Imagens: lidas na placa de vídeo (usa ~1,6 GiB de memória de vídeo)",
   "nc05": "Ainda não disponível aqui",
-  "nc06": "O modelo recebe a memória da placa menos este número, para outros aplicativos. Vazio (o padrão) dá a ele a placa toda."
+  "nc06": "O modelo recebe a memória da placa menos este número, para outros aplicativos. Vazio (o padrão) dá a ele a placa toda.",
+  "dl01": "Baixando os arquivos do modelo"
 }

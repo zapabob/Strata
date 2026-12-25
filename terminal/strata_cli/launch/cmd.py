@@ -181,6 +181,16 @@ def add_parsers(sp: argparse._SubParsersAction) -> list[argparse.ArgumentParser]
     g.add_argument("--control-vector-layer-range", nargs=2, metavar=("START", "END"), help="1-based inclusive trunk layers")
     g.add_argument("--cvec-mode", choices=("project", "add"))
     g.add_argument("--output-language", choices=("ja", "model-default"), help="owned dense native output language preference")
+    g.add_argument("--engram-dtype", choices=("off", "bf16", "q8"), default=None,
+                   help="DSV4.1 BF16/Q8_0 n-gram (Engram) conversion bridge dtype for Glimmer, GLM-5.4, and Qwen4")
+    g.add_argument("--engram-corr", metavar="FILE", default=None,
+                   help="converted DSV4.1 Engram n-gram adapter file for Glimmer, GLM-5.4, or Qwen4")
+    g.add_argument("--dsv41-shard3", metavar="FILE", default=None,
+                   help="DSV4.1-Flash-1214 Engram shard3 GGUF for --engram-corr")
+    g.add_argument("--grammar-moe", choices=("off", "auto", "strict"), default=None,
+                   help="Grammar MoE structured-output routing mode (off, auto, strict)")
+    g.add_argument("--grammar-moe-experts", metavar="SPEC", default=None,
+                   help="comma-separated grammar experts (e.g. json,code,math,tool or name=path.gbnf)")
     g.add_argument("--vision", type=_choice("a picture setting", S.VISION_MODES), metavar="off|on|gpu|cpu",
                    help="let the model read pictures. Default: on when the model can read pictures and the engine has the picture reader. "
                         "'on' picks the reader by your graphics memory (NemoChonk: CPU under 40 GB discrete, GPU on 40 GB+ and unified memory; "

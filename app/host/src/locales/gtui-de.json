@@ -167,5 +167,6 @@
   "nc03": "Bilder: werden auf dem Prozessor gelesen (braucht ca. 1,6 GiB RAM)",
   "nc04": "Bilder: werden auf der Grafikkarte gelesen (belegt ca. 1,6 GiB Videospeicher)",
   "nc05": "Hier noch nicht verfügbar",
-  "nc06": "Das Modell bekommt den Speicher der Karte abzüglich dieser Zahl, für andere Apps. Leer (Standard) gibt ihm die ganze Karte."
+  "nc06": "Das Modell bekommt den Speicher der Karte abzüglich dieser Zahl, für andere Apps. Leer (Standard) gibt ihm die ganze Karte.",
+  "dl01": "Modelldateien werden heruntergeladen"
 }

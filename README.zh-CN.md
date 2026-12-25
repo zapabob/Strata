@@ -4,34 +4,34 @@
 
 在本机运行 AI 模型，在 **Chat** 中提问，并在 **Monitor** 中查看内存占用和生成速度。其他应用可通过本机兼容 OpenAI 或 Anthropic 的 API 连接。
 
-[下载](https://github.com/zapabob/Strata/releases) · [v0.14.2 发布说明](_docs/RELEASE_NOTES_v0.14.2.md) · [故障排查](docs/TROUBLESHOOTING.md)
+[下载](https://github.com/zapabob/Strata/releases) · [v0.15.0 发布说明](_docs/RELEASE_NOTES_v0.15.0.md) · [故障排查](docs/TROUBLESHOOTING.md)
 
 ## 选择 Windows x64 安装包
 
-v0.14.2 桌面版未签名。更新前请备份聊天记录和设置。请先查阅[硬件要求](docs/AI_REFERENCE.md)和[模型大小](docs/MODELS.md)。GPU 驱动与模型权重需单独安装和下载。
+v0.15.0 桌面版未签名。更新前请备份聊天记录和设置。请先查阅[硬件要求](docs/AI_REFERENCE.md)和[模型大小](docs/MODELS.md)。GPU 驱动与模型权重需单独安装和下载。
 
 | 安装包 | 启动方式 |
 | --- | --- |
-| `Strata-0.14.2-windows-x64-setup.exe` | 为当前 Windows 账户运行安装程序，然后打开 Strata。 |
-| `Strata-0.14.2-windows-x64-portable.zip` | 解压到新文件夹，打开 `Strata\strata-desktop.exe`。 |
+| `Strata-0.15.0-windows-x64-setup.exe` | 为当前 Windows 账户运行安装程序，然后打开 Strata。 |
+| `Strata-0.15.0-windows-x64-portable.zip` | 解压到新文件夹，打开 `Strata\strata-desktop.exe`。 |
 
 打开安装包前，请从同一版本下载 `SHA256SUMS`。在下载文件夹中打开 PowerShell，运行对应的命令，并将完整的 **Hash** 值与同名文件条目核对。
 
 ```powershell
-Get-FileHash .\Strata-0.14.2-windows-x64-setup.exe -Algorithm SHA256
-Get-FileHash .\Strata-0.14.2-windows-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\Strata-0.15.0-windows-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Strata-0.15.0-windows-x64-portable.zip -Algorithm SHA256
 ```
 
 ## Ubuntu 24.04 x86_64
 
-Ubuntu 安装包不包含在 v0.14.2 版本中；请在 Ubuntu 24.04 上使用 `tools/release/build_ubuntu.py` 构建。Ubuntu 的 All-in-One 压缩包包含浏览器界面、Node、Control 以及两个 CUDA 13.5 引擎。请安装兼容的 NVIDIA 驱动，并从同一版本下载压缩包和 `SHA256SUMS`。在下载文件夹中运行以下命令。
+Ubuntu 安装包不包含在 v0.15.0 版本中；请在 Ubuntu 24.04 上使用 `tools/release/build_ubuntu.py` 构建。Ubuntu 的 All-in-One 压缩包包含浏览器界面、Node、Control 以及两个 CUDA 13.5 引擎。请安装兼容的 NVIDIA 驱动，并从同一版本下载压缩包和 `SHA256SUMS`。在下载文件夹中运行以下命令。
 
 ```sh
-archive=Strata-All-in-One-v0.14.2-ubuntu-x86_64-cuda135.tar.gz
+archive=Strata-All-in-One-v0.15.0-ubuntu-x86_64-cuda135.tar.gz
 grep -F "  $archive" SHA256SUMS | sha256sum --check --strict - &&
-mkdir strata-0.14.2 &&
-tar -xzf "$archive" -C strata-0.14.2 &&
-./strata-0.14.2/start-strata.sh
+mkdir strata-0.15.0 &&
+tar -xzf "$archive" -C strata-0.15.0 &&
+./strata-0.15.0/start-strata.sh
 ```
 
 在本机浏览器中打开 `http://127.0.0.1:8791`。使用 Strata 期间请保持终端开启，按 Ctrl+C 可停止服务器。模型需另行下载。
