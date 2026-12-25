@@ -122,6 +122,9 @@ export function expertParams(cores = null) {
     { id: 'adv.engramBridge', group: 'Advanced', label: 'DSV4.1 Engram n-gram bridge', effect: 'Connects DSV4.1 BF16 or Q8_0 n-gram conversion circuit to Glimmer, GLM-5.4, and Qwen4', type: 'select', options: ['Off', 'BF16 (DSV4.1)', 'Q8_0 (DSV4.1)'], value: 'Off', recommended: 'Off', advanced: true },
     { id: 'adv.engramCorr', group: 'Advanced', label: 'DSV4.1 Engram adapter file', effect: 'Path to converted BF16/Q8 Engram n-gram adapter (.gguf/.bin/.safetensors)', type: 'text', value: '', recommended: '', advanced: true },
     { id: 'adv.dsv41Shard3', group: 'Advanced', label: 'DSV4.1 Engram shard3 GGUF', effect: 'Optional DSV4.1-Flash-1214 Engram shard3 GGUF for --engram-corr', type: 'text', value: '', recommended: '', advanced: true },
+    { id: 'adv.fastWeightKv', group: 'Advanced', label: 'O(1) Fast-Weight KV prefill', effect: 'Cleanroom O(1) Fast-Weight associative KV + salience anchors with fail-closed SPILL across all engines', type: 'select', options: ['Off', 'Auto', 'Strict'], value: 'Off', recommended: 'Off', advanced: true },
+    { id: 'adv.fastWeightKvMib', group: 'Advanced', label: 'Fast-Weight KV budget (MiB)', effect: 'Fixed O(1) state memory budget before fail-closed SPILL to exact KV', type: 'number', value: 32, recommended: 32, min: 4, max: 4096, step: 4, advanced: true },
+    { id: 'adv.fastWeightAnchors', group: 'Advanced', label: 'Fast-Weight salience anchors', effect: 'Max deterministic high-surprise anchor slots retained in O(1) KV', type: 'number', value: 512, recommended: 512, min: 32, max: 16384, step: 32, advanced: true },
     { id: 'adv.logLevel', group: 'Advanced', label: 'Engine log level', effect: 'Verbosity of engine output', type: 'select', options: ['Error', 'Warn', 'Info', 'Debug'], value: 'Info', recommended: 'Info', advanced: true },
   ];
 }

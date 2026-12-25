@@ -191,6 +191,14 @@ def add_parsers(sp: argparse._SubParsersAction) -> list[argparse.ArgumentParser]
                    help="Grammar MoE structured-output routing mode (off, auto, strict)")
     g.add_argument("--grammar-moe-experts", metavar="SPEC", default=None,
                    help="comma-separated grammar experts (e.g. json,code,math,tool or name=path.gbnf)")
+    g.add_argument("--fast-weight-kv", choices=("off", "auto", "strict"), default=None,
+                   help="cleanroom O(1) Fast-Weight KV-Cache + salience anchors with fail-closed SPILL (off, auto, strict)")
+    g.add_argument("--fast-weight-kv-mib", type=int, default=None, metavar="MIB",
+                   help="target O(1) Fast-Weight KV state budget in MiB before fail-closed SPILL (default 32)")
+    g.add_argument("--fast-weight-anchors", type=int, default=None, metavar="N",
+                   help="max deterministic high-surprise salience anchor slots (default 512)")
+    g.add_argument("--no-fast-weight-spill", action="store_true", default=False,
+                   help="disable fail-closed SPILL escalation on Fast-Weight KV capacity overflow")
     g.add_argument("--vision", type=_choice("a picture setting", S.VISION_MODES), metavar="off|on|gpu|cpu",
                    help="let the model read pictures. Default: on when the model can read pictures and the engine has the picture reader. "
                         "'on' picks the reader by your graphics memory (NemoChonk: CPU under 40 GB discrete, GPU on 40 GB+ and unified memory; "

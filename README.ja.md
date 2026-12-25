@@ -11,6 +11,7 @@
 - **クリーンルーム・オラクル参照実装 (`tools/oracle/`)**: 上流カタログおよび独自カタログ（GSO/RSQ、DFlash2、MTP、QSA、DSA、Loop/Layer-Repeat、FlashAttention-4、CHiPS、Q4-Lite、GLM-5.4、Muse-Glimmer、Inkling 2、NemoChonk 等）に対応する参照実装を **Python**・**C11**・**C++20**・**CUDA 13.5 + Tensor Core**（`sm_86` / `sm_120` 実機検証済）で整備しました。同一トークナイザーであれば混合量子化・量子化サイズ違いのモデル間比較検証にも対応しています。
 - **DSV4.1 BF16 / Q8_0 Engram ブリッジ（GUI・CLI 対応）**: 既存の `tools/ds4_to_qwen4_engram/` 変換回路を **Muse-Glimmer 1.5 30B**・**GLM-5.4**・**Qwen4**（`q4_lite`）へ結線し、GUI 詳細設定および CLI（`--engram-bridge bf16|q8`、`--engram-corr`、`--dsv41-shard3`）から利用可能にしました。
 - **Grammar MoE ルーティング（GUI・CLI 対応）**: GBNF グラマーの MoE 切り替え（`--grammar-moe`、`--grammar-moe-experts`、組み込み `json` / `code` / `math` / `tool` およびカスタム `name=path.gbnf`）を GUI・CLI の双方に反映しました。
+- **クリーンルーム O(1) Fast-Weight KV-Cache & Fail-Closed SPILL（全 15 エンジン対応・MIT 独自実装）**: Trust-Region Delta-Rule 更新・Habituation 減衰・Salience アンカー保持・`O(ΔL)` 差分プリフィル・容量超過時の Fail-Closed `SPILL`（通常 `O(L)` KV への自動フォールバック）を備えた `FastWeightKvLayer`（C++20 + CUDA 13.5 カーネル）を全エンジン共通の `strata_core` / `strata_kernels` および GUI・CLI（`--fast-weight-kv`、`--fast-weight-kv-mib`、`--fast-weight-anchors`、`--fast-weight-kv-selftest`）へ統合しました。
 - **UI・フィード・インストーラー・エンジンビルドの不具合修正**:
   - 日本語 UI で `"15.7 GB の の RAM + VRAM"` と助詞が重複する問題、および全 10 ロケールで `"Downloading the model 個のファイル"` のように文字列が混ざる問題を修正しました。
   - `strata_control.feed` がフォーク側リリースで HTTP 404 を受けた際、署名済み上流フィードへ自動フォールバックするよう修正しました（Ed25519 署名検証は厳格に維持）。

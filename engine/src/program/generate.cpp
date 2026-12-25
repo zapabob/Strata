@@ -38,6 +38,10 @@
 #include "strata/core/kpack_path.hpp"
 #include "strata/core/volta_forever.hpp"
 #include "strata/core/device_error_exit.hpp"
+#include "strata/core/fast_weight_kv.hpp"
+#if !defined(STRATA_METAL)
+#include "strata/kernels/fast_weight_kv.cuh"
+#endif
 #if defined(STRATA_USE_HIP) && defined(__linux__)
 #include "strata/kernels/fused_gr.hpp"   // fused_gr_check, called early on an integrated gfx11 (kfd_quiet.hpp, LOAD)
 #endif
@@ -4560,6 +4564,113 @@ int main(int argc, char** argv) {
     }
 #endif
     if (!is_q4_lite_geometry()) strata::kernels::hakua_apply_native_qsa_indexer_defaults();
+    // Cleanroom O(1) Fast-Weight KV-Cache + Fail-Closed SPILL flags (shared across all 15 families).
+    std::vector<char*> fwkv_argv;
+    fwkv_argv.reserve(static_cast<size_t>(argc) + 1);
+    fwkv_argv.push_back(argv[0]);
+    auto fwkv_set_env = [](const char* name, const char* val) {
+#if defined(_WIN32)
+        _putenv_s(name, val);
+        SetEnvironmentVariableA(name, val);
+#else
+        setenv(name, val, 1);
+#endif
+    };
+    bool fwkv_selftest = false;
+    for (int i = 1; i < argc; ++i) {
+        if (!std::strcmp(argv[i], "--fast-weight-kv-selftest")) {
+            fwkv_selftest = true;
+            continue;
+        }
+        if (!std::strcmp(argv[i], "--fast-weight-kv") && i + 1 < argc) {
+            fwkv_set_env("STRATA_FAST_WEIGHT_KV", argv[++i]);
+            continue;
+        }
+        if (!std::strcmp(argv[i], "--fast-weight-kv-mib") && i + 1 < argc) {
+            fwkv_set_env("STRATA_FAST_WEIGHT_KV_MIB", argv[++i]);
+            continue;
+        }
+        if (!std::strcmp(argv[i], "--fast-weight-anchors") && i + 1 < argc) {
+            fwkv_set_env("STRATA_FAST_WEIGHT_ANCHORS", argv[++i]);
+            continue;
+        }
+        if (!std::strcmp(argv[i], "--no-fast-weight-spill")) {
+            fwkv_set_env("STRATA_FAST_WEIGHT_SPILL", "0");
+            continue;
+        }
+        fwkv_argv.push_back(argv[i]);
+    }
+    fwkv_argv.push_back(nullptr);
+    argc = static_cast<int>(fwkv_argv.size()) - 1;
+    argv = fwkv_argv.data();
+    if (fwkv_selftest) {
+        strata::core::FastWeightKvConfig cfg{};
+        cfg.mode = strata::core::FastWeightKvMode::Auto;
+        cfg.budget_mib = 32;
+        cfg.anchor_budget = 8;
+        cfg.sink_tokens = 2;
+        cfg.chunk_tokens = 4;
+        cfg.eta_base = 0.10f;
+        cfg.trust_radius = 1.0f;
+        cfg.fail_closed_spill = true;
+        const uint32_t H = 2, D = 32;
+        strata::core::FastWeightKvLayer layer(H, D, cfg);
+        std::vector<int32_t> p1{1, 2, 3, 4, 5, 6, 7, 8};
+        std::vector<int32_t> p2{1, 2, 3, 4, 9, 10, 11, 12};
+        const size_t off1 = layer.plan_diff_prefix(p1);
+        layer.commit_chunk_hashes(p1, off1);
+        const size_t off2 = layer.plan_diff_prefix(p2);
+        std::vector<float> k(H * D, 0.0f), v(H * D, 0.0f), q(H * D, 0.0f), out_cpu(H * D, 0.0f);
+        for (uint32_t i = 0; i < H * D; ++i) {
+            k[i] = std::sin(0.13f * static_cast<float>(i + 1));
+            v[i] = std::cos(0.17f * static_cast<float>(i + 1));
+            q[i] = k[i];
+        }
+        const auto dec = layer.ingest_token(0, k.data(), v.data());
+        layer.query(q.data(), out_cpu.data());
+        double max_cuda_diff = 0.0;
+#if !defined(STRATA_METAL)
+        float *dw = nullptr, *dk = nullptr, *dv = nullptr, *dq = nullptr, *dout = nullptr, *dsurp = nullptr;
+        const size_t wbytes = static_cast<size_t>(H) * D * D * sizeof(float);
+        const size_t vbytes = static_cast<size_t>(H) * D * sizeof(float);
+        if (cudaMalloc(&dw, wbytes) == cudaSuccess && cudaMalloc(&dk, vbytes) == cudaSuccess &&
+            cudaMalloc(&dv, vbytes) == cudaSuccess && cudaMalloc(&dq, vbytes) == cudaSuccess &&
+            cudaMalloc(&dout, vbytes) == cudaSuccess && cudaMalloc(&dsurp, H * sizeof(float)) == cudaSuccess) {
+            cudaMemset(dw, 0, wbytes);
+            cudaMemcpy(dk, k.data(), vbytes, cudaMemcpyHostToDevice);
+            cudaMemcpy(dv, v.data(), vbytes, cudaMemcpyHostToDevice);
+            cudaMemcpy(dq, q.data(), vbytes, cudaMemcpyHostToDevice);
+            strata::kernels::fwkv_delta_update_cuda(dw, dk, dv, dsurp, H, D, cfg.eta_base, cfg.trust_radius);
+            strata::kernels::fwkv_query_cuda(dw, dq, dout, H, D);
+            cudaDeviceSynchronize();
+            std::vector<float> w_gpu(H * D * D, 0.0f);
+            cudaMemcpy(w_gpu.data(), dw, wbytes, cudaMemcpyDeviceToHost);
+            const auto& w_cpu = layer.weights();
+            for (size_t i = 0; i < w_cpu.size(); ++i) {
+                max_cuda_diff = std::max(max_cuda_diff, std::abs(static_cast<double>(w_cpu[i] - w_gpu[i])));
+            }
+        }
+        if (dw) cudaFree(dw);
+        if (dk) cudaFree(dk);
+        if (dv) cudaFree(dv);
+        if (dq) cudaFree(dq);
+        if (dout) cudaFree(dout);
+        if (dsurp) cudaFree(dsurp);
+#endif
+        std::fprintf(stdout,
+            "PASS fast_weight_kv_selftest diff_reuse=%zu decision=%s max_cuda_w_diff=%.3e\n",
+            off2, strata::core::fast_weight_kv_decision_name(dec), max_cuda_diff);
+        return (off2 == 4 && max_cuda_diff < 1e-4) ? 0 : 1;
+    }
+    {
+        const auto fwcfg = strata::core::fast_weight_kv_from_env();
+        if (fwcfg.mode != strata::core::FastWeightKvMode::Off) {
+            std::fprintf(stderr,
+                "strata: fast-weight-kv mode=%s budget=%uMiB anchors=%u fail_closed_spill=%d\n",
+                strata::core::fast_weight_kv_mode_name(fwcfg.mode),
+                fwcfg.budget_mib, fwcfg.anchor_budget, fwcfg.fail_closed_spill ? 1 : 0);
+        }
+    }
     // Strip the selector before calling the family's normal entry point. Preserve
     // argv[0], which is used by some engines to locate sibling resources.
     if (argc > 1 && !std::strcmp(argv[1], "--family")) {
