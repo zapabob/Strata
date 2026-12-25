@@ -19,9 +19,9 @@ Hakua / Strata v0.15.0 introduces the **Cleanroom Oracle Reference Suite** (`too
 
 | File | Size | SHA-256 | How to start |
 | --- | --- | --- | --- |
-| `Strata-All-in-One-v0.15.0-windows-x64-cuda135.zip` | _TBD_ | _TBD_ | Extract to a short local path, close Strata, and run `Start-Strata.cmd`. |
-| `Strata-0.15.0-windows-x64-setup.exe` | _TBD_ | _TBD_ | Run the per-user installer, then open **Strata**. |
-| `Strata-0.15.0-windows-x64-portable.zip` | _TBD_ | _TBD_ | Extract to a new local folder and run `Strata\strata-desktop.exe`. |
+| `Strata-All-in-One-v0.15.0-windows-x64-cuda135.zip` | 978.3 MiB | `b7c570059e9a8cbd859d97865d0472be19033f1406a8b12f1ea88aa247b22637` | Extract to a short local path, close Strata, and run `Start-Strata.cmd`. |
+| `Strata-0.15.0-windows-x64-setup.exe` | 124.2 MiB | `ca0fae3b16ca72561d438b95338454522989f28ca6cd36756e822973f27a053b` | Run the per-user installer, then open **Strata**. |
+| `Strata-0.15.0-windows-x64-portable.zip` | 214.1 MiB | `45f3aba95d69768d819ed78d82a5cc66152461109f259ba38cee6a6929c23ccd` | Extract to a new local folder and run `Strata\strata-desktop.exe`. |
 | `SHA256SUMS` | — | — | Verify each download before opening it. |
 
 The standalone installer and portable ZIP do not bundle the GPU engine: use **Settings → Update engine** to install the engine for your GPU. The All-in-One ZIP bundles both CUDA 13.5 engines (`flash_next` + `q4_lite`) and CUDA 13.5 runtime DLLs (`cudart64_13.dll`, `cublas64_13.dll`, `cublasLt64_13.dll`). These manual builds are unsigned; back up settings and chats before updating. Install GPU drivers and download model weights separately.
@@ -30,8 +30,10 @@ The standalone installer and portable ZIP do not bundle the GPU engine: use **Se
 
 - Unit & oracle suites: `terminal/tests/test_engram_bridge_and_grammar_moe.py` + `tools/oracle/test_oracle.py` (16/16 passed), `tests/build-hakua-engine.test.mjs` (4/4 passed), C11 / C++20 / CUDA 13.5 Tensor Core oracle tests passed on RTX 3080 (`sm_86`) and RTX 5060 Ti (`sm_120`).
 - Playwright E2E: `camera-capture.mjs`, `hakua-nav-regression.mjs`, and `pw-real-e2e.mjs` (all 5 routes, 0 page errors) passed.
-- Desktop per-user NSIS install + `--self-test`: _TBD_.
-- CUDA 13.5 engines (`flash_next` & `q4_lite`) + All-in-One ZIP: _TBD_.
+- Desktop per-user NSIS install + `--self-test`: **PASS** (`strata-desktop.exe` v0.15.0, `strata-control` 0.15.0, Host 0.15.0, exit 0).
+- `flash_next` CUDA 13.5 component (`strata-engine` 0.15.0): `package_engine.py --verify`, `verifyEngine`, `verifyNativeBuild`, `checkLane`, `probeUnified` (14 families), `check_no_mmq.py` (bytes CLEAN), and live GPU `--fast-weight-kv-selftest` (`diff_reuse=4`, `decision=serve_o1`, `max_cuda_w_diff=7.451e-09`) all passed; manifest SHA-256 `5fadef2476581ff2e9fce186506c346c904436c51eaa34775e5f9bc43605da80`.
+- `q4_lite` CUDA 13.5 component (`strata-q4-lite` 0.15.0): `package_engine.py --verify`, `verifyEngine`, `verifyNativeBuild`, `checkLane`, `probeUnified` (15 families), and live GPU `--fast-weight-kv-selftest` (`diff_reuse=4`, `decision=serve_o1`, `max_cuda_w_diff=7.451e-09`) all passed; manifest SHA-256 `28945dba51b15ec436e9ccf53b5b51395a42096009c5327270ed887fcba585dd`.
+- All-in-One ZIP assembled and verified via `tools/packaging/all_in_one_release.ps1` (978.3 MiB, SHA-256 `b7c570059e9a8cbd859d97865d0472be19033f1406a8b12f1ea88aa247b22637`).
 
 ## Ubuntu 24.04
 
