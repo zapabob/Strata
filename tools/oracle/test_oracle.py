@@ -1,0 +1,285 @@
+"""Comprehensive test suite for the Hakua / Strata Cleanroom Oracle Reference Suite.
+
+Runnable with either ``python -m unittest tools/oracle/test_oracle.py -v``
+or ``python -m pytest tools/oracle/test_oracle.py -v``.
+"""
+from __future__ import annotations
+
+import contextlib
+import io
+import struct
+import unittest
+
+import numpy as np
+
+from tools.oracle.catalog import inspect_gguf_header, inspect_hf_config, list_catalog, lookup_model
+from tools.oracle.chips import chips_dynamic_quant_plan, orthogonalize_weight_direction, parse_hf_gguf_filename
+from tools.oracle.cli import main as cli_main, run_selftest
+from tools.oracle.dflash2 import (
+    depthwise_causal_conv1d,
+    dflash2_context_project,
+    selector_codebook_gather,
+    verify_draft_block_greedy,
+    verify_draft_block_stochastic,
+)
+from tools.oracle.dsa import (
+    dsa_lightning_indexer_scores,
+    dsa_sparse_mla_forward,
+    mla_absorbed_forward,
+    mla_absorbed_scores,
+    mla_unabsorbed_scores,
+)
+from tools.oracle.engines_extra import (
+    gdn_step_ref,
+    mamba2_step_ref,
+    mhc_mix_ref,
+    pq2_dequantize,
+    pq2_quantize,
+    sigmoid_moe_ref,
+    sinkhorn_knopp,
+    spin8_kv_dequantize,
+    spin8_kv_quantize,
+    universal_block_forward,
+)
+from tools.oracle.flash_attention4 import apply_rope, attention_exact_fp64, flash_attention4_forward
+from tools.oracle.gsq_rco import (
+    dequantize_gsq,
+    gsq_rco_tensor_plan,
+    gsq_rco_vec_dot,
+    gsq_rco_vec_dot_fused,
+    hadamard_matrix,
+    quantize_gsq,
+    rco_rotate_2d,
+    rco_unrotate_2d,
+)
+from tools.oracle.loop import glm_loop_forward, inkling_loop_entropy_forward, shannon_entropy
+from tools.oracle.mtp import MtpLayerWeights, mtp_draft_chain_greedy, verify_mtp_chain
+from tools.oracle.parity import evaluate_parity_gate, hidden_stage_error, kl_divergence, top1_agreement, topk_jaccard
+from tools.oracle.qsa import qsa_attention_ref, select_qsa_positions, top_k_indices
+
+
+def _make_minimal_gguf(arch: str, tensors: list[tuple[str, list[int], int]]) -> io.BytesIO:
+    buf = io.BytesIO()
+    buf.write(b"GGUF")
+    kv_items = [("general.architecture", arch), ("general.name", f"test-{arch}")]
+    buf.write(struct.pack("<IQQ", 3, len(tensors), len(kv_items)))
+    for k, v in kv_items:
+        kb, vb = k.encode(), v.encode()
+        buf.write(struct.pack("<Q", len(kb)) + kb)
+        buf.write(struct.pack("<I", 8))  # STRING
+        buf.write(struct.pack("<Q", len(vb)) + vb)
+    for tname, dims, qtype in tensors:
+        tb = tname.encode()
+        buf.write(struct.pack("<Q", len(tb)) + tb)
+        buf.write(struct.pack("<I", len(dims)))
+        for d in dims:
+            buf.write(struct.pack("<Q", d))
+        buf.write(struct.pack("<IQ", qtype, 0))
+    buf.seek(0)
+    return buf
+
+
+class OracleReferenceTests(unittest.TestCase):
+    def test_catalog_covers_upstream_and_hakua_custom(self) -> None:
+        upstream = list_catalog(source="upstream")
+        custom = list_catalog(source="hakua-custom")
+        self.assertGreaterEqual(len(upstream), 9)
+        self.assertGreaterEqual(len(custom), 5)
+        for key in (
+            "qwen3.8-flash-next", "qwen4-35b-a3b", "nemochonk", "glimmer",
+            "dsv41", "hy4", "inkling2", "ling32", "glm54", "qwen35", "ergo", "chips", "universal",
+        ):
+            self.assertIsNotNone(lookup_model(key), f"Missing catalog lookup for {key}")
+
+    def test_inspect_hf_config_classifies_all_features(self) -> None:
+        cfg = {
+            "model_type": "glm_loop",
+            "architectures": ["GlmLoopForCausalLM"],
+            "hidden_size": 4096,
+            "num_attention_heads": 32,
+            "num_key_value_heads": 8,
+            "kv_lora_rank": 512,
+            "qk_nope_head_dim": 128,
+            "qk_rope_head_dim": 64,
+            "index_n_heads": 16,
+            "index_head_dim": 64,
+            "index_topk": 2048,
+            "loop_count": 2,
+            "num_nextn_predict_layers": 1,
+            "dflash_config": {"target_layer_ids": [1, 10], "selector_top_k": 4, "mask_token_id": 0},
+            "quantization_config": {"quant_method": "gsq-rco"},
+        }
+        info = inspect_hf_config(cfg)
+        self.assertEqual(info["matched_catalog_id"], "glm-5.4-loop")
+        for feat in ("mla", "dsa", "loop", "mtp", "dflash2", "gsq_rco", "fa4"):
+            self.assertIn(feat, info["features"])
+
+    def test_inspect_gguf_header_detects_mixed_quant(self) -> None:
+        stream = _make_minimal_gguf(
+            "deepseek41",
+            [
+                ("token_embd.weight", [4096, 128], 23),
+                ("blk.0.ffn_gate_exps.weight", [4096, 128], 29),
+                ("blk.0.attn_norm.weight", [4096], 0),
+            ],
+        )
+        meta = inspect_gguf_header(stream)
+        self.assertEqual(meta["architecture"], "deepseek41")
+        self.assertEqual(meta["matched_catalog_id"], "deepseek-v4.1-flash-1214")
+        self.assertTrue(meta["mixed_quant"])
+        self.assertEqual(meta["qtype_counts"], {"F32": 1, "IQ1_M": 1, "IQ4_XS": 1})
+
+    def test_gsq_rco_fused_dot_equals_dequant_dot(self) -> None:
+        rng = np.random.default_rng(42)
+        w = rng.standard_normal((32, 64))
+        x = rng.standard_normal(64)
+        for scheme in ("GSQ1_S", "GSQ2_XXS", "GSQ4_XS", "GSQ8_0"):
+            qb = quantize_gsq(w, scheme, group_size=32, rco_block=32)
+            y_deq = gsq_rco_vec_dot(qb, x)
+            y_fused = gsq_rco_vec_dot_fused(qb, x)
+            self.assertLess(float(np.max(np.abs(y_deq - y_fused))), 1e-12)
+            if scheme == "GSQ8_0":
+                self.assertLess(float(np.max(np.abs(w - dequantize_gsq(qb)))), 0.05)
+
+    def test_gsq_rco_2d_orthogonality_and_plan(self) -> None:
+        h = hadamard_matrix(16)
+        self.assertLess(float(np.max(np.abs(h.T @ h - np.eye(16)))), 1e-13)
+        w = np.random.default_rng(1).standard_normal((32, 64))
+        self.assertLess(float(np.max(np.abs(w - rco_unrotate_2d(rco_rotate_2d(w, 16, 32), 16, 32)))), 1e-12)
+        plan = gsq_rco_tensor_plan(
+            ["token_embd.weight", "blk.0.ffn_gate_inp.weight", "blk.0.ffn_up_exps.weight", "output.weight"],
+            target_tier="IQ1_S",
+        )
+        self.assertEqual(plan["blk.0.ffn_gate_inp.weight"], "F32")
+        self.assertEqual(plan["blk.0.ffn_up_exps.weight"], "IQ1_S")
+        self.assertEqual(plan["output.weight"], "Q6_K")
+
+    def test_dflash2_and_mtp_lossless_verification(self) -> None:
+        rng = np.random.default_rng(7)
+        self.assertEqual(depthwise_causal_conv1d(rng.standard_normal((10, 8)), rng.standard_normal((8, 3))).shape, (10, 8))
+        self.assertEqual(dflash2_context_project(rng.standard_normal((6, 32)), rng.standard_normal((16, 32)), np.ones(16)).shape, (6, 16))
+        self.assertEqual(selector_codebook_gather(rng.standard_normal((8, 16)), np.array([1, 2]), selq4=True).shape, (2, 16))
+
+        target = rng.standard_normal((5, 20))
+        perfect_draft = [int(np.argmax(target[i])) for i in range(4)]
+        res = verify_draft_block_greedy(perfect_draft, target)
+        self.assertEqual(res.num_accepted, 4)
+        self.assertEqual(res.acceptance_rate, 1.0)
+        broken = list(perfect_draft)
+        broken[2] = (broken[2] + 1) % 20
+        res2 = verify_draft_block_greedy(broken, target)
+        self.assertEqual(res2.num_accepted, 2)
+        self.assertEqual(res2.bonus_token, int(np.argmax(target[2])))
+
+        res_s = verify_draft_block_stochastic(perfect_draft, target[:4], target, rng)
+        self.assertEqual(res_s.num_accepted, 4)
+
+        emb = rng.standard_normal((24, 16)) * 0.2
+        head = rng.standard_normal((24, 16)) * 0.2
+        layers = [MtpLayerWeights(np.ones(16), np.ones(16), rng.standard_normal((16, 32)) * 0.1, np.ones(16)) for _ in range(3)]
+        toks, dlog = mtp_draft_chain_greedy(rng.standard_normal(16), 3, emb, head, layers)
+        tlog = np.vstack([dlog, rng.standard_normal((1, 24))])
+        self.assertEqual(verify_mtp_chain(toks, tlog).num_accepted, 3)
+
+    def test_qsa_matches_cpp_indexer_semantics(self) -> None:
+        scores = np.array([0.5, float("nan"), 3.0, 3.0, float("inf"), 1.0, 3.0])
+        self.assertEqual(top_k_indices(scores, 3, guard=True), [2, 3, 6])
+        self.assertEqual(top_k_indices(scores, 2, guard=False), [2, 4])
+        sel = select_qsa_positions(np.arange(50, dtype=float), budget=10, n_sink=2, n_tail=3)
+        self.assertEqual(sel[:2], [0, 1])
+        self.assertEqual(sel[-3:], [47, 48, 49])
+        self.assertEqual(len(sel), 10)
+        out, picked = qsa_attention_ref(np.ones(8), np.ones((20, 8)), np.ones((20, 8)), budget=8, n_sink=2, n_tail=2)
+        self.assertTrue(np.allclose(out, np.ones(8)))
+        self.assertEqual(len(picked), 8)
+
+    def test_dsa_and_absorbed_mla_equivalence(self) -> None:
+        rng = np.random.default_rng(11)
+        qn, qr = rng.standard_normal((4, 16)), rng.standard_normal((4, 8))
+        ckv, kr = rng.standard_normal((32, 12)), rng.standard_normal((32, 8))
+        wuk, wuv = rng.standard_normal((4, 16, 12)), rng.standard_normal((4, 16, 12))
+        self.assertLess(float(np.max(np.abs(mla_unabsorbed_scores(qn, qr, ckv, kr, wuk) - mla_absorbed_scores(qn, qr, ckv, kr, wuk)))), 1e-11)
+        full_out = mla_absorbed_forward(qn, qr, ckv, kr, wuk, wuv)
+        sparse_out, sel = dsa_sparse_mla_forward(qn, qr, ckv, kr, wuk, wuv, rng.standard_normal((4, 8)), rng.standard_normal((32, 8)), np.ones(4), topk=32)
+        self.assertEqual(sel, list(range(32)))
+        self.assertLess(float(np.max(np.abs(full_out - sparse_out))), 1e-12)
+        self.assertEqual(dsa_lightning_indexer_scores(np.ones((2, 4)), -np.ones((5, 4)), np.ones(2)).tolist(), [0.0] * 5)
+
+    def test_loop_glm_and_inkling_entropy_guard(self) -> None:
+        trace = glm_loop_forward(np.ones(8), pre_fn=lambda v: v, loop_fn=lambda v, c: v * (c + 1), post_fn=lambda v: v, num_cycles=2, cycle_gate_logits=np.array([0.0, 0.0]))
+        self.assertEqual(trace.steps_executed, 2)
+        self.assertFalse(trace.stopped_early)
+        head = np.eye(8) * 30.0
+        t_early = inkling_loop_entropy_forward(np.eye(8)[0], loop_step_fn=lambda v, s: v, lm_head=head, max_steps=4, min_steps=1, entropy_threshold=0.05)
+        self.assertTrue(t_early.stopped_early)
+        self.assertEqual(t_early.steps_executed, 1)
+        self.assertLess(shannon_entropy(np.eye(8)[0] * 30.0), 0.01)
+
+    def test_flash_attention4_matches_exact_fp64(self) -> None:
+        rng = np.random.default_rng(99)
+        q = apply_rope(rng.standard_normal((29, 6, 16)), np.arange(29), theta=500000.0, yarn_scale=2.0)
+        k = apply_rope(rng.standard_normal((29, 2, 16)), np.arange(29), theta=500000.0, yarn_scale=2.0)
+        v = rng.standard_normal((29, 2, 16))
+        for sw in (None, 8):
+            for cap in (None, 25.0):
+                ref = attention_exact_fp64(q, k, v, causal=True, sliding_window=sw, softcap=cap)
+                fa4 = flash_attention4_forward(q, k, v, block_q=7, block_kv=5, causal=True, sliding_window=sw, softcap=cap)
+                self.assertLess(float(np.max(np.abs(ref - fa4))), 1e-12)
+
+    def test_chips_abliteration_and_filename_parser(self) -> None:
+        d1 = parse_hf_gguf_filename("Muse-Glimmer-1.5-30B-CHiPS-Abliterated-UD-IQ4_XS.gguf")
+        self.assertTrue(d1.is_chips and d1.is_abliterated and d1.quant_tag == "UD-IQ4_XS" and d1.shard_total is None)
+        d2 = parse_hf_gguf_filename("DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ1_M-00001-of-00005.gguf")
+        self.assertTrue(d2.is_gsq_rco and d2.quant_tag == "IQ1_M" and d2.shard_index == 1 and d2.shard_total == 5)
+        rng = np.random.default_rng(5)
+        w, r = rng.standard_normal((24, 24)), rng.standard_normal(24)
+        self.assertLess(float(np.linalg.norm(orthogonalize_weight_direction(w, r, axis=1) @ r)), 1e-12)
+        self.assertLess(float(np.linalg.norm(r @ orthogonalize_weight_direction(w, r, axis=0))), 1e-12)
+        plan = chips_dynamic_quant_plan(["v_proj.vision.weight", "blk.0.attn_q.weight", "blk.0.ffn_down_exps.weight"])
+        self.assertEqual(plan["v_proj.vision.weight"], "F16")
+        self.assertEqual(plan["blk.0.attn_q.weight"], "Q8_0")
+        self.assertEqual(plan["blk.0.ffn_down_exps.weight"], "IQ4_XS")
+
+    def test_extra_engine_primitives_and_parity(self) -> None:
+        rng = np.random.default_rng(123)
+        m = sinkhorn_knopp(rng.standard_normal((4, 4)))
+        self.assertTrue(np.allclose(np.sum(m, axis=0), 1.0, atol=1e-6))
+        self.assertTrue(np.allclose(np.sum(m, axis=1), 1.0, atol=1e-6))
+        s_g, y_g = gdn_step_ref(np.zeros((2, 8, 8)), rng.standard_normal((2, 8)), rng.standard_normal((2, 8)), rng.standard_normal((2, 8)), np.full(2, 0.8), np.full(2, 0.4))
+        self.assertEqual(s_g.shape, (2, 8, 8))
+        self.assertEqual(y_g.shape, (2, 8))
+        s_m, y_m = mamba2_step_ref(np.zeros((2, 8, 4)), rng.standard_normal((2, 8)), np.full(2, 0.8), rng.standard_normal((2, 4)), rng.standard_normal((2, 4)), np.ones(2), np.full(2, 0.1))
+        self.assertEqual(s_m.shape, (2, 8, 4))
+        self.assertEqual(y_m.shape, (2, 8))
+        kv = rng.standard_normal((4, 32))
+        q, sc = spin8_kv_quantize(kv, block_size=32)
+        self.assertLess(float(np.max(np.abs(kv - spin8_kv_dequantize(q, sc, block_size=32)))), 0.05)
+        self.assertEqual(mhc_mix_ref(rng.standard_normal((4, 8)), rng.standard_normal((4, 4)), np.zeros(4), np.zeros(4), lambda v: v).shape, (4, 8))
+        out, idx, w = sigmoid_moe_ref(rng.standard_normal(8), rng.standard_normal((5, 8)), [lambda v: v for _ in range(5)], top_k=2)
+        self.assertEqual(out.shape, (8,))
+        self.assertEqual(len(idx), 2)
+        self.assertLess(abs(float(np.sum(w)) - 1.0), 1e-12)
+        cents = rng.standard_normal((4, 4, 4))
+        self.assertEqual(pq2_dequantize(pq2_quantize(rng.standard_normal((2, 16)), cents), cents).shape, (2, 16))
+        blk = universal_block_forward(rng.standard_normal(8), pre_mixer_norm_w=np.ones(8), mixer_fn=lambda v: v, ffn_norm_w=np.ones(8), ffn_fn=lambda v: v, post_attn_norm_w=np.ones(8))
+        self.assertEqual(set(blk.keys()), {"mixer_out", "post_mixer", "ffn_out", "output"})
+
+        logits = rng.standard_normal((4, 128))
+        self.assertLess(kl_divergence(logits, logits), 1e-12)
+        self.assertEqual(top1_agreement(logits, logits), 1.0)
+        self.assertEqual(topk_jaccard(logits, logits, k=32), 1.0)
+        self.assertAlmostEqual(hidden_stage_error(logits, logits)["cosine_sim"], 1.0)
+        self.assertTrue(evaluate_parity_gate("id", logits, logits).passed)
+
+    def test_cli_selftest_and_commands(self) -> None:
+        self.assertTrue(run_selftest()["ok"])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(cli_main(["list", "--feature", "dsa"]), 0)
+            self.assertEqual(cli_main(["show", "glm54"]), 0)
+            self.assertEqual(cli_main(["selftest", "--json"]), 0)
+        self.assertIn('"ok": true', buf.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

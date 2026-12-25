@@ -1,0 +1,25 @@
+cmake_minimum_required(VERSION 3.24)
+project(strata_oracle_native LANGUAGES C CXX)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+add_library(strata_oracle_c11 STATIC oracle_c11.c)
+target_include_directories(strata_oracle_c11 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+
+add_executable(strata-oracle-cpp20 oracle_cpp20_main.cpp)
+target_link_libraries(strata-oracle-cpp20 PRIVATE strata_oracle_c11)
+
+option(STRATA_ORACLE_ENABLE_CUDA "Build CUDA 13.5 + Tensor Core (sm_86 / sm_120) oracle binary" ON)
+if(STRATA_ORACLE_ENABLE_CUDA)
+  enable_language(CUDA)
+  set(CMAKE_CUDA_STANDARD 20)
+  set(CMAKE_CUDA_STANDARD_REQUIRED ON)
+  if(NOT CMAKE_CUDA_ARCHITECTURES)
+    set(CMAKE_CUDA_ARCHITECTURES "86;120")
+  endif()
+  add_executable(strata-oracle-cuda135-tc oracle_cuda135_tc.cu)
+  target_link_libraries(strata-oracle-cuda135-tc PRIVATE strata_oracle_c11)
+endif()
