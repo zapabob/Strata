@@ -37,7 +37,8 @@ test('offline approved patch passes, but an additional staged tracked edit is re
     const commit = git(['rev-parse', 'HEAD']).trim();
     writeFileSync(join(source, 'approved.txt'), 'approved change\n');
     git(['diff', 'HEAD', '--binary', '--full-index', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', `--output=${patch}`]);
-    const verify = () => execFileSync('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', runner,
+    const psExe = (() => { try { execFileSync('pwsh', ['-Version'], { windowsHide: true, stdio: 'ignore' }); return 'pwsh'; } catch { return 'powershell.exe'; } })();
+    const verify = () => execFileSync(psExe, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', runner,
       verifier, source, commit, patch, output], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     assert.match(verify(), /[a-f0-9]{64}/);
     writeFileSync(join(source, 'unrelated.txt'), 'unexpected staged edit\n');

@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Strata (Hakua) v0.16.0 — Native Local AI Inference on Consumer GPUs</title>
-  <meta name="description" content="Hakua / Strata v0.16.0: Upstream v0.2.44 sync, DSV4.1 Engram end-to-end wiring + O(1) prefill-hidden read overlap, strict Total-O(1) hierarchical KV, GPU-resident Soft-MCU, MXFP4/NVFP4 sm_86 compat, and Windows CUDA 13.5 All-in-One ZIP.">
+  <title>Strata (Hakua) v0.17.0 — Native Local AI Inference on Consumer GPUs</title>
+  <meta name="description" content="Hakua / Strata v0.17.0: Upstream v0.2.44 sync, DSV4.1 Engram end-to-end wiring + O(1) prefill-hidden read overlap, strict Total-O(1) hierarchical KV, GPU-resident Soft-MCU, MXFP4/NVFP4 sm_86 compat, and Windows CUDA 13.5 All-in-One ZIP.">
   <link rel="stylesheet" href="assets/style.css">
   <link rel="icon" href="media/favicon.ico" type="image/x-icon">
 </head>
@@ -16,7 +16,7 @@
       <a href="#" class="nav-brand">
         <span class="brand-mark">S</span>
         <span>Strata</span>
-        <span class="brand-badge" id="nav-version-badge">HAKUA v0.16.0</span>
+        <span class="brand-badge" id="nav-version-badge">HAKUA v0.17.0</span>
       </a>
       <nav class="nav-links" aria-label="Primary">
         <a href="#features" class="nav-link" data-i18n="nav_features">Features</a>
@@ -42,19 +42,19 @@
         <div>
           <div class="hero-pill">
             <span class="pill-dot"></span>
-            <span data-i18n="hero_pill">Hakua Release v0.16.0 · Upstream v0.2.44 + Total-O(1) KV &amp; Soft-MCU</span>
+            <span data-i18n="hero_pill">Hakua Release v0.17.0 · Upstream v0.2.44 + Total-O(1) KV &amp; Soft-MCU</span>
           </div>
           <h1 class="hero-title" data-i18n="hero_title">Native local AI inference on consumer GPUs</h1>
           <p class="hero-desc" data-i18n="hero_desc">Three-way upstream sync (v0.2.44 / engine 0.1.96), DSV4.1 Engram end-to-end wiring with O(1) prefill-hidden read overlap, strict Total-O(1) hierarchical KV, GPU-resident Soft-MCU, and sanctioned RTX 3080 sm_86 MXFP4/NVFP4 support.</p>
 
           <div class="cta-group">
-            <a href="https://github.com/zapabob/Strata/releases/download/v0.16.0/Strata-All-in-One-v0.16.0-windows-x64-cuda135.zip" class="btn-primary" id="hero-dl-aio">
+            <a href="https://github.com/zapabob/Strata/releases/download/v0.17.0/Strata-All-in-One-v0.17.0-windows-x64-cuda135.zip" class="btn-primary" id="hero-dl-aio">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                 <polyline points="7 10 12 15 17 10"></polyline>
                 <line x1="12" y1="15" x2="12" y2="3"></line>
               </svg>
-              <span data-i18n="hero_download">Download CUDA 13.5 All-in-One (v0.16.0)</span>
+              <span data-i18n="hero_download">Download CUDA 13.5 All-in-One (v0.17.0)</span>
             </a>
             <a href="#downloads" class="btn-secondary">
               <span data-i18n="hero_portable">Setup / Portable &amp; SHA-256</span>
@@ -75,13 +75,13 @@
         <!-- Right Status & Quick-Start Panel -->
         <aside class="hero-panel" aria-label="Release Snapshot">
           <div class="panel-header">
-            <span class="panel-title" data-i18n="panel_title">Hakua v0.16.0 Snapshot</span>
+            <span class="panel-title" data-i18n="panel_title">Hakua v0.17.0 Snapshot</span>
             <span class="panel-tag">sm_86 + sm_120 · CUDA 13.5</span>
           </div>
 
           <div class="stat-grid">
             <div class="stat-box">
-              <div class="stat-val">v0.16.0</div>
+              <div class="stat-val">v0.17.0</div>
               <div class="stat-lbl" data-i18n="stat_release">Current Hakua Release</div>
             </div>
             <div class="stat-box">
@@ -112,7 +112,7 @@
               </div>
             </div>
             <div class="terminal-body">
-              <code class="terminal-cmd" id="terminal-cmd">Start-Process https://github.com/zapabob/Strata/releases/tag/v0.16.0</code>
+              <code class="terminal-cmd" id="terminal-cmd">Start-Process https://github.com/zapabob/Strata/releases/tag/v0.17.0</code>
               <button class="copy-btn" id="copy-cmd-btn" type="button" aria-label="Copy command">
                 <span data-i18n="copy_btn">Copy</span>
               </button>
@@ -126,7 +126,7 @@
     <section class="section" id="features">
       <div class="container">
         <div class="section-head">
-          <span class="section-pill" data-i18n="feat_pill">What's New in v0.16.0</span>
+          <span class="section-pill" data-i18n="feat_pill">What's New in v0.17.0</span>
           <h2 class="section-title" data-i18n="feat_title">Upstream v0.2.44 sync, Total-O(1) KV, Soft-MCU &amp; sm_86 FP4</h2>
           <p class="section-desc" data-i18n="feat_desc">Cleanroom CUDA 13.5 / C++20 engineering suite verified across unified flash_next and q4_lite engines on RTX 3080 (sm_86) and RTX 5060 Ti (sm_120).</p>
         </div>
@@ -250,7 +250,7 @@
           <div class="arch-layer">
             <div>
               <h4 data-i18n="arch_l1_title">Host GUI &amp; Desktop Shell</h4>
-              <p data-i18n="arch_l1_desc">Tauri + React + Vite desktop app (v0.16.0) with unified local/API model picker, Engram Bridge &amp; Grammar MoE controls, WebRTC camera capture, Ogg Opus read-aloud, and full OpenAI/Claude context windows.</p>
+              <p data-i18n="arch_l1_desc">Tauri + React + Vite desktop app (v0.17.0) with unified local/API model picker, Engram Bridge &amp; Grammar MoE controls, WebRTC camera capture, Ogg Opus read-aloud, and full OpenAI/Claude context windows.</p>
             </div>
             <span class="arch-tech">Tauri · React · Vite</span>
           </div>
@@ -283,7 +283,7 @@
       <div class="container">
         <div class="section-head">
           <span class="section-pill" data-i18n="dl_pill">Distribution &amp; Verification</span>
-          <h2 class="section-title" data-i18n="dl_title">Download Hakua / Strata v0.16.0</h2>
+          <h2 class="section-title" data-i18n="dl_title">Download Hakua / Strata v0.17.0</h2>
           <p class="section-desc" data-i18n="dl_desc">Compare every download against SHA256SUMS before running. The All-in-One ZIP bundles both CUDA 13.5 engines and copies them to %LOCALAPPDATA%\Strata\AIO\ on first launch; standalone builds install engines via Settings → Update engine.</p>
         </div>
 
@@ -295,7 +295,7 @@
               <p class="dl-desc" data-i18n="d1_desc">Bundles both unified CUDA 13.5 engines (<code>flash_next</code> + <code>q4_lite</code>, <code>sm_86</code> + <code>sm_120</code>) and CUDA 13.5 runtime DLLs. Extract to a short local path and run <code>Start-Strata.cmd</code>.</p>
               <div class="dl-checksum">SHA-256: 12a7cde3499d9c4433e78fd557fcc5ad4f40cadc69f51a3cb9955837ef3dd282</div>
             </div>
-            <a href="https://github.com/zapabob/Strata/releases/download/v0.16.0/Strata-All-in-One-v0.16.0-windows-x64-cuda135.zip" class="btn-primary" id="dl-aio-link">
+            <a href="https://github.com/zapabob/Strata/releases/download/v0.17.0/Strata-All-in-One-v0.17.0-windows-x64-cuda135.zip" class="btn-primary" id="dl-aio-link">
               <span data-i18n="d1_btn">Download All-in-One ZIP</span>
             </a>
           </div>
@@ -304,10 +304,10 @@
             <div>
               <span class="dl-badge" data-i18n="d2_badge">Installer · 124.2 MiB</span>
               <h3 class="dl-title" data-i18n="d2_title">Windows Per-User Setup</h3>
-              <p class="dl-desc" data-i18n="d2_desc">Run <code>Strata-0.16.0-windows-x64-setup.exe</code> (silent <code>/S</code> overwrite &amp; 13-step <code>--self-test</code> passed), then open Strata and install your GPU engine via Settings → Update engine.</p>
+              <p class="dl-desc" data-i18n="d2_desc">Run <code>Strata-0.17.0-windows-x64-setup.exe</code> (silent <code>/S</code> overwrite &amp; 13-step <code>--self-test</code> passed), then open Strata and install your GPU engine via Settings → Update engine.</p>
               <div class="dl-checksum">SHA-256: 87f73b5d5141e5137c71a8a16dcc77f04a4d25328eae8110c8c18657c5f5479a</div>
             </div>
-            <a href="https://github.com/zapabob/Strata/releases/download/v0.16.0/Strata-0.16.0-windows-x64-setup.exe" class="btn-secondary" id="dl-setup-link">
+            <a href="https://github.com/zapabob/Strata/releases/download/v0.17.0/Strata-0.17.0-windows-x64-setup.exe" class="btn-secondary" id="dl-setup-link">
               <span data-i18n="d2_btn">Download setup.exe</span>
             </a>
           </div>
@@ -316,10 +316,10 @@
             <div>
               <span class="dl-badge" data-i18n="d3_badge">Portable · 214.1 MiB</span>
               <h3 class="dl-title" data-i18n="d3_title">Windows Portable ZIP</h3>
-              <p class="dl-desc" data-i18n="d3_desc">Extract <code>Strata-0.16.0-windows-x64-portable.zip</code> into a new folder and run <code>Strata\strata-desktop.exe</code>. Ubuntu 24.04 builds locally via <code>tools/release/build_ubuntu.py</code>.</p>
+              <p class="dl-desc" data-i18n="d3_desc">Extract <code>Strata-0.17.0-windows-x64-portable.zip</code> into a new folder and run <code>Strata\strata-desktop.exe</code>. Ubuntu 24.04 builds locally via <code>tools/release/build_ubuntu.py</code>.</p>
               <div class="dl-checksum">SHA-256: 5b1f37f634d1f5df828d62f6f0c37dc495083a43dc5a653e5bca4fdeaaa364cc</div>
             </div>
-            <a href="https://github.com/zapabob/Strata/releases/download/v0.16.0/Strata-0.16.0-windows-x64-portable.zip" class="btn-secondary" id="dl-portable-link">
+            <a href="https://github.com/zapabob/Strata/releases/download/v0.17.0/Strata-0.17.0-windows-x64-portable.zip" class="btn-secondary" id="dl-portable-link">
               <span data-i18n="d3_btn">Download portable.zip</span>
             </a>
           </div>
@@ -338,7 +338,7 @@
       <p data-i18n="footer_text">Hakua / Strata Fork · ASI_ACCEL. Source, release notes, and verification logs are published on GitHub.</p>
       <div class="footer-links">
         <a href="https://github.com/zapabob/Strata" target="_blank" rel="noopener">GitHub</a>
-        <a href="https://github.com/zapabob/Strata/releases/tag/v0.16.0" target="_blank" rel="noopener">v0.16.0 Release</a>
+        <a href="https://github.com/zapabob/Strata/releases/tag/v0.17.0" target="_blank" rel="noopener">v0.17.0 Release</a>
         <a href="https://github.com/zapabob/Strata/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>
         <a href="https://github.com/Niko1221/Strata" target="_blank" rel="noopener">Upstream Strata</a>
       </div>

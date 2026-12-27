@@ -4,9 +4,11 @@
 
 Run local AI models on your PC, talk to them in **Chat**, manage downloads in **Models**, and watch memory use and generation speed in **Monitor**. Other apps and coding tools can connect through the local OpenAI- and Anthropic-compatible API in **Serving**.
 
-[Downloads](https://github.com/zapabob/Strata/releases) · [v0.16.0 release notes](_docs/RELEASE_NOTES_v0.16.0.md) · [Hardware & models](docs/AI_REFERENCE.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
+[Downloads](https://github.com/zapabob/Strata/releases) · [v0.17.0 release notes](_docs/RELEASE_NOTES_v0.17.0.md) · [Hardware & models](docs/AI_REFERENCE.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
 
-## What is new in v0.16.0
+## What is new in v0.17.0
+
+- **4-Token Strided Hyperbolic Interpolation + HorizonKV `SBOX-8` Sparse O(1) KV + `SalienceNeedleVault`**: Replaces naive 4-token centroid averaging with exact closed-form hyperbolic phase-aligned interpolation (`Z_4` / `M_4`, **4.41×10⁻¹⁰** error vs **2.17×10⁻²** centroid — **4.9×10⁷×** lower error), 4-way set-associative O(1) exact mid-context needle pinning (`SalienceNeedleVault`), and cleanroom MIT HorizonKV `QBox × KBox` (`SBOX-8`) Dual-Channel fixed-budget sparse cold recall (`ri=16` staggered refresh, bounded Host-RAM INT8 cold ring, `</think>` tombstoning, **0 B** VRAM growth across 3× GPU epoch rebases on RTX 3080 & RTX 5060 Ti).
 
 - **Full 3-Way Upstream Sync (`Niko1221/Strata` v0.2.44 / engine 0.1.96)**: Integrates native 4-vendor **Hy4.1-Flash GGUF** (CUDA / HIP / Metal / SYCL, DFly2.1 + Vision, 30×512 SWA ring KV, 4K–1M context, `--parallel`), **NemoChonk GSQ-RCO** CUDA Stage 1 & 2 optimizations, and TUI/CLI download fixes while preserving all Hakua fork features and aligning to upstream APIs.
 - **DSV4.1 Engram (N-gram) End-to-End GUI & CLI Wiring (GLM-5.4, Meta Glimmer & Qwen4)**: Connects `DeepSeek-V4.1-Flash-1214-engram-Q8_0.gguf_file` and BF16 Engram tables into **GLM-5.4** (`strata-glm54`), **Meta Glimmer / Muse-Glimmer** (`strata-glimmer`), and **Qwen4** across C++ runners, Desktop GUI (`NativeSettings`), and CLI (`--engram-dtype`, `--dsv41-shard3` / `--ngram-table`, `--engram-corr`).
@@ -16,20 +18,20 @@ Run local AI models on your PC, talk to them in **Chat**, manage downloads in **
 
 ## Choose a Windows x64 package
 
-The v0.16.0 desktop release is unsigned. Back up your chats and settings before updating. Check [hardware requirements](docs/AI_REFERENCE.md) and [model sizes](docs/MODELS.md) first. The All-in-One ZIP bundles both unified CUDA 13.5 engines (`flash_next` and `q4_lite`, covering all 15 supported model families for `sm_86` and `sm_120` NVIDIA GPUs) together with CUDA 13.5 runtime DLLs. GPU drivers and model weights are downloaded separately.
+The v0.17.0 desktop release is unsigned. Back up your chats and settings before updating. Check [hardware requirements](docs/AI_REFERENCE.md) and [model sizes](docs/MODELS.md) first. The All-in-One ZIP bundles both unified CUDA 13.5 engines (`flash_next` and `q4_lite`, covering all 15 supported model families for `sm_86` and `sm_120` NVIDIA GPUs) together with CUDA 13.5 runtime DLLs. GPU drivers and model weights are downloaded separately.
 
 | Package | How to start |
 | --- | --- |
-| `Strata-All-in-One-v0.16.0-windows-x64-cuda135.zip` | Extract everything to a short local path, close Strata, and run `Start-Strata.cmd`. |
-| `Strata-0.16.0-windows-x64-setup.exe` | Run the per-user installer for your Windows account, then open **Strata**. |
-| `Strata-0.16.0-windows-x64-portable.zip` | Extract to a new local folder and open `Strata\strata-desktop.exe`. |
+| `Strata-All-in-One-v0.17.0-windows-x64-cuda135.zip` | Extract everything to a short local path, close Strata, and run `Start-Strata.cmd`. |
+| `Strata-0.17.0-windows-x64-setup.exe` | Run the per-user installer for your Windows account, then open **Strata**. |
+| `Strata-0.17.0-windows-x64-portable.zip` | Extract to a new local folder and open `Strata\strata-desktop.exe`. |
 
 Before opening a package, download `SHA256SUMS` from the same release. Run the matching command in PowerShell inside your download folder and compare the full **Hash** value with `SHA256SUMS`.
 
 ```powershell
-Get-FileHash .\Strata-All-in-One-v0.16.0-windows-x64-cuda135.zip -Algorithm SHA256
-Get-FileHash .\Strata-0.16.0-windows-x64-setup.exe -Algorithm SHA256
-Get-FileHash .\Strata-0.16.0-windows-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\Strata-All-in-One-v0.17.0-windows-x64-cuda135.zip -Algorithm SHA256
+Get-FileHash .\Strata-0.17.0-windows-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Strata-0.17.0-windows-x64-portable.zip -Algorithm SHA256
 ```
 
 ## Quick start
@@ -40,14 +42,14 @@ Get-FileHash .\Strata-0.16.0-windows-x64-portable.zip -Algorithm SHA256
 
 ## Ubuntu 24.04 x86_64
 
-Ubuntu packages are not included in the v0.16.0 release; build them on Ubuntu 24.04 with `tools/release/build_ubuntu.py`. An Ubuntu All-in-One archive bundles the browser UI, Node, Control, and both CUDA 13.5 engines (`flash_next` and `q4_lite`).
+Ubuntu packages are not included in the v0.17.0 release; build them on Ubuntu 24.04 with `tools/release/build_ubuntu.py`. An Ubuntu All-in-One archive bundles the browser UI, Node, Control, and both CUDA 13.5 engines (`flash_next` and `q4_lite`).
 
 ```sh
-archive=Strata-All-in-One-v0.16.0-ubuntu-x86_64-cuda135.tar.gz
+archive=Strata-All-in-One-v0.17.0-ubuntu-x86_64-cuda135.tar.gz
 grep -F "  $archive" SHA256SUMS | sha256sum --check --strict - &&
-mkdir strata-0.16.0 &&
-tar -xzf "$archive" -C strata-0.16.0 &&
-./strata-0.16.0/start-strata.sh
+mkdir strata-0.17.0 &&
+tar -xzf "$archive" -C strata-0.17.0 &&
+./strata-0.17.0/start-strata.sh
 ```
 
 Open `http://127.0.0.1:8791` on that PC and keep the terminal open while using Strata (press `Ctrl+C` to stop).

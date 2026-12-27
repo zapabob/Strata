@@ -4,9 +4,11 @@
 
 在本机运行 AI 模型，在 **Chat** 中提问，并在 **Monitor** 中查看内存占用和生成速度。其他应用可通过本机兼容 OpenAI 或 Anthropic 的 API 连接。
 
-[下载](https://github.com/zapabob/Strata/releases) · [v0.16.0 发布说明](_docs/RELEASE_NOTES_v0.16.0.md) · [故障排查](docs/TROUBLESHOOTING.md)
+[下载](https://github.com/zapabob/Strata/releases) · [v0.17.0 发布说明](_docs/RELEASE_NOTES_v0.17.0.md) · [故障排查](docs/TROUBLESHOOTING.md)
 
-## v0.16.0 更新亮点
+## v0.17.0 更新亮点
+
+- **4-Token 步进双曲插值 + HorizonKV `SBOX-8` 稀疏 O(1) KV + `SalienceNeedleVault`**：采用闭式相位对齐 4-Token 双曲插值（`Z_4` / `M_4`，插值误差从质心法的 **2.17×10⁻²** 降至 **4.41×10⁻¹⁰**，降低 **4.9×10⁷ 倍**），接入精确钉住中段数字与标识符的 4 路组相联 `SalienceNeedleVault`，并集成 Cleanroom MIT HorizonKV `QBox × KBox`（`SBOX-8`）双通道固定预算稀疏召回与主机内存 INT8 冷环（`ri=16` 交错刷新、`</think>` 墓碑回收，RTX 3080 与 RTX 5060 Ti 实测连续 3 次 GPU Rebase **显存增长 0 B**）。
 
 - **完整三方合并上游 (`Niko1221/Strata` v0.2.44 / 引擎 0.1.96)**：集成全平台原生 **Hy4.1-Flash GGUF**（CUDA / HIP / Metal / SYCL、DFly2.1 + Vision、30×512 SWA 环形 KV、4K–1M 上下文、`--parallel`）、**NemoChonk GSQ-RCO** CUDA Stage 1 & 2 优化及 TUI/CLI 下载修复，同时完整保留 Hakua 全部自研特性并对齐上游 API。
 - **DSV4.1 Engram (N-gram) 全链路 GUI & CLI 接线（GLM-5.4 / Meta Glimmer / Qwen4）**：将 `DeepSeek-V4.1-Flash-1214-engram-Q8_0.gguf_file` 与 BF16 Engram 表端到端接入 C++ 引擎、桌面 GUI（`NativeSettings`）及 CLI（`--engram-dtype`、`--dsv41-shard3` / `--ngram-table`、`--engram-corr`）。
@@ -15,32 +17,32 @@
 
 ## 选择 Windows x64 安装包
 
-v0.16.0 桌面版未签名。更新前请备份聊天记录和设置。请先查阅[硬件要求](docs/AI_REFERENCE.md)和[模型大小](docs/MODELS.md)。GPU 驱动与模型权重需单独安装和下载。
+v0.17.0 桌面版未签名。更新前请备份聊天记录和设置。请先查阅[硬件要求](docs/AI_REFERENCE.md)和[模型大小](docs/MODELS.md)。GPU 驱动与模型权重需单独安装和下载。
 
 | 安装包 | 启动方式 |
 | --- | --- |
-| `Strata-All-in-One-v0.16.0-windows-x64-cuda135.zip` | 解压到较短的本地路径，关闭正在运行的 Strata，运行 `Start-Strata.cmd`。 |
-| `Strata-0.16.0-windows-x64-setup.exe` | 为当前 Windows 账户运行安装程序，然后打开 Strata。 |
-| `Strata-0.16.0-windows-x64-portable.zip` | 解压到新文件夹，打开 `Strata\strata-desktop.exe`。 |
+| `Strata-All-in-One-v0.17.0-windows-x64-cuda135.zip` | 解压到较短的本地路径，关闭正在运行的 Strata，运行 `Start-Strata.cmd`。 |
+| `Strata-0.17.0-windows-x64-setup.exe` | 为当前 Windows 账户运行安装程序，然后打开 Strata。 |
+| `Strata-0.17.0-windows-x64-portable.zip` | 解压到新文件夹，打开 `Strata\strata-desktop.exe`。 |
 
 打开安装包前，请从同一版本下载 `SHA256SUMS`。在下载文件夹中打开 PowerShell，运行对应的命令，并将完整的 **Hash** 值与同名文件条目核对。
 
 ```powershell
-Get-FileHash .\Strata-All-in-One-v0.16.0-windows-x64-cuda135.zip -Algorithm SHA256
-Get-FileHash .\Strata-0.16.0-windows-x64-setup.exe -Algorithm SHA256
-Get-FileHash .\Strata-0.16.0-windows-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\Strata-All-in-One-v0.17.0-windows-x64-cuda135.zip -Algorithm SHA256
+Get-FileHash .\Strata-0.17.0-windows-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Strata-0.17.0-windows-x64-portable.zip -Algorithm SHA256
 ```
 
 ## Ubuntu 24.04 x86_64
 
-Ubuntu 安装包不包含在 v0.16.0 版本中；请在 Ubuntu 24.04 上使用 `tools/release/build_ubuntu.py` 构建。Ubuntu 的 All-in-One 压缩包包含浏览器界面、Node、Control 以及两个 CUDA 13.5 引擎。请安装兼容的 NVIDIA 驱动，并从同一版本下载压缩包和 `SHA256SUMS`。在下载文件夹中运行以下命令。
+Ubuntu 安装包不包含在 v0.17.0 版本中；请在 Ubuntu 24.04 上使用 `tools/release/build_ubuntu.py` 构建。Ubuntu 的 All-in-One 压缩包包含浏览器界面、Node、Control 以及两个 CUDA 13.5 引擎。请安装兼容的 NVIDIA 驱动，并从同一版本下载压缩包和 `SHA256SUMS`。在下载文件夹中运行以下命令。
 
 ```sh
-archive=Strata-All-in-One-v0.16.0-ubuntu-x86_64-cuda135.tar.gz
+archive=Strata-All-in-One-v0.17.0-ubuntu-x86_64-cuda135.tar.gz
 grep -F "  $archive" SHA256SUMS | sha256sum --check --strict - &&
-mkdir strata-0.16.0 &&
-tar -xzf "$archive" -C strata-0.16.0 &&
-./strata-0.16.0/start-strata.sh
+mkdir strata-0.17.0 &&
+tar -xzf "$archive" -C strata-0.17.0 &&
+./strata-0.17.0/start-strata.sh
 ```
 
 在本机浏览器中打开 `http://127.0.0.1:8791`。使用 Strata 期间请保持终端开启，按 Ctrl+C 可停止服务器。模型需另行下载。

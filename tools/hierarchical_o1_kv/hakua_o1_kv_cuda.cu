@@ -1,6 +1,11 @@
 // tools/hierarchical_o1_kv/hakua_o1_kv_cuda.cu
 // Cleanroom MIT CUDA 13.5 kernels + C++20 / Julietta / Real-GPU verification harness
-// for Strict Total-O(1) Hierarchical KV-Cache.
+// for Strict Total-O(1) Hierarchical Sparse KV-Cache:
+//   - FP64 Cody-Waite modular RoPE (500M+ token horizon)
+//   - Closed-form 4-token strided hyperbolic phase-aligned interpolation (Z_4 / M_4)
+//   - HorizonKV-inspired (MIT) QBox x KBox (SBOX-8) sign-split upper bound & sparse selection
+//   - SalienceNeedleVault 4-way exact mid-context needle survival & range tombstoning
+//   - In-place GPU KV Epoch Rebase (Delta 0 B VRAM growth)
 
 #include "hakua_o1_kv.hpp"
 
@@ -21,6 +26,19 @@ __device__ __forceinline__ void dev_cody_waite_sincos(int64_t pos, double inv_fr
     const double k = rint(theta / kTwoPiHi);
     const double rem = (theta - k * kTwoPiHi) - k * kTwoPiLo;
     sincos(rem, &out_sin, &out_cos);
+}
+
+__device__ __forceinline__ void dev_strided4_hyperbolic_factors(
+    double alpha, float& out_log_z4, float& out_m4)
+{
+    const double a = fabs(alpha);
+    const double e1 = exp(-a);
+    const double e2 = e1 * e1;
+    const double e3 = e2 * e1;
+    const double s = 1.0 + e1 + e2 + e3;
+    out_log_z4 = static_cast<float>(1.5 * a + log(0.25 * s));
+    const double num = 1.5 * (1.0 - e3) + 0.5 * (e1 - e2);
+    out_m4 = static_cast<float>((alpha >= 0.0 ? 1.0 : -1.0) * (num / s));
 }
 
 // Kernel 1: FP64 Cody-Waite RoPE (eliminates FP32 phase collapse at 500M tokens)
@@ -74,18 +92,24 @@ __global__ void k_kv_epoch_rebase_f32(
     k_cache[base + 1] = static_cast<float>(x0 * s + x1 * c);
 }
 
-// Kernel 3: Phase-Aligned Attention with +log(m_r) Denominator Mass Correction
-__global__ void k_mass_corrected_attn_f32(
+// Kernel 3: 4-Token Strided Hyperbolic Phase-Aligned Attention (+log m_r + log Z_4 / M_4)
+__global__ void k_strided4_hyperbolic_attn_f32(
     const float* __restrict__ q0,
     const float* __restrict__ k0_slots,
     const float* __restrict__ v_slots,
+    const float* __restrict__ dk_tier_m,
+    const float* __restrict__ dv_tier_m,
     const uint32_t* __restrict__ masses,
+    const uint8_t* __restrict__ has_slope,
     float* __restrict__ out_v,
     uint32_t n_slots,
+    uint32_t tier_m_base,
+    uint32_t tier_m_slots,
     uint32_t head_dim)
 {
     extern __shared__ float smem[];
-    float* s_logits = smem; // [n_slots]
+    float* s_logits = smem;           // [n_slots]
+    float* s_m4 = smem + n_slots;     // [n_slots]
     const uint32_t tid = threadIdx.x;
     const float inv_sqrt_d = rsqrtf(static_cast<float>(head_dim));
 
@@ -93,12 +117,23 @@ __global__ void k_mass_corrected_attn_f32(
         const uint32_t m = masses[i];
         if (m == 0) {
             s_logits[i] = -1e30f;
+            s_m4[i] = 0.0f;
             continue;
         }
         const float* kb = k0_slots + static_cast<size_t>(i) * head_dim;
-        float dot = 0.0f;
-        for (uint32_t j = 0; j < head_dim; ++j) dot = fmaf(q0[j], kb[j], dot);
-        s_logits[i] = dot * inv_sqrt_d + logf(static_cast<float>(m));
+        double dot = 0.0;
+        for (uint32_t j = 0; j < head_dim; ++j) dot += double(q0[j]) * double(kb[j]);
+
+        float log_z4 = 0.0f;
+        float m4 = 0.0f;
+        if (i >= tier_m_base && i < (tier_m_base + tier_m_slots) && has_slope[i] && m == 4u) {
+            const float* dkb = dk_tier_m + static_cast<size_t>(i - tier_m_base) * head_dim;
+            double dot_dk = 0.0;
+            for (uint32_t j = 0; j < head_dim; ++j) dot_dk += double(q0[j]) * double(dkb[j]);
+            dev_strided4_hyperbolic_factors(dot_dk * double(inv_sqrt_d), log_z4, m4);
+        }
+        s_logits[i] = static_cast<float>(dot) * inv_sqrt_d + logf(static_cast<float>(m)) + log_z4;
+        s_m4[i] = m4;
     }
     __syncthreads();
 
@@ -123,10 +158,42 @@ __global__ void k_mass_corrected_attn_f32(
         float acc = 0.0f;
         for (uint32_t i = 0; i < n_slots; ++i) {
             const float p = s_logits[i];
-            if (p != 0.0f) acc = fmaf(p, v_slots[static_cast<size_t>(i) * head_dim + j], acc);
+            if (p == 0.0f) continue;
+            float vj = v_slots[static_cast<size_t>(i) * head_dim + j];
+            if (i >= tier_m_base && i < (tier_m_base + tier_m_slots) && has_slope[i]) {
+                vj = fmaf(s_m4[i], dv_tier_m[static_cast<size_t>(i - tier_m_base) * head_dim + j], vj);
+            }
+            acc = fmaf(p, vj, acc);
         }
         out_v[j] = acc;
     }
+}
+
+// Kernel 4: IEEE-754-sound QBox x KBox sign-split upper-bound evaluation across SBOX-8 boxes
+__global__ void k_qbox_kbox_ub_f32(
+    const float* __restrict__ q0,
+    const float* __restrict__ k_lo,
+    const float* __restrict__ k_hi,
+    float* __restrict__ out_ub,
+    uint32_t n_boxes,
+    uint32_t head_dim)
+{
+    const uint32_t b = blockIdx.x * blockDim.x + threadIdx.x;
+    if (b >= n_boxes) return;
+    const float* lo = k_lo + static_cast<size_t>(b) * head_dim;
+    const float* hi = k_hi + static_cast<size_t>(b) * head_dim;
+    double ub = 0.0, q2 = 0.0, nlo = 0.0, nhi = 0.0;
+    for (uint32_t j = 0; j < head_dim; ++j) {
+        const double qv = static_cast<double>(q0[j]);
+        const double l = static_cast<double>(lo[j]);
+        const double h = static_cast<double>(hi[j]);
+        ub += (qv >= 0.0) ? (qv * h) : (qv * l);
+        q2 += qv * qv;
+        nlo += l * l;
+        nhi += h * h;
+    }
+    const double gamma_d = static_cast<double>(head_dim) * 1.1920928955078125e-7;
+    out_ub[b] = static_cast<float>(ub + gamma_d * sqrt(q2) * sqrt(fmax(nlo, nhi)));
 }
 
 }  // namespace hakua::o1kv::cuda
@@ -138,18 +205,16 @@ static void check_cuda(cudaError_t err, const char* what) {
     }
 }
 
-int main() {
+static int verify_on_device(int dev_id) {
     using namespace hakua::o1kv;
-
-    int dev_count = 0;
-    check_cuda(cudaGetDeviceCount(&dev_count), "cudaGetDeviceCount");
+    check_cuda(cudaSetDevice(dev_id), "cudaSetDevice");
     cudaDeviceProp prop{};
-    check_cuda(cudaGetDeviceProperties(&prop, 0), "cudaGetDeviceProperties");
-    std::printf("=== Hakua Cleanroom MIT Total-O(1) Hierarchical KV (C++20 + Julietta + CUDA 13.5) ===\n");
-    std::printf("GPU 0: %s (sm_%d%d, %.1f GiB)\n", prop.name, prop.major, prop.minor,
+    check_cuda(cudaGetDeviceProperties(&prop, dev_id), "cudaGetDeviceProperties");
+    std::printf("\n=== GPU %d: %s (sm_%d%d, %.1f GiB) ===\n",
+                dev_id, prop.name, prop.major, prop.minor,
                 static_cast<double>(prop.totalGlobalMem) / (1024.0 * 1024.0 * 1024.0));
 
-    // 1. C++20 Hierarchical O(1) KV + Revision + Revocation + Dual Abstention + Julietta Bridge
+    // 1. Exact Closed-Form 4-Token Hyperbolic Interpolation Proof + O(1) KV + NeedleVault + SBOX-8
     HierarchicalConfig cfg{};
     cfg.head_dim = 64;
     HierarchicalO1Kv kv(cfg);
@@ -160,51 +225,98 @@ int main() {
         double n2 = 0.0;
         for (uint32_t j = 0; j < cfg.head_dim; ++j) {
             dst[j] = std::sin(0.31f * static_cast<float>(seed * 7 + j + 1));
-            n2 += dst[j] * dst[j];
+            n2 += double(dst[j]) * double(dst[j]);
         }
         const float inv = static_cast<float>(1.0 / (std::sqrt(n2) + 1e-9));
         for (float& x : dst) x *= inv;
     };
 
-    // Ingest 4096 tokens (triggers Tier-0 -> Tier-M 4x -> Tier-L 16x coarsening) + anchor key_id=42
+    // Verify closed-form 4-token hyperbolic identity vs 4 expanded linear tokens
+    std::vector<float> mu_k(cfg.head_dim), dk(cfg.head_dim), mu_v(cfg.head_dim), dv(cfg.head_dim);
+    fill_unit(mu_k, 11); fill_unit(dk, 22); fill_unit(mu_v, 33); fill_unit(dv, 44);
+    fill_unit(q_vec, 55);
+    const float inv_sqrt_d = 1.0f / std::sqrt(static_cast<float>(cfg.head_dim));
+    static constexpr double kU[4] = {-1.5, -0.5, 0.5, 1.5};
+    double z_exact = 0.0;
+    std::vector<double> v_exact(cfg.head_dim, 0.0);
+    for (int t = 0; t < 4; ++t) {
+        double dot = 0.0;
+        for (uint32_t j = 0; j < cfg.head_dim; ++j) {
+            dot += double(q_vec[j]) * (double(mu_k[j]) + kU[t] * double(dk[j]));
+        }
+        const double w = std::exp(dot * double(inv_sqrt_d));
+        z_exact += w;
+        for (uint32_t j = 0; j < cfg.head_dim; ++j) {
+            v_exact[j] += w * (double(mu_v[j]) + kU[t] * double(dv[j]));
+        }
+    }
+    double dot_mu = 0.0, dot_dk = 0.0;
+    for (uint32_t j = 0; j < cfg.head_dim; ++j) {
+        dot_mu += double(q_vec[j]) * double(mu_k[j]);
+        dot_dk += double(q_vec[j]) * double(dk[j]);
+    }
+    float log_z4 = 0.0f, m4 = 0.0f;
+    strided4_hyperbolic_factors(dot_dk * double(inv_sqrt_d), log_z4, m4);
+    double max_interp_err = 0.0, max_centroid_err = 0.0;
+    for (uint32_t j = 0; j < cfg.head_dim; ++j) {
+        const double v_ref = v_exact[j] / z_exact;
+        const double v_hyp = double(mu_v[j]) + double(m4) * double(dv[j]);
+        max_interp_err = std::max(max_interp_err, std::abs(v_ref - v_hyp));
+        max_centroid_err = std::max(max_centroid_err, std::abs(v_ref - double(mu_v[j])));
+    }
+
+    // Ingest 4096 tokens: anchor/needle key_id=42 at t=123 (salience=0.95) + draft span [400, 464)
     JuliettaO1Bridge julietta{};
-    std::vector<float> anchor42_k0(cfg.head_dim), anchor42_krot(cfg.head_dim);
+    std::vector<float> anchor42_k0(cfg.head_dim), anchor42_krot(cfg.head_dim), anchor42_v(cfg.head_dim);
     fill_unit(anchor42_k0, 42);
+    fill_unit(anchor42_v, 420);
     apply_cody_waite_rope(anchor42_k0.data(), anchor42_krot.data(), cfg.head_dim, 123, cfg.rope_theta, +1);
 
     for (int64_t t = 0; t < 4096; ++t) {
         julietta.push_token(static_cast<int32_t>(t & 0xFFFF));
         if (t == 123) {
-            fill_unit(v_vec, 420);
-            kv.ingest(t, 42, anchor42_krot.data(), v_vec.data(), 0.95f);
+            kv.ingest(t, 42, anchor42_krot.data(), anchor42_v.data(), 0.95f);
         } else {
             fill_unit(k_vec, static_cast<uint32_t>(t + 100));
             fill_unit(v_vec, static_cast<uint32_t>(t + 500));
             kv.ingest(t, 0, k_vec.data(), v_vec.data(), 0.0f);
         }
     }
+    kv.tombstone_range(3600, 3664);
+
+    // Verify SalienceNeedleVault pinned exact needle at pos=123 after 3,900+ evictions!
+    const float *nk = nullptr, *nv = nullptr;
+    const auto* needle_entry = kv.recall_needle(42, &nk, &nv);
+    const bool needle_ok = (needle_entry != nullptr && needle_entry->pos == 123 &&
+                            std::abs(nv[0] - anchor42_v[0]) < 1e-6f);
+
+    // Verify sparse cold SBOX-8 recall executes with zero byte growth
+    std::vector<float> h_sparse_out(cfg.head_dim, 0.0f);
+    kv.attend(q_vec.data(), 4096, h_sparse_out.data(), /*include_sparse_cold=*/true);
     const size_t bytes_after = kv.fixed_bytes();
+
     const auto r_hit = kv.recall_anchor(anchor42_k0.data());
     fill_unit(q_vec, 999999);
     const auto r_miss = kv.recall_anchor(q_vec.data());
     const bool revoked = kv.revoke(42);
     const auto r_revoked = kv.recall_anchor(anchor42_k0.data());
+    const bool needle_revoked = (kv.recall_needle(42) == nullptr);
 
-    // Julietta Cayley norm preservation test
     float cx0 = 0.6f, cx1 = 0.8f;
     for (int s = 0; s < 1000; ++s) JuliettaO1Bridge::cayley_rotate_pair(cx0, cx1, 0.13);
     const double cayley_norm_err = std::abs(std::sqrt(double(cx0) * cx0 + double(cx1) * cx1) - 1.0);
 
-    std::printf("[1/3] C++20 O(1) KV & Julietta: delta_bytes=%zu hit=%d(pos=%lld,sim=%.3f) abstain_miss=%d revoked=%d abstain_after_revoke=%d cayley_err=%.2e\n",
-                bytes_after - bytes_before, !r_hit.abstained, static_cast<long long>(r_hit.matched_pos),
-                r_hit.best_sim, r_miss.abstained, revoked, r_revoked.abstained, cayley_norm_err);
-    if (bytes_after != bytes_before || r_hit.abstained || r_hit.matched_pos != 123 ||
+    std::printf("[1/4] 4-Tok Hyperbolic Interp & NeedleVault & SBOX-8: delta_bytes=%zu interp_err=%.2e (vs centroid=%.2e) needle_ok=%d needle_revoked=%d hit=%d abstain_miss=%d cayley_err=%.2e\n",
+                bytes_after - bytes_before, max_interp_err, max_centroid_err,
+                needle_ok, needle_revoked, !r_hit.abstained, r_miss.abstained, cayley_norm_err);
+    if (bytes_after != bytes_before || max_interp_err > 1e-6 || max_interp_err >= max_centroid_err ||
+        !needle_ok || !needle_revoked || r_hit.abstained || r_hit.matched_pos != 123 ||
         !r_miss.abstained || !revoked || !r_revoked.abstained || cayley_norm_err > 1e-5) {
-        std::fprintf(stderr, "FAIL C++20 O(1) KV check!\n");
+        std::fprintf(stderr, "FAIL C++20 4-tok hyperbolic / NeedleVault / SBOX-8 check!\n");
         return 1;
     }
 
-    // 2. FP64 Cody-Waite RoPE @ 500,000,000 horizon (CPU vs CUDA 13.5 parity + 32/32 unique phases vs FP32 collapse)
+    // 2. FP64 Cody-Waite RoPE @ 500,000,000 horizon (CPU vs CUDA 13.5 parity)
     constexpr int64_t kHorizon = 500000000LL;
     constexpr uint32_t kNPos = 32;
     std::vector<int64_t> h_pos(kNPos);
@@ -235,37 +347,94 @@ int main() {
     for (size_t i = 0; i < h_cpu.size(); ++i) {
         max_rope_diff = std::max(max_rope_diff, std::abs(double(h_cpu[i]) - double(h_gpu[i])));
     }
-    std::printf("[2/3] 500M Horizon FP64 Cody-Waite RoPE: unique_fp64=%zu/32 (vs fp32=%zu/32) cpu_vs_cuda135_diff=%.3e\n",
+    std::printf("[2/4] 500M Horizon FP64 Cody-Waite RoPE: unique_fp64=%zu/32 (vs fp32=%zu/32) cpu_vs_cuda135_diff=%.3e\n",
                 uniq_fp64.size(), uniq_fp32.size(), max_rope_diff);
     if (uniq_fp64.size() != 32 || max_rope_diff > 1e-5) {
         std::fprintf(stderr, "FAIL 500M Cody-Waite RoPE check!\n");
         return 1;
     }
 
-    // 3. CUDA 13.5 Mass-Corrected Attention (+log m_r) parity + 3x GPU KV Epoch Rebase (Delta 0 B VRAM)
+    // 3. CUDA 13.5 QBox x KBox Upper-Bound Soundness Check across 64 boxes
+    constexpr uint32_t kNBoxes = 64;
+    std::vector<float> h_blo(kNBoxes * cfg.head_dim), h_bhi(kNBoxes * cfg.head_dim), h_bub_gpu(kNBoxes);
+    fill_unit(q_vec, 888);
+    for (uint32_t b = 0; b < kNBoxes; ++b) {
+        fill_unit(k_vec, b * 13 + 7);
+        fill_unit(v_vec, b * 17 + 9);
+        for (uint32_t j = 0; j < cfg.head_dim; ++j) {
+            h_blo[b * cfg.head_dim + j] = std::min(k_vec[j], v_vec[j]);
+            h_bhi[b * cfg.head_dim + j] = std::max(k_vec[j], v_vec[j]);
+        }
+    }
+    float *d_q0 = nullptr, *d_blo = nullptr, *d_bhi = nullptr, *d_bub = nullptr;
+    check_cuda(cudaMalloc(&d_q0, cfg.head_dim * sizeof(float)), "d_q0");
+    check_cuda(cudaMalloc(&d_blo, h_blo.size() * sizeof(float)), "d_blo");
+    check_cuda(cudaMalloc(&d_bhi, h_bhi.size() * sizeof(float)), "d_bhi");
+    check_cuda(cudaMalloc(&d_bub, kNBoxes * sizeof(float)), "d_bub");
+    check_cuda(cudaMemcpy(d_q0, q_vec.data(), cfg.head_dim * sizeof(float), cudaMemcpyHostToDevice), "cpy q0 ub");
+    check_cuda(cudaMemcpy(d_blo, h_blo.data(), h_blo.size() * sizeof(float), cudaMemcpyHostToDevice), "cpy blo");
+    check_cuda(cudaMemcpy(d_bhi, h_bhi.data(), h_bhi.size() * sizeof(float), cudaMemcpyHostToDevice), "cpy bhi");
+    cuda::k_qbox_kbox_ub_f32<<<1, kNBoxes>>>(d_q0, d_blo, d_bhi, d_bub, kNBoxes, cfg.head_dim);
+    check_cuda(cudaDeviceSynchronize(), "ub sync");
+    check_cuda(cudaMemcpy(h_bub_gpu.data(), d_bub, kNBoxes * sizeof(float), cudaMemcpyDeviceToHost), "cpy bub");
+
+    bool ub_sound = true;
+    double max_ub_diff = 0.0;
+    for (uint32_t b = 0; b < kNBoxes; ++b) {
+        const float cpu_ub = qbox_kbox_upper_bound(
+            q_vec.data(), 1.0, h_blo.data() + b * cfg.head_dim, h_bhi.data() + b * cfg.head_dim, cfg.head_dim);
+        max_ub_diff = std::max(max_ub_diff, std::abs(double(cpu_ub) - double(h_bub_gpu[b])));
+        float mid_dot = 0.0f;
+        for (uint32_t j = 0; j < cfg.head_dim; ++j) {
+            const float mid = 0.5f * (h_blo[b * cfg.head_dim + j] + h_bhi[b * cfg.head_dim + j]);
+            mid_dot += q_vec[j] * mid;
+        }
+        if (h_bub_gpu[b] + 1e-6f < mid_dot) ub_sound = false;
+    }
+    std::printf("[3/4] CUDA 13.5 QBox x KBox Upper Bound: sound=%d cpu_vs_cuda135_diff=%.3e\n",
+                ub_sound, max_ub_diff);
+    if (!ub_sound || max_ub_diff > 1e-5) {
+        std::fprintf(stderr, "FAIL QBox x KBox upper-bound check!\n");
+        return 1;
+    }
+
+    // 4. CUDA 13.5 4-Token Strided Hyperbolic Attention Parity + 3x GPU KV Epoch Rebase (Delta 0 B VRAM)
     const uint32_t n_slots = static_cast<uint32_t>(kv.total_slots());
     std::vector<uint32_t> h_masses(n_slots);
-    for (uint32_t i = 0; i < n_slots; ++i) h_masses[i] = kv.slots()[i].revoked ? 0u : kv.slots()[i].mass;
+    std::vector<uint8_t> h_slope(n_slots, 0);
+    for (uint32_t i = 0; i < n_slots; ++i) {
+        h_masses[i] = kv.slots()[i].revoked ? 0u : kv.slots()[i].mass;
+        h_slope[i] = (!kv.slots()[i].revoked && kv.slots()[i].has_interp_slope) ? 1u : 0u;
+    }
 
     std::vector<float> h_qrot(cfg.head_dim), h_q0(cfg.head_dim), h_att_cpu(cfg.head_dim), h_att_gpu(cfg.head_dim);
     fill_unit(h_qrot, 777);
-    kv.attend(h_qrot.data(), 4096, h_att_cpu.data());
+    kv.attend(h_qrot.data(), 4096, h_att_cpu.data(), /*include_sparse_cold=*/false);
     apply_cody_waite_rope(h_qrot.data(), h_q0.data(), cfg.head_dim, 4096 - kv.epoch_offset(), cfg.rope_theta, -1);
 
-    float *d_q0 = nullptr, *d_k = nullptr, *d_v = nullptr, *d_att = nullptr;
+    float *d_k = nullptr, *d_v = nullptr, *d_dk = nullptr, *d_dv = nullptr, *d_att = nullptr;
     uint32_t* d_m = nullptr;
+    uint8_t* d_sl = nullptr;
     const size_t kv_bytes = static_cast<size_t>(n_slots) * cfg.head_dim * sizeof(float);
-    check_cuda(cudaMalloc(&d_q0, cfg.head_dim * sizeof(float)), "d_q0");
+    const size_t tm_bytes = static_cast<size_t>(cfg.tier_m_slots) * cfg.head_dim * sizeof(float);
     check_cuda(cudaMalloc(&d_k, kv_bytes), "d_k");
     check_cuda(cudaMalloc(&d_v, kv_bytes), "d_v");
+    check_cuda(cudaMalloc(&d_dk, tm_bytes), "d_dk");
+    check_cuda(cudaMalloc(&d_dv, tm_bytes), "d_dv");
     check_cuda(cudaMalloc(&d_att, cfg.head_dim * sizeof(float)), "d_att");
     check_cuda(cudaMalloc(&d_m, n_slots * sizeof(uint32_t)), "d_m");
+    check_cuda(cudaMalloc(&d_sl, n_slots * sizeof(uint8_t)), "d_sl");
     check_cuda(cudaMemcpy(d_q0, h_q0.data(), cfg.head_dim * sizeof(float), cudaMemcpyHostToDevice), "cpy q0");
     check_cuda(cudaMemcpy(d_k, kv.k_data(), kv_bytes, cudaMemcpyHostToDevice), "cpy k");
     check_cuda(cudaMemcpy(d_v, kv.v_data(), kv_bytes, cudaMemcpyHostToDevice), "cpy v");
+    check_cuda(cudaMemcpy(d_dk, kv.dk_data(), tm_bytes, cudaMemcpyHostToDevice), "cpy dk");
+    check_cuda(cudaMemcpy(d_dv, kv.dv_data(), tm_bytes, cudaMemcpyHostToDevice), "cpy dv");
     check_cuda(cudaMemcpy(d_m, h_masses.data(), n_slots * sizeof(uint32_t), cudaMemcpyHostToDevice), "cpy m");
+    check_cuda(cudaMemcpy(d_sl, h_slope.data(), n_slots * sizeof(uint8_t), cudaMemcpyHostToDevice), "cpy sl");
 
-    cuda::k_mass_corrected_attn_f32<<<1, 128, n_slots * sizeof(float)>>>(d_q0, d_k, d_v, d_m, d_att, n_slots, cfg.head_dim);
+    cuda::k_strided4_hyperbolic_attn_f32<<<1, 128, 2 * n_slots * sizeof(float)>>>(
+        d_q0, d_k, d_v, d_dk, d_dv, d_m, d_sl, d_att,
+        n_slots, static_cast<uint32_t>(kv.tier_m_offset()), cfg.tier_m_slots, cfg.head_dim);
     check_cuda(cudaDeviceSynchronize(), "attn sync");
     check_cuda(cudaMemcpy(h_att_gpu.data(), d_att, cfg.head_dim * sizeof(float), cudaMemcpyDeviceToHost), "cpy att");
 
@@ -274,7 +443,6 @@ int main() {
         max_att_diff = std::max(max_att_diff, std::abs(double(h_att_cpu[j]) - double(h_att_gpu[j])));
     }
 
-    // 3 consecutive GPU KV Epoch Rebases (delta=3248, 6704, 9856) with Delta 0 B VRAM growth
     size_t vram_free_before = 0, vram_total = 0, vram_free_after = 0;
     check_cuda(cudaMemGetInfo(&vram_free_before, &vram_total), "meminfo before");
     for (int64_t delta : {3248LL, 6704LL, 9856LL}) {
@@ -285,16 +453,29 @@ int main() {
     check_cuda(cudaMemGetInfo(&vram_free_after, &vram_total), "meminfo after");
     const long long vram_delta = static_cast<long long>(vram_free_before) - static_cast<long long>(vram_free_after);
 
-    std::printf("[3/3] CUDA 13.5 log(m_r) Attn & 3x GPU KV Rebase: attn_diff=%.3e epoch=%lld vram_delta=%lld B\n",
+    std::printf("[4/4] CUDA 13.5 Strided-4 Hyperbolic Attn & 3x GPU Rebase: attn_diff=%.3e epoch=%lld vram_delta=%lld B\n",
                 max_att_diff, static_cast<long long>(kv.epoch_offset()), vram_delta);
 
     cudaFree(d_pos); cudaFree(d_in); cudaFree(d_out);
-    cudaFree(d_q0); cudaFree(d_k); cudaFree(d_v); cudaFree(d_att); cudaFree(d_m);
+    cudaFree(d_q0); cudaFree(d_blo); cudaFree(d_bhi); cudaFree(d_bub);
+    cudaFree(d_k); cudaFree(d_v); cudaFree(d_dk); cudaFree(d_dv);
+    cudaFree(d_att); cudaFree(d_m); cudaFree(d_sl);
 
     if (max_att_diff > 1e-5 || vram_delta != 0) {
-        std::fprintf(stderr, "FAIL CUDA 13.5 attn/rebase check!\n");
+        std::fprintf(stderr, "FAIL CUDA 13.5 hyperbolic attn/rebase check!\n");
         return 1;
     }
-    std::printf("ALL PASS (Cleanroom MIT C++20 + Julietta + CUDA 13.5 Total-O(1) Hierarchical KV)\n");
+    return 0;
+}
+
+int main() {
+    int dev_count = 0;
+    check_cuda(cudaGetDeviceCount(&dev_count), "cudaGetDeviceCount");
+    std::printf("=== Hakua Cleanroom MIT Total-O(1) Sparse KV (4-Tok Hyperbolic Interp + HKV SBOX-8 + NeedleVault) ===\n");
+    std::printf("Detected CUDA devices: %d\n", dev_count);
+    for (int d = 0; d < dev_count; ++d) {
+        if (verify_on_device(d) != 0) return 1;
+    }
+    std::printf("\nALL PASS across %d GPU(s) (Cleanroom MIT C++20 + Julietta + CUDA 13.5 Total-O(1) Sparse KV)\n", dev_count);
     return 0;
 }

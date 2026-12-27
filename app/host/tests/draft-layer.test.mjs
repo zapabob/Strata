@@ -46,7 +46,7 @@ test('withoutDraftLayer takes out --mtp, --spec-min-p and --batch-mtp and keeps 
 
 test('"Draft layer (MTP)" is a setting of the app, not frozen, and "MTP per request" is not frozen either', async () => {
   assert.ok(NATIVE_FIELDS.some(f => f.id === 'mtp' && f.type === 'boolean'));
-  assert.deepEqual(APP_OWNED_FIELDS.sort(), ['batchMtp', 'drafting', 'dsv41_effort', 'glimmer_effort', 'ling_mtp', 'ling_skip', 'mtp', 'nemo_effort', 'q4_loop', 'q4_mtp']);
+  assert.deepEqual([...APP_OWNED_FIELDS].sort(), ['batchMtp', 'drafting', 'dsv41_effort', 'dsv41_engram_corr', 'dsv41_engram_dtype', 'dsv41_shard3', 'fast_weight_anchors', 'fast_weight_kv', 'fast_weight_kv_mib', 'glimmer_effort', 'grammar_moe', 'grammar_moe_experts', 'ling_mtp', 'ling_skip', 'mtp', 'nemo_effort', 'q4_loop', 'q4_mtp']);
   const f = fixture();
   try {
     await f.native.refresh(true);

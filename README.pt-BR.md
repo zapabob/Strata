@@ -4,9 +4,11 @@
 
 Execute um modelo de IA no seu PC, faça perguntas em **Chat** e acompanhe o uso de memória e a velocidade de geração em **Monitor**. Outros aplicativos podem se conectar pela API local compatível com OpenAI ou Anthropic.
 
-[Downloads](https://github.com/zapabob/Strata/releases) · [Notas da versão v0.16.0](_docs/RELEASE_NOTES_v0.16.0.md) · [Solução de problemas](docs/TROUBLESHOOTING.md)
+[Downloads](https://github.com/zapabob/Strata/releases) · [Notas da versão v0.17.0](_docs/RELEASE_NOTES_v0.17.0.md) · [Solução de problemas](docs/TROUBLESHOOTING.md)
 
-## Novidades na v0.16.0
+## Novidades na v0.17.0
+
+- **Interpolação hiperbólica de 4 tokens + HorizonKV `SBOX-8` Sparse O(1) KV + `SalienceNeedleVault`**: Interpolação hiperbólica fechada alinhada por fase em blocos de 4 tokens (`Z_4` / `M_4`, erro de **4,41×10⁻¹⁰** vs **2,17×10⁻²** no centroide), cofre associativo O(1) de 4 vias `SalienceNeedleVault` para fatos exatos no meio do contexto e seleção esparsa de orçamento fixo `QBox × KBox` (`SBOX-8`, MIT HorizonKV) com anel frio INT8 em RAM (`ri=16`, **0 B** de crescimento de VRAM na RTX 3080 e RTX 5060 Ti).
 
 - **Sincronização 3-way completa com o upstream (`Niko1221/Strata` v0.2.44 / motor 0.1.96)**: **Hy4.1-Flash GGUF** nativo em 4 fabricantes (CUDA / HIP / Metal / SYCL, DFly2.1 + Vision, SWA ring KV 30×512, contexto 4K–1M, `--parallel`), otimizações CUDA Stage 1 e 2 para **NemoChonk GSQ-RCO** e correções de download TUI/CLI preservando todos os recursos exclusivos do Hakua.
 - **DSV4.1 Engram (N-gram) em GUI e CLI (GLM-5.4, Meta Glimmer e Qwen4)**: Integração ponta a ponta de `DeepSeek-V4.1-Flash-1214-engram-Q8_0.gguf_file` e tabelas BF16 nos motores C++, GUI (`NativeSettings`) e CLI (`--engram-dtype`, `--dsv41-shard3` / `--ngram-table`, `--engram-corr`).
@@ -15,32 +17,32 @@ Execute um modelo de IA no seu PC, faça perguntas em **Chat** e acompanhe o uso
 
 ## Escolha um pacote para Windows x64
 
-A versão para desktop v0.16.0 não é assinada. Faça backup das conversas e configurações antes de atualizar. Verifique primeiro os [requisitos de hardware](docs/AI_REFERENCE.md) e os [tamanhos dos modelos](docs/MODELS.md). Instale o driver da GPU e baixe os pesos do modelo separadamente.
+A versão para desktop v0.17.0 não é assinada. Faça backup das conversas e configurações antes de atualizar. Verifique primeiro os [requisitos de hardware](docs/AI_REFERENCE.md) e os [tamanhos dos modelos](docs/MODELS.md). Instale o driver da GPU e baixe os pesos do modelo separadamente.
 
 | Pacote | Como iniciar |
 | --- | --- |
-| `Strata-All-in-One-v0.16.0-windows-x64-cuda135.zip` | Extraia tudo em um caminho local curto, feche o Strata e execute `Start-Strata.cmd`. |
-| `Strata-0.16.0-windows-x64-setup.exe` | Execute o instalador para a sua conta do Windows e abra o Strata. |
-| `Strata-0.16.0-windows-x64-portable.zip` | Extraia para uma pasta nova e abra `Strata\strata-desktop.exe`. |
+| `Strata-All-in-One-v0.17.0-windows-x64-cuda135.zip` | Extraia tudo em um caminho local curto, feche o Strata e execute `Start-Strata.cmd`. |
+| `Strata-0.17.0-windows-x64-setup.exe` | Execute o instalador para a sua conta do Windows e abra o Strata. |
+| `Strata-0.17.0-windows-x64-portable.zip` | Extraia para uma pasta nova e abra `Strata\strata-desktop.exe`. |
 
 Antes de abrir um pacote, baixe o `SHA256SUMS` da mesma versão. No PowerShell, execute o comando correspondente na pasta de downloads e compare o valor **Hash** completo com a linha desse nome de arquivo.
 
 ```powershell
-Get-FileHash .\Strata-All-in-One-v0.16.0-windows-x64-cuda135.zip -Algorithm SHA256
-Get-FileHash .\Strata-0.16.0-windows-x64-setup.exe -Algorithm SHA256
-Get-FileHash .\Strata-0.16.0-windows-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\Strata-All-in-One-v0.17.0-windows-x64-cuda135.zip -Algorithm SHA256
+Get-FileHash .\Strata-0.17.0-windows-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Strata-0.17.0-windows-x64-portable.zip -Algorithm SHA256
 ```
 
 ## Ubuntu 24.04 x86_64
 
-Os pacotes para Ubuntu não fazem parte da versão v0.16.0; compile-os no Ubuntu 24.04 com `tools/release/build_ubuntu.py`. Um arquivo All-in-One do Ubuntu inclui a interface no navegador, Node, Control e os dois motores CUDA 13.5. Instale um driver NVIDIA compatível e baixe o arquivo e o `SHA256SUMS` da mesma versão. Execute estes comandos na pasta de downloads.
+Os pacotes para Ubuntu não fazem parte da versão v0.17.0; compile-os no Ubuntu 24.04 com `tools/release/build_ubuntu.py`. Um arquivo All-in-One do Ubuntu inclui a interface no navegador, Node, Control e os dois motores CUDA 13.5. Instale um driver NVIDIA compatível e baixe o arquivo e o `SHA256SUMS` da mesma versão. Execute estes comandos na pasta de downloads.
 
 ```sh
-archive=Strata-All-in-One-v0.16.0-ubuntu-x86_64-cuda135.tar.gz
+archive=Strata-All-in-One-v0.17.0-ubuntu-x86_64-cuda135.tar.gz
 grep -F "  $archive" SHA256SUMS | sha256sum --check --strict - &&
-mkdir strata-0.16.0 &&
-tar -xzf "$archive" -C strata-0.16.0 &&
-./strata-0.16.0/start-strata.sh
+mkdir strata-0.17.0 &&
+tar -xzf "$archive" -C strata-0.17.0 &&
+./strata-0.17.0/start-strata.sh
 ```
 
 Abra `http://127.0.0.1:8791` neste PC. Mantenha o terminal aberto enquanto usa o Strata. Pressione Ctrl+C nele para parar o servidor. Baixe o modelo separadamente.

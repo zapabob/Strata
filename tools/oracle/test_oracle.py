@@ -383,6 +383,90 @@ class OracleReferenceTests(unittest.TestCase):
             c0, c1 = cayley_rotate_pair_fp64(c0, c1, 0.13)
         self.assertLess(abs(math.hypot(c0, c1) - 1.0), 1e-12)
 
+    def test_strided4_hyperbolic_sbox8_and_needle_vault_oracle(self) -> None:
+        from tools.oracle import (
+            HierarchicalO1KvOracle,
+            apply_cody_waite_rope_fp64,
+            fit_strided4_tile_fp64,
+            mass_corrected_attention_fp64,
+            qbox_kbox_upper_bound_fp64,
+            strided4_hyperbolic_attention_fp64,
+        )
+
+        rng = np.random.default_rng(2026)
+        d = 32
+        u = np.array([-1.5, -0.5, 0.5, 1.5], dtype=np.float64)[:, None]
+
+        # 1. Exact closed-form 4-token hyperbolic tile identity vs 4 expanded linear tokens (< 1e-13)
+        mu_k1, dk1 = rng.standard_normal(d), rng.standard_normal(d) * 0.4
+        mu_v1, dv1 = rng.standard_normal(d), rng.standard_normal(d) * 0.4
+        mu_k2, dk2 = rng.standard_normal(d), rng.standard_normal(d) * 0.4
+        mu_v2, dv2 = rng.standard_normal(d), rng.standard_normal(d) * 0.4
+        k_toks = np.vstack([mu_k1 + u * dk1, mu_k2 + u * dk2])
+        v_toks = np.vstack([mu_v1 + u * dv1, mu_v2 + u * dv2])
+        f1 = fit_strided4_tile_fp64(k_toks[:4], v_toks[:4])
+        f2 = fit_strided4_tile_fp64(k_toks[4:], v_toks[4:])
+        q0 = rng.standard_normal(d)
+        exact_8 = mass_corrected_attention_fp64(q0, k_toks, v_toks, np.ones(8))
+        hyp_2 = strided4_hyperbolic_attention_fp64(
+            q0,
+            np.stack([f1[0], f2[0]]),
+            np.stack([f1[1], f2[1]]),
+            np.stack([f1[2], f2[2]]),
+            np.stack([f1[3], f2[3]]),
+            np.array([4.0, 4.0]),
+        )
+        centroid_2 = mass_corrected_attention_fp64(
+            q0, np.stack([f1[0], f2[0]]), np.stack([f1[2], f2[2]]), np.array([4.0, 4.0])
+        )
+        self.assertLess(float(np.max(np.abs(exact_8 - hyp_2))), 1e-13)
+        self.assertGreater(float(np.max(np.abs(exact_8 - centroid_2))), 1e-2)
+
+        # 2. QBox x KBox upper-bound soundness across 64 random points inside box
+        k_lo, k_hi = f1[4], f1[5]
+        ub = qbox_kbox_upper_bound_fp64(q0, k_lo, k_hi)
+        for _ in range(64):
+            alpha_mix = rng.uniform(0.0, 1.0, size=d)
+            k_in = k_lo + alpha_mix * (k_hi - k_lo)
+            self.assertGreaterEqual(ub + 1e-12, float(q0 @ k_in))
+
+        # 3. End-to-end HierarchicalO1KvOracle: SalienceNeedleVault + SBOX-8 cold recall + tombstoning
+        oracle = HierarchicalO1KvOracle(
+            head_dim=d,
+            sink_slots=4,
+            window_slots=8,
+            tier_m_slots=4,
+            needle_vault_slots=16,
+            cold_tile_slots=32,
+            sparse_cold_budget=4,
+            refresh_interval=16,
+        )
+        needle_k0 = rng.standard_normal(d)
+        needle_v = rng.standard_normal(d) * 5.0
+        for pos in range(180):
+            if pos == 25:
+                k_rot = apply_cody_waite_rope_fp64(needle_k0, pos, sign=+1)
+                oracle.ingest(pos, k_rot, needle_v, key_id=0xBEEF, salience=0.95)
+            else:
+                k_rot = apply_cody_waite_rope_fp64(rng.standard_normal(d) * 0.2, pos, sign=+1)
+                oracle.ingest(pos, k_rot, rng.standard_normal(d) * 0.2)
+
+        recalled = oracle.needle_vault.recall_o1(0xBEEF)
+        self.assertIsNotNone(recalled)
+        assert recalled is not None
+        self.assertEqual(recalled["pos"], 25)
+        self.assertLess(float(np.max(np.abs(recalled["v"] - needle_v))), 1e-12)
+
+        q_rot = apply_cody_waite_rope_fp64(needle_k0 * 4.0, 180, sign=+1)
+        out_with_vault = oracle.attend(q_rot, 180, include_sparse_cold=True)
+        cos_needle = float(out_with_vault @ needle_v) / (
+            float(np.linalg.norm(out_with_vault)) * float(np.linalg.norm(needle_v)) + 1e-12
+        )
+        self.assertGreater(cos_needle, 0.90)
+
+        oracle.tombstone_range(20, 30)
+        self.assertIsNone(oracle.needle_vault.recall_o1(0xBEEF))
+
     def test_cli_selftest_and_commands(self) -> None:
         self.assertTrue(run_selftest()["ok"])
         buf = io.StringIO()
