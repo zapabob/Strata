@@ -8,10 +8,11 @@
 
 ## v0.16.0 の主な変更点
 
-- **非対称マルチ GPU 安定化修正（全エンジン横断）**: 先頭 GPU（論理デバイス 0）をプライマリに使う全エンジン（**Muse-Glimmer**・**DeepSeek-V4.1**・**Qwen4**・**GLM-5.4**・**Universal**）について、`server.py:ordered_gpus` で最大 VRAM の GPU を自動的に先頭配置するよう修正しました（**Flash-Next** の末尾プライマリ規約や明示的な `--layer-split`/`--peer-device` は維持）。RTX 3080 10 GB + RTX 5060 Ti 16 GB のような非対称構成での起動時 VRAM OOM クラッシュを解消します。
-- **Unsloth `DeepSeek-V4.1-Flash-1214-engram-Q8_0.gguf_file` 結線（Muse-Glimmer & Qwen4）**: 既存の `NvmeQ8RowCache`（`per_layer_token_embd.weight`, Q8_0, L1 `@192` + L14 `@104449677888`）との 1 バイト一致を確認し、`.gguf_file` 自動検出と `strata-glimmer` / `strata-q4-lite` 両エンジンへの結線を完了しました。
-- **GUI・CLI の一気通貫結線**: **DSV4.1 Engram ブリッジ**・**Grammar MoE**・**クリーンルーム O(1) Fast-Weight KV-Cache + Fail-Closed SPILL** をデスクトップ GUI（`NATIVE_FIELDS`）および CLI（`strata launch` → `LaunchSettings` → `runner.py`）の双方へ完全結線しました。
-- **ドラフト制御＆ダウンロード安定化修正**: `muse_kind.py` で `drafting: off` 時に `--draft` を確実に除去するよう修正し、`setup.py:event()` にスレッドロック＋`OSError` 保護を追加して Windows の並列ダウンロード途中クラッシュ（`Errno 22 Invalid argument`）を解消しました。
+- **公式上流（`Niko1221/Strata` v0.2.44 / engine 0.1.96）との完全 3-way マージ**: 4 ベンダー対応 **Hy4.1-Flash GGUF**（CUDA / HIP / Metal / SYCL、DFly2.1 + Vision、30×512 SWA リング KV、4K–1M コンテキスト、`--parallel`）、**NemoChonk GSQ-RCO** CUDA Stage 1 & 2 最適化、TUI/CLI ダウンロード修正を取り込みつつ、Hakua 独自機能を完全維持して公式 API へ追従しました。
+- **DSV4.1 Engram（N-gram）の GUI・CLI 一気通貫結線（GLM-5.4 / Meta Glimmer / Qwen4）**: `DeepSeek-V4.1-Flash-1214-engram-Q8_0.gguf_file` および BF16 Engram テーブルを **GLM-5.4**（`strata-glm54`）・**Meta Glimmer / Muse-Glimmer**（`strata-glimmer`）・**Qwen4** へ C++ エンジン・デスクトップ GUI（`NativeSettings`）・CLI（`--engram-dtype` / `--dsv41-shard3` / `--ngram-table` / `--engram-corr`）のすべてで結線しました。
+- **O(1) 検索＋プレフィル読み出し隠蔽**: 4-way セットアソシアティブ厳密 O(1) 固定容量キャッシュ＋常駐ワーカースレッド＋非ブロッキング CUDA H2D ストリーム（`engine/include/strata/core/o1_prefill_engram.hpp`）を実装し、Layer 0 プレフィル GEMM の裏で Engram 読み出しレイテンシを **100.0% 隠蔽**（露出待ち **0 µs**・ウォーム O(1) ヒット **512/512**・ビット完全一致を RTX 3080 / RTX 5060 Ti 実機で確認）。
+- **クリーンルーム MIT CUDA 13.5 / C++20 ツール群＆改定 Oracle GGUF（`tools/`）**: RTX 3080 (`sm_86`) ソフトウェア **MXFP4 / NVFP4** 推論層（Decode GEMV **201.5 / 279.1 GB/s**・Prefill **69.9 TFLOPS**）、1-SM **GPU Soft-MCU**（**6.92×〜8.09×** 高速化）、**厳密 Total-O(1) 階層 KV**、RTX 3080 FP16-accum **105.8 TFLOPS**＋L2 永続ウィンドウ（**1472.7 GB/s**）、および `MXFP4`/`NVFP4`/`Engram`/`O1-prefill` 対応の改定 **Oracle GGUF** を収録。
+- **非対称マルチ GPU＆ダウンロード安定化**: 先頭 GPU プライマリ系エンジンの最大 VRAM 自動先頭配置、`drafting: off` 時の `--draft` 除去、Windows 並列ダウンロード時のスレッドロック保護を継続搭載。
 
 ## Windows x64 版の選び方
 

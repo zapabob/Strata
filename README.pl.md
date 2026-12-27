@@ -6,18 +6,27 @@ Uruchom model AI na swoim PC, zadawaj pytania w **Chat** i obserwuj użycie pami
 
 [Pobieranie](https://github.com/zapabob/Strata/releases) · [Informacje o wydaniu v0.16.0](_docs/RELEASE_NOTES_v0.16.0.md) · [Rozwiązywanie problemów](docs/TROUBLESHOOTING.md)
 
+## Nowości w v0.16.0
+
+- **Pełna 3-stronna synchronizacja z upstream (`Niko1221/Strata` v0.2.44 / silnik 0.1.96)**: Natywny **Hy4.1-Flash GGUF** dla 4 producentów (CUDA / HIP / Metal / SYCL, DFly2.1 + Vision, 30×512 SWA ring KV, kontekst 4K–1M, `--parallel`), optymalizacje CUDA Stage 1 i 2 dla **NemoChonk GSQ-RCO** oraz poprawki pobierania TUI/CLI przy pełnym zachowaniu funkcji Hakua.
+- **DSV4.1 Engram (N-gram) w GUI i CLI (GLM-5.4, Meta Glimmer i Qwen4)**: Pełne podpięcie `DeepSeek-V4.1-Flash-1214-engram-Q8_0.gguf_file` oraz tabel BF16 w silnikach C++, GUI (`NativeSettings`) i CLI (`--engram-dtype`, `--dsv41-shard3` / `--ngram-table`, `--engram-corr`).
+- **Wyszukiwanie O(1) + ukrywanie odczytu w Prefill**: 4-drożna pamięć podręczna O(1) + stały wątek roboczy + nieblokujący strumień CUDA H2D ukrywają **100,0%** opóźnienia odczytu Engram za GEMM warstwy 0 (**0 µs** oczekiwania, **512/512** trafień, zgodność co do bitu na RTX 3080 i RTX 5060 Ti).
+- **Cleanroom MIT CUDA 13.5 / C++20 i Oracle GGUF (`tools/`)**: Warstwa programowa **MXFP4/NVFP4** dla RTX 3080 (`sm_86`) (**201,5 / 279,1 GB/s** Decode, **69,9 TFLOPS** Prefill), **GPU Soft-MCU** (**6,92×–8,09×**), **Hierarchical O(1) KV**, RTX 3080 FP16-accum (**105,8 TFLOPS**) i zaktualizowany **Oracle GGUF**.
+
 ## Wybór pakietu dla Windows x64
 
 Wersja desktopowa v0.16.0 nie jest podpisana. Przed aktualizacją wykonaj kopię rozmów i ustawień. Najpierw sprawdź [wymagania sprzętowe](docs/AI_REFERENCE.md) i [rozmiary modeli](docs/MODELS.md). Sterownik GPU i wagi modeli pobierane są osobno.
 
 | Pakiet | Uruchomienie |
 | --- | --- |
+| `Strata-All-in-One-v0.16.0-windows-x64-cuda135.zip` | Rozpakuj wszystko do krótkiej ścieżki lokalnej, zamknij Strata i uruchom `Start-Strata.cmd`. |
 | `Strata-0.16.0-windows-x64-setup.exe` | Uruchom instalator dla swojego konta Windows, a następnie otwórz Strata. |
 | `Strata-0.16.0-windows-x64-portable.zip` | Rozpakuj do nowego folderu i otwórz `Strata\strata-desktop.exe`. |
 
 Przed otwarciem pakietu pobierz `SHA256SUMS` z tego samego wydania. W folderze pobranych plików uruchom w PowerShell odpowiednie polecenie i porównaj całą wartość **Hash** z wpisem dla tej nazwy pliku.
 
 ```powershell
+Get-FileHash .\Strata-All-in-One-v0.16.0-windows-x64-cuda135.zip -Algorithm SHA256
 Get-FileHash .\Strata-0.16.0-windows-x64-setup.exe -Algorithm SHA256
 Get-FileHash .\Strata-0.16.0-windows-x64-portable.zip -Algorithm SHA256
 ```

@@ -6,18 +6,27 @@ Führe ein KI-Modell auf deinem PC aus, stelle Fragen in **Chat** und beobachte 
 
 [Downloads](https://github.com/zapabob/Strata/releases) · [Versionshinweise zu v0.16.0](_docs/RELEASE_NOTES_v0.16.0.md) · [Fehlerbehebung](docs/TROUBLESHOOTING.md)
 
+## Neu in v0.16.0
+
+- **Vollständiger 3-Way-Upstream-Sync (`Niko1221/Strata` v0.2.44 / Engine 0.1.96)**: Natives 4-Vendor-**Hy4.1-Flash GGUF** (CUDA / HIP / Metal / SYCL, DFly2.1 + Vision, 30×512 SWA-Ring-KV, 4K–1M Kontext, `--parallel`), **NemoChonk GSQ-RCO** CUDA Stage 1 & 2 Optimierungen und TUI/CLI-Download-Fixes bei vollem Erhalt aller Hakua-Funktionen.
+- **DSV4.1 Engram (N-gram) GUI & CLI (GLM-5.4, Meta Glimmer & Qwen4)**: End-to-End-Anbindung von `DeepSeek-V4.1-Flash-1214-engram-Q8_0.gguf_file` und BF16-Engram-Tabellen in C++-Runner, Desktop-GUI (`NativeSettings`) und CLI (`--engram-dtype`, `--dsv41-shard3` / `--ngram-table`, `--engram-corr`).
+- **O(1)-Suche + Prefill-Latenzverdeckung**: 4-Way-Set-Associative-O(1)-Cache + persistenter Worker + Non-Blocking-CUDA-H2D-Stream verdecken **100,0 %** der Engram-Leselatenz hinter Layer-0-Prefill-GEMMs (**0 µs** Wartezeit, **512/512** Warm-Hits, bitexakt auf RTX 3080 & RTX 5060 Ti).
+- **Cleanroom-MIT CUDA 13.5 / C++20 & Oracle GGUF (`tools/`)**: RTX 3080 (`sm_86`) Software-**MXFP4/NVFP4** (**201,5 / 279,1 GB/s** Decode, **69,9 TFLOPS** Prefill), 1-SM **GPU Soft-MCU** (**6,92×–8,09×**), **Total-O(1) Hierarchical KV**, RTX 3080 FP16-Accum (**105,8 TFLOPS**) und überarbeitetes **Oracle GGUF**.
+
 ## Windows-x64-Paket auswählen
 
 Die Desktop-Version v0.16.0 ist nicht signiert. Sichere Chats und Einstellungen vor dem Update. Prüfe zuerst die [Hardwareanforderungen](docs/AI_REFERENCE.md) und [Modellgrößen](docs/MODELS.md). GPU-Treiber und Modellgewichte werden separat heruntergeladen.
 
 | Paket | Start |
 | --- | --- |
+| `Strata-All-in-One-v0.16.0-windows-x64-cuda135.zip` | Alles in einen kurzen lokalen Pfad entpacken, Strata schließen und `Start-Strata.cmd` starten. |
 | `Strata-0.16.0-windows-x64-setup.exe` | Das Installationsprogramm für dein Windows-Konto ausführen und Strata öffnen. |
 | `Strata-0.16.0-windows-x64-portable.zip` | In einen neuen Ordner entpacken und `Strata\strata-desktop.exe` öffnen. |
 
 Lade vor dem Öffnen eines Pakets `SHA256SUMS` aus derselben Veröffentlichung herunter. Führe in PowerShell den passenden Befehl im Downloadordner aus und vergleiche den gesamten **Hash**-Wert mit dem Eintrag für diesen Dateinamen.
 
 ```powershell
+Get-FileHash .\Strata-All-in-One-v0.16.0-windows-x64-cuda135.zip -Algorithm SHA256
 Get-FileHash .\Strata-0.16.0-windows-x64-setup.exe -Algorithm SHA256
 Get-FileHash .\Strata-0.16.0-windows-x64-portable.zip -Algorithm SHA256
 ```

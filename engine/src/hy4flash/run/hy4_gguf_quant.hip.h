@@ -1166,10 +1166,12 @@ __global__ void __launch_bounds__(256) k_moe_gu_gguf_dec(const uint8_t* __restri
     memcpy(&body_off, ex_raw + (size_t)e * 16, 8);
     gu_code = ex_raw[(size_t)e * 16 + 12];
     __shared__ uint4 xs[MT * 192];
+#if defined(__HIP_PLATFORM_AMD__)
     __shared__ uint64_t s_iq2[256];
     __shared__ uint32_t s_iq3[256];
     if (gu_code == FMT_G_IQ2_XXS) s_iq2[threadIdx.x] = gqtab::iq2xxs_grid[threadIdx.x];
     else if (gu_code == FMT_G_IQ3_XXS) s_iq3[threadIdx.x] = gqtab::iq3xxs_grid[threadIdx.x];
+#endif
     for (int i = threadIdx.x; i < MT * 192; i += 256) {
         const int m = i / 192, c = i - m * 192;
         uint4 v = make_uint4(0u, 0u, 0u, 0u);
@@ -1186,8 +1188,13 @@ __global__ void __launch_bounds__(256) k_moe_gu_gguf_dec(const uint8_t* __restri
         xs[i] = v;
     }
     __syncthreads();
+#if defined(__HIP_PLATFORM_AMD__)
     const uint64_t* iq2p = (gu_code == FMT_G_IQ2_XXS) ? s_iq2 : nullptr;
     const uint32_t* iq3p = (gu_code == FMT_G_IQ3_XXS) ? s_iq3 : nullptr;
+#else
+    const uint64_t* iq2p = nullptr;
+    const uint32_t* iq3p = nullptr;
+#endif
     const int wave = threadIdx.x >> 5, lane = threadIdx.x & 31;
     const int r = blockIdx.x * 8 + wave;
     const size_t rb = gguf_row_bytes(gu_code, 1536);
@@ -1232,17 +1239,24 @@ __global__ void __launch_bounds__(256) k_moe_dn_gguf_dec(const uint8_t* __restri
     memcpy(&dn_off, ex_raw + (size_t)e * 16 + 8, 4);
     dn_code = ex_raw[(size_t)e * 16 + 13];
     __shared__ uint4 xs[MT * 192];
+#if defined(__HIP_PLATFORM_AMD__)
     __shared__ uint64_t s_iq2[256];
     __shared__ uint32_t s_iq3[256];
     if (dn_code == FMT_G_IQ2_XXS) s_iq2[threadIdx.x] = gqtab::iq2xxs_grid[threadIdx.x];
     else if (dn_code == FMT_G_IQ3_XXS) s_iq3[threadIdx.x] = gqtab::iq3xxs_grid[threadIdx.x];
+#endif
     for (int i = threadIdx.x; i < MT * 192; i += 256) {
         const int m = i / 192, c = i - m * 192;
         xs[i] = (m < n) ? *(const uint4*)(h2 + (size_t)(base + m) * 1536 + c * 8) : make_uint4(0u, 0u, 0u, 0u);
     }
     __syncthreads();
+#if defined(__HIP_PLATFORM_AMD__)
     const uint64_t* iq2p = (dn_code == FMT_G_IQ2_XXS) ? s_iq2 : nullptr;
     const uint32_t* iq3p = (dn_code == FMT_G_IQ3_XXS) ? s_iq3 : nullptr;
+#else
+    const uint64_t* iq2p = nullptr;
+    const uint32_t* iq3p = nullptr;
+#endif
     const int wave = threadIdx.x >> 5, lane = threadIdx.x & 31;
     const int r0 = (blockIdx.x * 8 + wave) * 2;
     const size_t rb = gguf_row_bytes(dn_code, 1536);

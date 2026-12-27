@@ -6,18 +6,27 @@
 
 [下载](https://github.com/zapabob/Strata/releases) · [v0.16.0 发布说明](_docs/RELEASE_NOTES_v0.16.0.md) · [故障排查](docs/TROUBLESHOOTING.md)
 
+## v0.16.0 更新亮点
+
+- **完整三方合并上游 (`Niko1221/Strata` v0.2.44 / 引擎 0.1.96)**：集成全平台原生 **Hy4.1-Flash GGUF**（CUDA / HIP / Metal / SYCL、DFly2.1 + Vision、30×512 SWA 环形 KV、4K–1M 上下文、`--parallel`）、**NemoChonk GSQ-RCO** CUDA Stage 1 & 2 优化及 TUI/CLI 下载修复，同时完整保留 Hakua 全部自研特性并对齐上游 API。
+- **DSV4.1 Engram (N-gram) 全链路 GUI & CLI 接线（GLM-5.4 / Meta Glimmer / Qwen4）**：将 `DeepSeek-V4.1-Flash-1214-engram-Q8_0.gguf_file` 与 BF16 Engram 表端到端接入 C++ 引擎、桌面 GUI（`NativeSettings`）及 CLI（`--engram-dtype`、`--dsv41-shard3` / `--ngram-table`、`--engram-corr`）。
+- **O(1) 检索 + Prefill 阶段读取延迟隐藏**：4 路组相联严格 O(1) 有界缓存 + 常驻工作线程 + 非阻塞 CUDA H2D 流将 Engram 读取延迟 **100.0%** 隐藏于 Layer 0 Prefill GEMM 之后（暴露等待 **0 µs**，热缓存 **512/512** 命中，RTX 3080 与 RTX 5060 Ti 实测逐比特一致）。
+- **Cleanroom MIT CUDA 13.5 / C++20 工具集与新版 Oracle GGUF (`tools/`)**：新增 RTX 3080 (`sm_86`) 软件 **MXFP4/NVFP4** 推理层（Decode **201.5 / 279.1 GB/s**，Prefill **69.9 TFLOPS**）、1-SM **GPU Soft-MCU**（**6.92×–8.09×** 加速）、**Total-O(1) 分层 KV**、RTX 3080 FP16-accum **105.8 TFLOPS** 及改版 **Oracle GGUF**。
+
 ## 选择 Windows x64 安装包
 
 v0.16.0 桌面版未签名。更新前请备份聊天记录和设置。请先查阅[硬件要求](docs/AI_REFERENCE.md)和[模型大小](docs/MODELS.md)。GPU 驱动与模型权重需单独安装和下载。
 
 | 安装包 | 启动方式 |
 | --- | --- |
+| `Strata-All-in-One-v0.16.0-windows-x64-cuda135.zip` | 解压到较短的本地路径，关闭正在运行的 Strata，运行 `Start-Strata.cmd`。 |
 | `Strata-0.16.0-windows-x64-setup.exe` | 为当前 Windows 账户运行安装程序，然后打开 Strata。 |
 | `Strata-0.16.0-windows-x64-portable.zip` | 解压到新文件夹，打开 `Strata\strata-desktop.exe`。 |
 
 打开安装包前，请从同一版本下载 `SHA256SUMS`。在下载文件夹中打开 PowerShell，运行对应的命令，并将完整的 **Hash** 值与同名文件条目核对。
 
 ```powershell
+Get-FileHash .\Strata-All-in-One-v0.16.0-windows-x64-cuda135.zip -Algorithm SHA256
 Get-FileHash .\Strata-0.16.0-windows-x64-setup.exe -Algorithm SHA256
 Get-FileHash .\Strata-0.16.0-windows-x64-portable.zip -Algorithm SHA256
 ```
