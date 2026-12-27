@@ -770,12 +770,18 @@ int run(int argc, char** argv) {
             (void)dt;
             placement_flags = true;
         } else if (a == "--fast-weight-kv") {
-            o1_kv.mode = strata::core::parse_o1_kv_mode(next("--fast-weight-kv").c_str(), o1_kv.mode);
+            const char* v = next("--fast-weight-kv");
+            if (!v || !*v) return 2;
+            o1_kv.mode = strata::core::parse_o1_kv_mode(v, o1_kv.mode);
         } else if (a == "--fast-weight-kv-mib") {
-            const long v = std::atol(next("--fast-weight-kv-mib").c_str());
+            const char* s = next("--fast-weight-kv-mib");
+            if (!s || !*s) return 2;
+            const long v = std::atol(s);
             if (v >= 4 && v <= 65536) o1_kv.budget_mib = static_cast<uint32_t>(v);
         } else if (a == "--fast-weight-anchors") {
-            const long v = std::atol(next("--fast-weight-anchors").c_str());
+            const char* s = next("--fast-weight-anchors");
+            if (!s || !*s) return 2;
+            const long v = std::atol(s);
             if (v >= 0 && v <= 4096) o1_kv.anchors = static_cast<uint32_t>(v);
         } else if (a == "--julietta-draft") {
             placement.julietta_draft = next("--julietta-draft");

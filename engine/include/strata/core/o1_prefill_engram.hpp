@@ -58,13 +58,19 @@ class O1RowCache {
 public:
     static constexpr size_t kWays = 4;
 
+    static constexpr size_t sanitize_slots(size_t n) noexcept {
+        size_t s = 4;
+        while (s < n && s < (size_t(1) << 30)) s <<= 1;
+        return s;
+    }
+
     O1RowCache(size_t total_slots_pow2, size_t row_bytes)
-        : num_sets_(total_slots_pow2 / kWays),
-          set_mask_((total_slots_pow2 / kWays) - 1),
+        : num_sets_(sanitize_slots(total_slots_pow2) / kWays),
+          set_mask_((sanitize_slots(total_slots_pow2) / kWays) - 1),
           row_bytes_(row_bytes),
-          tags_(total_slots_pow2, kEmptyTag),
-          rr_(total_slots_pow2 / kWays, 0),
-          data_(total_slots_pow2 * row_bytes, 0) {}
+          tags_(sanitize_slots(total_slots_pow2), kEmptyTag),
+          rr_(sanitize_slots(total_slots_pow2) / kWays, 0),
+          data_(sanitize_slots(total_slots_pow2) * row_bytes, 0) {}
 
     // O(1) lookup: checks exactly 4 fixed ways in one cache line
     const uint8_t* find_o1(uint64_t key) const noexcept {
