@@ -82,6 +82,16 @@ def engine_args(cfg: dict, exe: str | None = None, *, announce: bool = True) -> 
     if cfg.get("ui_vision_enabled") is False:
         from serve.server_parts.http_api import strip_vision_flags
         args = strip_vision_flags(args)
+    if str(cfg.get("drafting") or "").strip().lower() == "off" or cfg.get("mtp") is False:
+        stripped: list[str] = []
+        i = 0
+        while i < len(args):
+            if args[i] == "--draft":
+                i += 2 if i + 1 < len(args) and not str(args[i + 1]).startswith("--") else 1
+                continue
+            stripped.append(args[i])
+            i += 1
+        args = stripped
     from strata_control.engram_bridge import engram_bridge_args
     from serve.grammar_moe import grammar_moe_args
     args.extend(engram_bridge_args({**cfg, "args": args}, family="glimmer"))
