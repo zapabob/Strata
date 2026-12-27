@@ -40,6 +40,12 @@ from .engines_extra import (
     universal_block_forward,
 )
 from .flash_attention4 import apply_rope, attention_exact_fp64, flash_attention4_forward
+from .hierarchical_o1_kv_ref import (
+    apply_cody_waite_rope_fp64,
+    cayley_rotate_pair_fp64,
+    dual_abstention_recall_fp64,
+    mass_corrected_attention_fp64,
+)
 from .gsq_rco import (
     dequantize_gsq,
     gsq_rco_tensor_plan,
@@ -207,6 +213,29 @@ def run_selftest() -> dict[str, Any]:
         ),
         "spin8_max_err": float(np.max(np.abs(kv - kv_rec))),
         "parity_gate_kld": gate.kld,
+    }
+
+    # 10. Strict Total-O(1) Hierarchical KV + FP64 Cody-Waite RoPE + log(m_r) Attn + Dual Abstention + Julietta Cayley
+    x_cw = np.array([1.0, 0.0] * 16, dtype=np.float64)
+    cw_phases = {round(float(apply_cody_waite_rope_fp64(x_cw, 500_000_000 + r, theta=1_000_000.0)[0]), 6) for r in range(32)}
+    cw_rt = float(np.max(np.abs(apply_cody_waite_rope_fp64(apply_cody_waite_rope_fp64(x_cw, 500_000_000, sign=+1), 500_000_000, sign=-1) - x_cw)))
+    q0_m, ka_m, va_m, kb_m, vb_m = rng.standard_normal(16), rng.standard_normal(16), rng.standard_normal(16), rng.standard_normal(16), rng.standard_normal(16)
+    m_exp = mass_corrected_attention_fp64(q0_m, np.stack([ka_m] * 4 + [kb_m]), np.stack([va_m] * 4 + [vb_m]), np.ones(5))
+    m_mrg = mass_corrected_attention_fp64(q0_m, np.stack([ka_m, kb_m]), np.stack([va_m, vb_m]), np.array([4.0, 1.0]))
+    mass_err = float(np.max(np.abs(m_exp - m_mrg)))
+    anc = np.eye(8, dtype=np.float64)[:3]
+    rec_ok = not dual_abstention_recall_fp64(anc[1], anc, np.array([True, True, True])).abstained
+    rec_rev = dual_abstention_recall_fp64(anc[1], anc, np.array([True, False, True])).abstained
+    cx0, cx1 = 0.6, 0.8
+    for _ in range(500):
+        cx0, cx1 = cayley_rotate_pair_fp64(cx0, cx1, 0.13)
+    cayley_err = abs((cx0 * cx0 + cx1 * cx1) ** 0.5 - 1.0)
+    results["hierarchical_o1_kv"] = {
+        "ok": len(cw_phases) == 32 and cw_rt < 1e-12 and mass_err < 1e-12 and rec_ok and rec_rev and cayley_err < 1e-12,
+        "cody_waite_500m_unique_phases": len(cw_phases),
+        "cody_waite_roundtrip_err": cw_rt,
+        "log_mass_attn_err": mass_err,
+        "julietta_cayley_norm_err": cayley_err,
     }
 
     all_ok = all(v["ok"] for v in results.values())

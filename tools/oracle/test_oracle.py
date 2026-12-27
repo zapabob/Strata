@@ -339,6 +339,50 @@ class OracleReferenceTests(unittest.TestCase):
         self.assertTrue(rep["tokenizer_match"])
         self.assertEqual(select_quant_tolerance(1.75).tier, "ultra-low-bit (<2 bpw)")
 
+    def test_hierarchical_o1_kv_cody_waite_and_abstention_oracle(self) -> None:
+        import math
+        from tools.oracle import (
+            apply_cody_waite_rope_fp64,
+            cayley_rotate_pair_fp64,
+            dual_abstention_recall_fp64,
+            mass_corrected_attention_fp64,
+        )
+        # 1. 500M horizon FP64 Cody-Waite RoPE: 32/32 distinct phases & exact roundtrip
+        x = np.array([1.0, 0.0] * 16, dtype=np.float64)
+        phases = set()
+        for r in range(32):
+            pos = 500_000_000 + r
+            rot = apply_cody_waite_rope_fp64(x, pos, theta=1_000_000.0, sign=+1)
+            back = apply_cody_waite_rope_fp64(rot, pos, theta=1_000_000.0, sign=-1)
+            self.assertLess(float(np.max(np.abs(back - x))), 1e-12)
+            phases.add(round(float(rot[0]), 6))
+        self.assertEqual(len(phases), 32)
+
+        # 2. +log(m_r) mass-corrected attention matches repeated unmerged tokens exactly
+        rng = np.random.default_rng(7)
+        q0 = rng.standard_normal(16)
+        k_a, v_a = rng.standard_normal(16), rng.standard_normal(16)
+        k_b, v_b = rng.standard_normal(16), rng.standard_normal(16)
+        expanded = mass_corrected_attention_fp64(
+            q0, np.stack([k_a, k_a, k_a, k_a, k_b]), np.stack([v_a, v_a, v_a, v_a, v_b]), np.ones(5)
+        )
+        merged = mass_corrected_attention_fp64(
+            q0, np.stack([k_a, k_b]), np.stack([v_a, v_b]), np.array([4.0, 1.0])
+        )
+        self.assertLess(float(np.max(np.abs(expanded - merged))), 1e-12)
+
+        # 3. Dual Abstention Gate & Julietta Cayley norm preservation
+        anchors = np.eye(8, dtype=np.float64)[:3]
+        hit = dual_abstention_recall_fp64(anchors[1], anchors, np.array([True, True, True]))
+        self.assertFalse(hit.abstained)
+        self.assertEqual(hit.matched_index, 1)
+        revoked = dual_abstention_recall_fp64(anchors[1], anchors, np.array([True, False, True]))
+        self.assertTrue(revoked.abstained)
+        c0, c1 = 0.6, 0.8
+        for _ in range(500):
+            c0, c1 = cayley_rotate_pair_fp64(c0, c1, 0.13)
+        self.assertLess(abs(math.hypot(c0, c1) - 1.0), 1e-12)
+
     def test_cli_selftest_and_commands(self) -> None:
         self.assertTrue(run_selftest()["ok"])
         buf = io.StringIO()

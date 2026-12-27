@@ -154,4 +154,42 @@ inline std::vector<double> sinkhorn_knopp(std::span<const double> log_m, size_t 
     return m;
 }
 
+// Dual Abstention Gate for Total-O(1) Hierarchical KV Tier-D anchor recall.
+struct DualAbstentionResult {
+    bool abstained = true;
+    int32_t matched_index = -1;
+    double best_sim = -1.0;
+    double margin = 0.0;
+};
+
+inline DualAbstentionResult dual_abstention_recall(
+    std::span<const double> q,
+    std::span<const double> keys,
+    std::span<const uint8_t> active,
+    size_t d,
+    double sim_floor = 0.28,
+    double margin_floor = 0.04) {
+    const size_t n = active.size();
+    double qn2 = 0.0;
+    for (double x : q) qn2 += x * x;
+    const double qn = std::sqrt(qn2) + 1e-12;
+    double b1 = -2.0, b2 = -2.0;
+    int32_t bi = -1;
+    for (size_t i = 0; i < n; ++i) {
+        if (!active[i]) continue;
+        double dot = 0.0, kn2 = 0.0;
+        for (size_t j = 0; j < d; ++j) {
+            dot += q[j] * keys[i * d + j];
+            kn2 += keys[i * d + j] * keys[i * d + j];
+        }
+        const double sim = dot / (qn * (std::sqrt(kn2) + 1e-12));
+        if (sim > b1) { b2 = b1; b1 = sim; bi = static_cast<int32_t>(i); }
+        else if (sim > b2) { b2 = sim; }
+    }
+    if (bi < 0) return {};
+    const double margin = (b2 > -1.5) ? (b1 - b2) : b1;
+    const bool abstained = !(b1 >= sim_floor && margin >= margin_floor);
+    return {abstained, abstained ? -1 : bi, b1, margin};
+}
+
 } // namespace strata::oracle

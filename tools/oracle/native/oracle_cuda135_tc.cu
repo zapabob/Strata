@@ -143,6 +143,27 @@ __global__ void k_dsa_lightning_indexer(
     out_scores[s] = sum;
 }
 
+// 5. CUDA 13.5 FP64 Cody-Waite RoPE (500M horizon) + log(m_r) Mass-Corrected Attention
+__global__ void k_oracle_cody_waite_rope_f32(
+    const float* __restrict__ in_v, float* __restrict__ out_v,
+    int d, int64_t pos, double theta, int sign) {
+    const int pair = threadIdx.x;
+    if (pair >= (d >> 1)) return;
+    constexpr double kTwoPiHi = 6.28318530717958623200;
+    constexpr double kTwoPiLo = 2.44929359829470641357e-16;
+    const double inv_f = pow(theta, -2.0 * static_cast<double>(pair) / static_cast<double>(d));
+    const double ang = static_cast<double>(pos) * inv_f;
+    const double k = rint(ang / kTwoPiHi);
+    const double rem = (ang - k * kTwoPiHi) - k * kTwoPiLo;
+    double s = 0.0, c = 1.0;
+    sincos(rem, &s, &c);
+    if (sign < 0) s = -s;
+    const double x0 = static_cast<double>(in_v[2 * pair]);
+    const double x1 = static_cast<double>(in_v[2 * pair + 1]);
+    out_v[2 * pair]     = static_cast<float>(x0 * c - x1 * s);
+    out_v[2 * pair + 1] = static_cast<float>(x0 * s + x1 * c);
+}
+
 static int verify_device(int dev) {
     CUDA_CHECK(cudaSetDevice(dev));
     cudaDeviceProp prop{};
@@ -283,11 +304,29 @@ static int verify_device(int dev) {
     for (int s = 0; s < TL; ++s) dsa_err = std::max(dsa_err, std::fabs(refIdx[s] - static_cast<double>(gpuIdx[s])));
     cudaFree(dQi); cudaFree(dKi); cudaFree(dWi); cudaFree(dIdx);
 
+    // --- Test 5: CUDA 13.5 FP64 Cody-Waite RoPE @ 500M horizon vs C11 FP64 ---
+    constexpr int CW_D = 64;
+    constexpr int64_t CW_POS = 500000000LL;
+    std::vector<double> hCwInD(CW_D), hCwRefD(CW_D);
+    std::vector<float> hCwInF(CW_D), hCwGpuF(CW_D);
+    for (int i = 0; i < CW_D; ++i) { hCwInD[i] = nd(rng); hCwInF[i] = static_cast<float>(hCwInD[i]); }
+    strata_oracle_cody_waite_rope_f64(hCwInD.data(), hCwRefD.data(), CW_D, CW_POS, 1000000.0, +1);
+    float *dCwIn = nullptr, *dCwOut = nullptr;
+    CUDA_CHECK(cudaMalloc(&dCwIn, CW_D * sizeof(float)));
+    CUDA_CHECK(cudaMalloc(&dCwOut, CW_D * sizeof(float)));
+    CUDA_CHECK(cudaMemcpy(dCwIn, hCwInF.data(), CW_D * sizeof(float), cudaMemcpyHostToDevice));
+    k_oracle_cody_waite_rope_f32<<<1, CW_D / 2>>>(dCwIn, dCwOut, CW_D, CW_POS, 1000000.0, +1);
+    CUDA_CHECK(cudaDeviceSynchronize());
+    CUDA_CHECK(cudaMemcpy(hCwGpuF.data(), dCwOut, CW_D * sizeof(float), cudaMemcpyDeviceToHost));
+    double cw_err = 0.0;
+    for (int i = 0; i < CW_D; ++i) cw_err = std::max(cw_err, std::fabs(hCwRefD[i] - static_cast<double>(hCwGpuF[i])));
+    cudaFree(dCwIn); cudaFree(dCwOut);
+
     const bool ok = (fp16_err < 1e-2) && (bf16_err < 5e-2) && (fa4_err < 1e-5) &&
-                    (gsq_err < 1e-4) && (dsa_err < 1e-4);
+                    (gsq_err < 1e-4) && (dsa_err < 1e-4) && (cw_err < 1e-5);
     std::printf(
-        "  %s | wmma_fp16=%.2e wmma_bf16=%.2e fa4=%.2e gsq_rco=%.2e dsa=%.2e\n",
-        ok ? "PASS" : "FAIL", fp16_err, bf16_err, fa4_err, gsq_err, dsa_err);
+        "  %s | wmma_fp16=%.2e wmma_bf16=%.2e fa4=%.2e gsq_rco=%.2e dsa=%.2e cw500m=%.2e\n",
+        ok ? "PASS" : "FAIL", fp16_err, bf16_err, fa4_err, gsq_err, dsa_err, cw_err);
     return ok ? 0 : 1;
 }
 

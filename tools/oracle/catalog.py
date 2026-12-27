@@ -624,6 +624,15 @@ def inspect_gguf_header(source: Path | str | BinaryIO, *, max_tensors: int = 204
             "mixed_quant": mixed_quant,
             "qtype_counts": dict(sorted(qtype_counts.items())),
             "matched_catalog_id": matched,
+            "is_engram_q8_standalone": any(
+                t.get("name") == "per_layer_token_embd.weight" and t.get("qtype") == "Q8_0"
+                for t in tensor_sample
+            ),
+            "engram_q8_offsets": (
+                {"l1_byte_offset": 192, "l14_byte_offset": 104449677888, "row_bytes": 272}
+                if any(t.get("name") == "per_layer_token_embd.weight" and t.get("qtype") == "Q8_0" for t in tensor_sample)
+                else None
+            ),
             "tensor_sample": tensor_sample,
         }
     finally:

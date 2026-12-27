@@ -284,3 +284,68 @@ int strata_oracle_chips_orth_f64(
     }
     return 0;
 }
+
+void strata_oracle_cody_waite_rope_f64(
+    const double* in_v, double* out_v, size_t d, int64_t pos, double theta, int sign) {
+    const double two_pi_hi = 6.28318530717958623200;
+    const double two_pi_lo = 2.44929359829470641357e-16;
+    const size_t half = d / 2;
+    for (size_t i = 0; i < half; ++i) {
+        const double inv_f = pow(theta, -2.0 * (double)i / (double)d);
+        const double ang = (double)pos * inv_f;
+        const double k = rint(ang / two_pi_hi);
+        const double rem = (ang - k * two_pi_hi) - k * two_pi_lo;
+        double s = sin(rem);
+        const double c = cos(rem);
+        if (sign < 0) s = -s;
+        const double x0 = in_v[2 * i];
+        const double x1 = in_v[2 * i + 1];
+        out_v[2 * i]     = x0 * c - x1 * s;
+        out_v[2 * i + 1] = x0 * s + x1 * c;
+    }
+}
+
+void strata_oracle_mass_corrected_attn_f64(
+    const double* q0, const double* k0, const double* v, const double* masses,
+    double* out, size_t n_slots, size_t d) {
+    for (size_t j = 0; j < d; ++j) out[j] = 0.0;
+    if (n_slots == 0 || d == 0) return;
+    double* logits = (double*)malloc(n_slots * sizeof(double));
+    if (!logits) return;
+    const double inv_sd = 1.0 / sqrt((double)d);
+    double max_l = -1e300;
+    for (size_t i = 0; i < n_slots; ++i) {
+        if (masses[i] <= 0.0) { logits[i] = -1e300; continue; }
+        double dot = 0.0;
+        for (size_t j = 0; j < d; ++j) dot += q0[j] * k0[i * d + j];
+        const double l = dot * inv_sd + log(masses[i]);
+        logits[i] = l;
+        if (l > max_l) max_l = l;
+    }
+    double denom = 0.0;
+    for (size_t i = 0; i < n_slots; ++i) {
+        if (masses[i] <= 0.0) { logits[i] = 0.0; continue; }
+        const double df = logits[i] - max_l;
+        const double w = exp(df > -40.0 ? df : -40.0);
+        logits[i] = w;
+        denom += w;
+    }
+    if (denom > 0.0) {
+        const double inv_d = 1.0 / denom;
+        for (size_t i = 0; i < n_slots; ++i) {
+            const double p = logits[i] * inv_d;
+            if (p == 0.0) continue;
+            for (size_t j = 0; j < d; ++j) out[j] += p * v[i * d + j];
+        }
+    }
+    free(logits);
+}
+
+void strata_oracle_cayley_rotate_f64(double* x0, double* x1, double t) {
+    const double denom = 1.0 + t * t;
+    const double c = (1.0 - t * t) / denom;
+    const double s = (2.0 * t) / denom;
+    const double a = *x0, b = *x1;
+    *x0 = a * c - b * s;
+    *x1 = a * s + b * c;
+}

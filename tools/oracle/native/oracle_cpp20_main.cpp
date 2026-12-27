@@ -83,11 +83,42 @@ int main() {
         mhc_err = std::max({mhc_err, std::fabs(rs - 1.0), std::fabs(cs - 1.0)});
     }
 
+    // 7. Total-O(1) Hierarchical KV (FP64 Cody-Waite @ 500M + log(m_r) attn + Dual Abstention + Julietta Cayley)
+    std::vector<double> x_cw(32, 0.0), r_cw(32, 0.0), b_cw(32, 0.0);
+    for (size_t i = 0; i < 32; i += 2) x_cw[i] = 1.0;
+    double cw_rt_err = 0.0;
+    strata_oracle_cody_waite_rope_f64(x_cw.data(), r_cw.data(), 32, 500000000LL, 1000000.0, +1);
+    strata_oracle_cody_waite_rope_f64(r_cw.data(), b_cw.data(), 32, 500000000LL, 1000000.0, -1);
+    for (size_t i = 0; i < 32; ++i) cw_rt_err = std::max(cw_rt_err, std::fabs(x_cw[i] - b_cw[i]));
+
+    std::vector<double> qm(16), ka(16), va(16), kb(16), vb(16);
+    for (size_t i = 0; i < 16; ++i) { qm[i] = nd(rng); ka[i] = nd(rng); va[i] = nd(rng); kb[i] = nd(rng); vb[i] = nd(rng); }
+    std::vector<double> k_exp(5 * 16), v_exp(5 * 16), m_exp(5, 1.0), o_exp(16);
+    for (size_t s = 0; s < 4; ++s) { std::copy(ka.begin(), ka.end(), k_exp.begin() + s * 16); std::copy(va.begin(), va.end(), v_exp.begin() + s * 16); }
+    std::copy(kb.begin(), kb.end(), k_exp.begin() + 4 * 16); std::copy(vb.begin(), vb.end(), v_exp.begin() + 4 * 16);
+    strata_oracle_mass_corrected_attn_f64(qm.data(), k_exp.data(), v_exp.data(), m_exp.data(), o_exp.data(), 5, 16);
+    std::vector<double> k_mrg(2 * 16), v_mrg(2 * 16), m_mrg{4.0, 1.0}, o_mrg(16);
+    std::copy(ka.begin(), ka.end(), k_mrg.begin()); std::copy(kb.begin(), kb.end(), k_mrg.begin() + 16);
+    std::copy(va.begin(), va.end(), v_mrg.begin()); std::copy(vb.begin(), vb.end(), v_mrg.begin() + 16);
+    strata_oracle_mass_corrected_attn_f64(qm.data(), k_mrg.data(), v_mrg.data(), m_mrg.data(), o_mrg.data(), 2, 16);
+    double mass_err = 0.0;
+    for (size_t i = 0; i < 16; ++i) mass_err = std::max(mass_err, std::fabs(o_exp[i] - o_mrg[i]));
+
+    double cx0 = 0.6, cx1 = 0.8;
+    for (int i = 0; i < 500; ++i) strata_oracle_cayley_rotate_f64(&cx0, &cx1, 0.13);
+    const double cayley_err = std::fabs(std::hypot(cx0, cx1) - 1.0);
+    std::vector<double> anc(3 * 8, 0.0);
+    anc[0] = 1.0; anc[9] = 1.0; anc[18] = 1.0;
+    const std::vector<uint8_t> m_all{1, 1, 1}, m_rev{1, 0, 1};
+    const auto da_hit = strata::oracle::dual_abstention_recall(std::span<const double>(anc.data() + 8, 8), anc, m_all, 8);
+    const auto da_rev = strata::oracle::dual_abstention_recall(std::span<const double>(anc.data() + 8, 8), anc, m_rev, 8);
+    const bool o1kv_ok = (cw_rt_err < 1e-12) && (mass_err < 1e-12) && (cayley_err < 1e-12) && !da_hit.abstained && da_rev.abstained;
+
     const bool ok = (gsq_err < 1e-12) && (fa4_err < 1e-12) && qsa_ok &&
                     (mla_err < 1e-11) && (chips_err < 1e-12) &&
-                    (dres.num_accepted == 4) && (mhc_err < 1e-6);
+                    (dres.num_accepted == 4) && (mhc_err < 1e-6) && o1kv_ok;
     std::printf(
-        "C11+C++20 Oracle: %s | gsq_err=%.2e fa4_err=%.2e mla_err=%.2e chips_err=%.2e mhc_err=%.2e qsa=%s\n",
-        ok ? "PASS" : "FAIL", gsq_err, fa4_err, mla_err, chips_err, mhc_err, qsa_ok ? "ok" : "fail");
+        "C11+C++20 Oracle: %s | gsq_err=%.2e fa4_err=%.2e mla_err=%.2e chips_err=%.2e mhc_err=%.2e o1kv(cw=%.2e,mass=%.2e,cayley=%.2e) qsa=%s\n",
+        ok ? "PASS" : "FAIL", gsq_err, fa4_err, mla_err, chips_err, mhc_err, cw_rt_err, mass_err, cayley_err, qsa_ok ? "ok" : "fail");
     return ok ? 0 : 1;
 }

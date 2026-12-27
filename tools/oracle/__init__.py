@@ -13,6 +13,7 @@ both upstream Strata (Niko1221/Strata) and Hakua's custom catalog:
 - ``loop``: Looped Transformer (``glm-loop`` & ``inkling2`` entropy-guarded loop)
 - ``flash_attention4``: FlashAttention-4 online-softmax tiled exact attention
 - ``chips``: CHiPS dynamic-quant (UD-IQ4_XS) & directional orthogonalization
+- ``hierarchical_o1_kv_ref``: Strict Total-O(1) Hierarchical KV, FP64 Cody-Waite RoPE, log(m_r) attention, Dual Abstention, Julietta Cayley rebase
 - ``parity``: Golden-36 KLD, Top-1, Top-100 Jaccard, and hidden-stage parity metrics
 
 100% cleanroom: zero external ML framework dependencies (pure Python + NumPy),
@@ -41,18 +42,31 @@ from .cross_quant import (
     tokenizer_fingerprint_from_hf,
     tokenizer_fingerprint_from_vocab,
 )
+from .hierarchical_o1_kv_ref import (
+    DualAbstentionResult,
+    apply_cody_waite_rope_fp64,
+    cayley_rotate_pair_fp64,
+    cody_waite_sincos_fp64,
+    dual_abstention_recall_fp64,
+    mass_corrected_attention_fp64,
+)
 from .parity import ParityReport, evaluate_parity_gate, kl_divergence, top1_agreement, topk_jaccard
 
 __all__ = [
     "CATALOG",
     "CatalogEntry",
     "CatalogSource",
+    "DualAbstentionResult",
     "ParityReport",
     "QuantToleranceProfile",
     "TokenizerFingerprint",
+    "apply_cody_waite_rope_fp64",
     "assert_same_tokenizer",
+    "cayley_rotate_pair_fp64",
+    "cody_waite_sincos_fp64",
     "compare_cross_quant_logits",
     "diff_gguf_quant_maps",
+    "dual_abstention_recall_fp64",
     "estimate_effective_bpw",
     "evaluate_parity_gate",
     "inspect_gguf_for_cross_quant",
@@ -61,6 +75,7 @@ __all__ = [
     "kl_divergence",
     "list_catalog",
     "lookup_model",
+    "mass_corrected_attention_fp64",
     "select_quant_tolerance",
     "tokenizer_fingerprint_from_hf",
     "tokenizer_fingerprint_from_vocab",

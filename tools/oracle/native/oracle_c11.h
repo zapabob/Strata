@@ -72,6 +72,18 @@ void strata_oracle_attn_exact_f64(
 int strata_oracle_chips_orth_f64(
     const double* w, const double* r, double* out_w, size_t rows, size_t cols);
 
+/* FP64 Cody-Waite modular RoPE (eliminates FP32 phase collapse at 500M horizons). */
+void strata_oracle_cody_waite_rope_f64(
+    const double* in_v, double* out_v, size_t d, int64_t pos, double theta, int sign);
+
+/* Phase-aligned prototype attention with +log(m_r) denominator mass correction. */
+void strata_oracle_mass_corrected_attn_f64(
+    const double* q0, const double* k0, const double* v, const double* masses,
+    double* out, size_t n_slots, size_t d);
+
+/* Julietta orthogonal 2x2 Cayley transform step. */
+void strata_oracle_cayley_rotate_f64(double* x0, double* x1, double t);
+
 #ifdef __cplusplus
 }
 #endif
