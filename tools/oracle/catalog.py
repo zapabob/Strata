@@ -533,7 +533,7 @@ GGUF_QTYPE_NAMES: dict[int, str] = {
     14: "Q6_K", 15: "Q8_K", 16: "IQ2_XXS", 17: "IQ2_XS", 18: "IQ3_XXS",
     19: "IQ1_S", 20: "IQ4_NL", 21: "IQ3_S", 22: "IQ2_S", 23: "IQ4_XS",
     24: "I8", 25: "I16", 26: "I32", 27: "I64", 28: "F64", 29: "IQ1_M",
-    30: "BF16", 34: "TQ1_0", 35: "TQ2_0", 39: "MXFP4",
+    30: "BF16", 34: "TQ1_0", 35: "TQ2_0", 39: "MXFP4", 40: "NVFP4",
 }
 
 
@@ -615,6 +615,15 @@ def inspect_gguf_header(source: Path | str | BinaryIO, *, max_tensors: int = 204
         if matched is None:
             matched = "universal-gguf"
 
+        is_engram_q8 = any(
+            t.get("name") == "per_layer_token_embd.weight" and t.get("qtype") == "Q8_0"
+            for t in tensor_sample
+        )
+        has_fp4 = ("MXFP4" in qtype_counts) or ("NVFP4" in qtype_counts)
+        engram_bridge_eligible = arch.lower() in (
+            "glm-loop", "glm54", "glm4_moe", "muse-glimmer", "glimmer",
+            "qwen4exp_q4_lite", "qwen4", "deepseek41", "deepseek2", "hy_v4_flash", "hy4-flash",
+        )
         return {
             "gguf_version": version,
             "architecture": arch,
@@ -624,13 +633,17 @@ def inspect_gguf_header(source: Path | str | BinaryIO, *, max_tensors: int = 204
             "mixed_quant": mixed_quant,
             "qtype_counts": dict(sorted(qtype_counts.items())),
             "matched_catalog_id": matched,
-            "is_engram_q8_standalone": any(
-                t.get("name") == "per_layer_token_embd.weight" and t.get("qtype") == "Q8_0"
-                for t in tensor_sample
-            ),
+            "sm86_fp4_compat_needed": has_fp4,
+            "engram_bridge_eligible": engram_bridge_eligible,
+            "is_engram_q8_standalone": is_engram_q8,
             "engram_q8_offsets": (
                 {"l1_byte_offset": 192, "l14_byte_offset": 104449677888, "row_bytes": 272}
-                if any(t.get("name") == "per_layer_token_embd.weight" and t.get("qtype") == "Q8_0" for t in tensor_sample)
+                if is_engram_q8
+                else None
+            ),
+            "o1_prefill_engram_plan": (
+                {"cache_ways": 4, "row_bytes": 272, "overlap_stage": "layer0_prefill", "h2d_stream": "non_blocking"}
+                if (is_engram_q8 or engram_bridge_eligible)
                 else None
             ),
             "tensor_sample": tensor_sample,

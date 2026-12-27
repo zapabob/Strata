@@ -27,7 +27,7 @@ __global__ void k_hy4_arch_probe(int* p) {
 #endif
 
 #ifndef HY4_VERSION
-#define HY4_VERSION "0.15.1"  // Hakua native component version (upstream 0.1.95)
+#define HY4_VERSION "0.16.0"  // Hakua native component version (upstream 0.1.95)
 #endif
 
 // `strata-hy4 --export-tokenizer FILE.{strata|gguf} DIR`: exports tokenizer + chat_template to DIR.

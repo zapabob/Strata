@@ -4,9 +4,9 @@
 
 手元の PC でローカル AI モデルを動かすデスクトップアプリです。**Chat** で対話し、**Models** でモデルを導入・管理しながら、**Monitor** でメモリ使用量や生成速度を確認できます。**Serving** の OpenAI・Anthropic 互換 API を使えば、同じ PC 上の外部アプリや開発ツールからも接続できます。
 
-[ダウンロード](https://github.com/zapabob/Strata/releases) · [v0.15.1 リリースノート](_docs/RELEASE_NOTES_v0.15.1.md) · [対応ハードウェア](docs/AI_REFERENCE.md) · [トラブル対処](docs/TROUBLESHOOTING.md)
+[ダウンロード](https://github.com/zapabob/Strata/releases) · [v0.16.0 リリースノート](_docs/RELEASE_NOTES_v0.16.0.md) · [対応ハードウェア](docs/AI_REFERENCE.md) · [トラブル対処](docs/TROUBLESHOOTING.md)
 
-## v0.15.1 の主な変更点
+## v0.16.0 の主な変更点
 
 - **非対称マルチ GPU 安定化修正（全エンジン横断）**: 先頭 GPU（論理デバイス 0）をプライマリに使う全エンジン（**Muse-Glimmer**・**DeepSeek-V4.1**・**Qwen4**・**GLM-5.4**・**Universal**）について、`server.py:ordered_gpus` で最大 VRAM の GPU を自動的に先頭配置するよう修正しました（**Flash-Next** の末尾プライマリ規約や明示的な `--layer-split`/`--peer-device` は維持）。RTX 3080 10 GB + RTX 5060 Ti 16 GB のような非対称構成での起動時 VRAM OOM クラッシュを解消します。
 - **Unsloth `DeepSeek-V4.1-Flash-1214-engram-Q8_0.gguf_file` 結線（Muse-Glimmer & Qwen4）**: 既存の `NvmeQ8RowCache`（`per_layer_token_embd.weight`, Q8_0, L1 `@192` + L14 `@104449677888`）との 1 バイト一致を確認し、`.gguf_file` 自動検出と `strata-glimmer` / `strata-q4-lite` 両エンジンへの結線を完了しました。
@@ -15,20 +15,20 @@
 
 ## Windows x64 版の選び方
 
-v0.15.1 は未署名のデスクトップリリースです。更新前にチャット履歴と設定をバックアップしてください。先に[対応ハードウェア](docs/AI_REFERENCE.md)と[モデルの容量](docs/MODELS.md)を確認してください。オールインワン版には全 15 ファミリ対応の統合 CUDA 13.5 エンジン 2 系統（`flash_next`・`q4_lite`、`sm_86` / `sm_120` 向け）と CUDA 13.5 ランタイム DLL を同梱しています。GPU ドライバーとモデルの重みは別途用意します。
+v0.16.0 は未署名のデスクトップリリースです。更新前にチャット履歴と設定をバックアップしてください。先に[対応ハードウェア](docs/AI_REFERENCE.md)と[モデルの容量](docs/MODELS.md)を確認してください。オールインワン版には全 15 ファミリ対応の統合 CUDA 13.5 エンジン 2 系統（`flash_next`・`q4_lite`、`sm_86` / `sm_120` 向け）と CUDA 13.5 ランタイム DLL を同梱しています。GPU ドライバーとモデルの重みは別途用意します。
 
 | 配布ファイル | 起動方法 |
 | --- | --- |
-| `Strata-All-in-One-v0.15.1-windows-x64-cuda135.zip` | 短いパスにすべて展開し、起動中の Strata を閉じて `Start-Strata.cmd` を実行します。 |
-| `Strata-0.15.1-windows-x64-setup.exe` | 現在の Windows ユーザー向けにインストールし、**Strata** を起動します。 |
-| `Strata-0.15.1-windows-x64-portable.zip` | 新しいローカルフォルダーに展開し、`Strata\strata-desktop.exe` を開きます。 |
+| `Strata-All-in-One-v0.16.0-windows-x64-cuda135.zip` | 短いパスにすべて展開し、起動中の Strata を閉じて `Start-Strata.cmd` を実行します。 |
+| `Strata-0.16.0-windows-x64-setup.exe` | 現在の Windows ユーザー向けにインストールし、**Strata** を起動します。 |
+| `Strata-0.16.0-windows-x64-portable.zip` | 新しいローカルフォルダーに展開し、`Strata\strata-desktop.exe` を開きます。 |
 
 ファイルを開く前に、同じリリースから `SHA256SUMS` をダウンロードしてください。保存先で PowerShell を開き、以下のコマンドで表示される **Hash** の全桁を `SHA256SUMS` と照合します。
 
 ```powershell
-Get-FileHash .\Strata-All-in-One-v0.15.1-windows-x64-cuda135.zip -Algorithm SHA256
-Get-FileHash .\Strata-0.15.1-windows-x64-setup.exe -Algorithm SHA256
-Get-FileHash .\Strata-0.15.1-windows-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\Strata-All-in-One-v0.16.0-windows-x64-cuda135.zip -Algorithm SHA256
+Get-FileHash .\Strata-0.16.0-windows-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Strata-0.16.0-windows-x64-portable.zip -Algorithm SHA256
 ```
 
 ## はじめかた
@@ -39,14 +39,14 @@ Get-FileHash .\Strata-0.15.1-windows-x64-portable.zip -Algorithm SHA256
 
 ## Ubuntu 24.04 x86_64 版
 
-Ubuntu 版パッケージは v0.15.1 リリースには含まれていません。Ubuntu 24.04 上で `tools/release/build_ubuntu.py` を使ってビルドします。Ubuntu 用オールインワン版にはブラウザー GUI、Node、Control、CUDA 13.5 の両エンジン（`flash_next`・`q4_lite`）が含まれます。
+Ubuntu 版パッケージは v0.16.0 リリースには含まれていません。Ubuntu 24.04 上で `tools/release/build_ubuntu.py` を使ってビルドします。Ubuntu 用オールインワン版にはブラウザー GUI、Node、Control、CUDA 13.5 の両エンジン（`flash_next`・`q4_lite`）が含まれます。
 
 ```sh
-archive=Strata-All-in-One-v0.15.1-ubuntu-x86_64-cuda135.tar.gz
+archive=Strata-All-in-One-v0.16.0-ubuntu-x86_64-cuda135.tar.gz
 grep -F "  $archive" SHA256SUMS | sha256sum --check --strict - &&
-mkdir strata-0.15.1 &&
-tar -xzf "$archive" -C strata-0.15.1 &&
-./strata-0.15.1/start-strata.sh
+mkdir strata-0.16.0 &&
+tar -xzf "$archive" -C strata-0.16.0 &&
+./strata-0.16.0/start-strata.sh
 ```
 
 同じ PC のブラウザーで `http://127.0.0.1:8791` を開きます。使用中は端末を開いたままにし、終了時は `Ctrl+C` を押してください。
