@@ -6451,17 +6451,27 @@ def ordered_gpus(cfg: dict, scores=None, vrams=None, archs=None) -> list[int]:
     draft and verify have a floor the smaller card cannot afford.  scores/vrams: {index: value} (tests); None asks
     the driver - injected scores without injected vrams means no VRAM check (a test seam is a test seam)."""
     gl = gpu_list(cfg)
-    if len(gl) >= 2 and (muse_kind.is_muse(cfg) or str(cfg.get("family") or "").lower() == "glimmer"):
-        # Muse-Glimmer (strata-glimmer) places embeddings, LM head, DFlash-2 draft, and workspace on logical device 0
-        # (FIRST in CUDA_VISIBLE_DEVICES), unlike layer-split engines that put the head on the LAST card.
-        # Put the largest-VRAM card first so asymmetric setups (e.g. 10 GB RTX 3080 + 16 GB RTX 5060 Ti) never OOM on GPU 0.
+    _fam_low = str(cfg.get("family") or "").strip().lower()
+    _arch_low = str(cfg.get("arch") or "").strip().lower()
+    _dev0_primary = (
+        muse_kind.is_muse(cfg) or _fam_low == "glimmer"
+        or dsv41_kind.is_dsv41(cfg) or _fam_low in ("deepseek41", "dsv41")
+        or qwen4_kind.is_qwen4(cfg) or _fam_low in ("qwen4", "qwen4-35b-a3b", "q4_lite")
+        or _arch_low in ("glm54", "glm-loop", "universal", "universal_gguf")
+        or _fam_low in ("glm54", "glm-loop", "universal")
+    )
+    if len(gl) >= 2 and _dev0_primary and "--layer-split" not in (cfg.get("args") or []) and "--peer-device" not in (cfg.get("args") or []):
+        # Device-0-primary engines (Glimmer, DSV4.1, Qwen4/q4_lite, GLM-5.4, Universal) place embeddings,
+        # LM head, drafter, and KV/workspace on logical device 0 (FIRST in CUDA_VISIBLE_DEVICES), unlike
+        # layer-split flash_next which puts the head on the LAST card. Put the largest-VRAM card first so
+        # asymmetric setups (e.g. 10 GB RTX 3080 + 16 GB RTX 5060 Ti) never OOM on logical device 0.
         hip_m = cfg.get("backend") == "hip"
         vm = vrams if vrams is not None else (None if scores is not None else gpu_vram_mib(gl, hip_m))
         if vm and all(i in vm for i in gl):
             by_vram = sorted(gl, key=lambda i: (-int(vm[i]), gl.index(i)))
             if by_vram != gl:
-                print(f"[strata] glimmer: card order {','.join(map(str, by_vram))} (largest VRAM first for logical device 0: "
-                      f"{vm[by_vram[0]]} vs {vm[gl[0]]} MiB)", flush=True)
+                print(f"[strata] {_arch_low or _fam_low or 'engine'}: card order {','.join(map(str, by_vram))} "
+                      f"(largest VRAM first for logical device 0: {vm[by_vram[0]]} vs {vm[gl[0]]} MiB)", flush=True)
                 return by_vram
         return gl
     if len(gl) < 2 or cfg.get("gpu_order") == "as_given" or gpu_roles_active(cfg) or nemochonk_kind.cuda_pack_route(cfg) is not None:
