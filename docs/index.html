@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Strata (Hakua) v0.15.0 — Native Local AI Inference on Consumer GPUs</title>
-  <meta name="description" content="Hakua / Strata v0.15.0: Cleanroom O(1) Fast-Weight KV-Cache across all 15 CUDA 13.5 engines, Cleanroom Oracle Reference Suite, DSV4.1 BF16/Q8_0 Engram Bridge, Grammar MoE Routing, and Windows CUDA 13.5 All-in-One ZIP.">
+  <title>Strata (Hakua) v0.16.0 — Native Local AI Inference on Consumer GPUs</title>
+  <meta name="description" content="Hakua / Strata v0.16.0: Upstream v0.2.44 sync, DSV4.1 Engram end-to-end wiring + O(1) prefill-hidden read overlap, strict Total-O(1) hierarchical KV, GPU-resident Soft-MCU, MXFP4/NVFP4 sm_86 compat, and Windows CUDA 13.5 All-in-One ZIP.">
   <link rel="stylesheet" href="assets/style.css">
   <link rel="icon" href="media/favicon.ico" type="image/x-icon">
 </head>
@@ -16,7 +16,7 @@
       <a href="#" class="nav-brand">
         <span class="brand-mark">S</span>
         <span>Strata</span>
-        <span class="brand-badge" id="nav-version-badge">HAKUA v0.15.0</span>
+        <span class="brand-badge" id="nav-version-badge">HAKUA v0.16.0</span>
       </a>
       <nav class="nav-links" aria-label="Primary">
         <a href="#features" class="nav-link" data-i18n="nav_features">Features</a>
@@ -42,19 +42,19 @@
         <div>
           <div class="hero-pill">
             <span class="pill-dot"></span>
-            <span data-i18n="hero_pill">Hakua Release v0.15.0 · CUDA 13.5 All-in-One + O(1) Fast-Weight KV</span>
+            <span data-i18n="hero_pill">Hakua Release v0.16.0 · Upstream v0.2.44 + Total-O(1) KV &amp; Soft-MCU</span>
           </div>
           <h1 class="hero-title" data-i18n="hero_title">Native local AI inference on consumer GPUs</h1>
-          <p class="hero-desc" data-i18n="hero_desc">Unified CUDA 13.5 engines (15 model families), Cleanroom O(1) Fast-Weight KV-Cache with fail-closed SPILL, Cleanroom Oracle Reference Suite, DSV4.1 Engram Bridge for Muse-Glimmer / GLM-5.4 / Qwen4, and Grammar MoE routing in both GUI and CLI.</p>
+          <p class="hero-desc" data-i18n="hero_desc">Three-way upstream sync (v0.2.44 / engine 0.1.96), DSV4.1 Engram end-to-end wiring with O(1) prefill-hidden read overlap, strict Total-O(1) hierarchical KV, GPU-resident Soft-MCU, and sanctioned RTX 3080 sm_86 MXFP4/NVFP4 support.</p>
 
           <div class="cta-group">
-            <a href="https://github.com/zapabob/Strata/releases/download/v0.15.0/Strata-All-in-One-v0.15.0-windows-x64-cuda135.zip" class="btn-primary" id="hero-dl-aio">
+            <a href="https://github.com/zapabob/Strata/releases/download/v0.16.0/Strata-All-in-One-v0.16.0-windows-x64-cuda135.zip" class="btn-primary" id="hero-dl-aio">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                 <polyline points="7 10 12 15 17 10"></polyline>
                 <line x1="12" y1="15" x2="12" y2="3"></line>
               </svg>
-              <span data-i18n="hero_download">Download CUDA 13.5 All-in-One (v0.15.0)</span>
+              <span data-i18n="hero_download">Download CUDA 13.5 All-in-One (v0.16.0)</span>
             </a>
             <a href="#downloads" class="btn-secondary">
               <span data-i18n="hero_portable">Setup / Portable &amp; SHA-256</span>
@@ -65,35 +65,35 @@
           </div>
 
           <div class="hero-highlights">
-            <span class="highlight-chip">O(1) Fast-Weight KV-Cache</span>
-            <span class="highlight-chip">Cleanroom Oracle Suite</span>
-            <span class="highlight-chip">DSV4.1 Engram Bridge</span>
-            <span class="highlight-chip">Grammar MoE Routing</span>
+            <span class="highlight-chip">Upstream v0.2.44 Sync</span>
+            <span class="highlight-chip">Total-O(1) Hierarchical KV</span>
+            <span class="highlight-chip">GPU-Resident Soft-MCU</span>
+            <span class="highlight-chip">MXFP4 / NVFP4 sm_86 Unlock</span>
           </div>
         </div>
 
         <!-- Right Status & Quick-Start Panel -->
         <aside class="hero-panel" aria-label="Release Snapshot">
           <div class="panel-header">
-            <span class="panel-title" data-i18n="panel_title">Hakua v0.15.0 Snapshot</span>
+            <span class="panel-title" data-i18n="panel_title">Hakua v0.16.0 Snapshot</span>
             <span class="panel-tag">sm_86 + sm_120 · CUDA 13.5</span>
           </div>
 
           <div class="stat-grid">
             <div class="stat-box">
-              <div class="stat-val">v0.15.0</div>
+              <div class="stat-val">v0.16.0</div>
               <div class="stat-lbl" data-i18n="stat_release">Current Hakua Release</div>
             </div>
             <div class="stat-box">
-              <div class="stat-val">15 Families</div>
-              <div class="stat-lbl" data-i18n="stat_families">Unified CUDA 13.5 Engines</div>
+              <div class="stat-val">v0.2.44</div>
+              <div class="stat-lbl" data-i18n="stat_upstream">Synced Upstream (0.1.96)</div>
             </div>
             <div class="stat-box">
-              <div class="stat-val">O(1) KV</div>
-              <div class="stat-lbl" data-i18n="stat_kv">Fast-Weight + Fail-Closed SPILL</div>
+              <div class="stat-val">Total-O(1)</div>
+              <div class="stat-lbl" data-i18n="stat_kv">Hierarchical KV + Soft-MCU</div>
             </div>
             <div class="stat-box">
-              <div class="stat-val">978.3 MiB</div>
+              <div class="stat-val">999.9 MiB</div>
               <div class="stat-lbl" data-i18n="stat_aio">All-in-One Win x64 Bundle</div>
             </div>
           </div>
@@ -112,7 +112,7 @@
               </div>
             </div>
             <div class="terminal-body">
-              <code class="terminal-cmd" id="terminal-cmd">Start-Process https://github.com/zapabob/Strata/releases/tag/v0.15.0</code>
+              <code class="terminal-cmd" id="terminal-cmd">Start-Process https://github.com/zapabob/Strata/releases/tag/v0.16.0</code>
               <button class="copy-btn" id="copy-cmd-btn" type="button" aria-label="Copy command">
                 <span data-i18n="copy_btn">Copy</span>
               </button>
@@ -126,52 +126,52 @@
     <section class="section" id="features">
       <div class="container">
         <div class="section-head">
-          <span class="section-pill" data-i18n="feat_pill">What's New in v0.15.0</span>
-          <h2 class="section-title" data-i18n="feat_title">Cleanroom verification, O(1) KV, and All-in-One CUDA 13.5</h2>
-          <p class="section-desc" data-i18n="feat_desc">Built on upstream Strata v0.2.42 with unified flash_next &amp; q4_lite CUDA 13.5 engines verified on RTX 3080 (sm_86) and RTX 5060 Ti (sm_120).</p>
+          <span class="section-pill" data-i18n="feat_pill">What's New in v0.16.0</span>
+          <h2 class="section-title" data-i18n="feat_title">Upstream v0.2.44 sync, Total-O(1) KV, Soft-MCU &amp; sm_86 FP4</h2>
+          <p class="section-desc" data-i18n="feat_desc">Cleanroom CUDA 13.5 / C++20 engineering suite verified across unified flash_next and q4_lite engines on RTX 3080 (sm_86) and RTX 5060 Ti (sm_120).</p>
         </div>
 
         <div class="features-grid">
           <article class="feature-card">
-            <div class="feature-icon" aria-hidden="true">⚡</div>
-            <h3 class="feature-title" data-i18n="f1_title">O(1) Fast-Weight KV-Cache &amp; SPILL</h3>
-            <p class="feature-text" data-i18n="f1_desc">Cleanroom MIT C++/CUDA O(1) Fast-Weight KV-Cache with fail-closed SPILL wired across all 15 unified &amp; standalone engines (--fast-weight-kv, --fast-weight-kv-selftest; max_cuda_w_diff=7.451e-09).</p>
-            <span class="feature-tag">All 15 Engines · MIT</span>
+            <div class="feature-icon" aria-hidden="true">🔄</div>
+            <h3 class="feature-title" data-i18n="f1_title">Three-Way Upstream v0.2.44 Sync</h3>
+            <p class="feature-text" data-i18n="f1_desc">Synced with upstream Strata v0.2.44 and engine 0.1.96 while preserving all Hakua multi-GPU, memory, and CUDA 13.5 extensions across desktop and terminal.</p>
+            <span class="feature-tag">v0.2.44 · Engine 0.1.96</span>
           </article>
 
           <article class="feature-card">
-            <div class="feature-icon" aria-hidden="true">🧪</div>
-            <h3 class="feature-title" data-i18n="f2_title">Cleanroom Oracle Reference Suite</h3>
-            <p class="feature-text" data-i18n="f2_desc">Python, C11, C++20, and CUDA 13.5 Tensor Core reference suite in tools/oracle/ covering GSO/RSQ, DFlash2, MTP, QSA, DSA, Loop, FlashAttention-4, CHiPS, Q4-Lite, GLM-5.4, Muse-Glimmer, and NemoChonk.</p>
-            <span class="feature-tag">sm_86 + sm_120 Verified</span>
+            <div class="feature-icon" aria-hidden="true">⚡</div>
+            <h3 class="feature-title" data-i18n="f2_title">Strict Total-O(1) Hierarchical KV</h3>
+            <p class="feature-text" data-i18n="f2_desc">Strict Total-O(1) hierarchical KV-cache with live GPU --fast-weight-kv-selftest verified on both flash_next and q4_lite (diff_reuse=4, decision=serve_o1, max_cuda_w_diff=7.451e-09).</p>
+            <span class="feature-tag">Total-O(1) · Live Verified</span>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">🧠</div>
+            <h3 class="feature-title" data-i18n="f3_title">GPU-Resident Soft-MCU &amp; sm_86 Unlock</h3>
+            <p class="feature-text" data-i18n="f3_desc">Cleanroom CUDA 13.5 / C++20 suite introducing GPU-resident Soft-MCU, MXFP4/NVFP4 sm_86 compatibility, and sanctioned RTX 3080 sm_86 unlock.</p>
+            <span class="feature-tag">Soft-MCU · MXFP4 / NVFP4</span>
           </article>
 
           <article class="feature-card">
             <div class="feature-icon" aria-hidden="true">🌉</div>
-            <h3 class="feature-title" data-i18n="f3_title">DSV4.1 BF16 / Q8_0 Engram Bridge</h3>
-            <p class="feature-text" data-i18n="f3_desc">Wired ds4_to_qwen4_engram conversion into GUI Advanced Settings and CLI (--engram-bridge bf16|q8, --engram-corr, --dsv41-shard3) for Muse-Glimmer 1.5 30B, GLM-5.4, and Qwen4.</p>
-            <span class="feature-tag">GUI &amp; CLI · BF16 / Q8_0</span>
+            <h3 class="feature-title" data-i18n="f4_title">DSV4.1 Engram E2E &amp; O(1) Overlap</h3>
+            <p class="feature-text" data-i18n="f4_desc">End-to-end DSV4.1 Engram wiring for GLM-5.4, Muse-Glimmer, and Qwen4 paired with O(1) prefill-hidden Engram read overlap to hide table-lookup latency.</p>
+            <span class="feature-tag">Prefill-Hidden Overlap</span>
           </article>
 
           <article class="feature-card">
-            <div class="feature-icon" aria-hidden="true">🧩</div>
-            <h3 class="feature-title" data-i18n="f4_title">Grammar MoE Routing</h3>
-            <p class="feature-text" data-i18n="f4_desc">Added terminal/serve/grammar_moe.py with --grammar-moe and --grammar-moe-experts (json, code, math, tool, or custom name=path.gbnf) selectable in both GUI and CLI.</p>
-            <span class="feature-tag">json · code · math · tool</span>
+            <div class="feature-icon" aria-hidden="true">🧪</div>
+            <h3 class="feature-title" data-i18n="f5_title">Revised Oracle Reference Suite</h3>
+            <p class="feature-text" data-i18n="f5_desc">Updated tools/oracle/ GGUF / C11 / C++20 / CUDA 13.5 suite adding sm86_fp4_compat_needed, engram_bridge_eligible, o1_prefill_engram_plan, and is_engram_q8_standalone.</p>
+            <span class="feature-tag">C11 · C++20 · CUDA 13.5</span>
           </article>
 
           <article class="feature-card">
             <div class="feature-icon" aria-hidden="true">📦</div>
-            <h3 class="feature-title" data-i18n="f5_title">Unified CUDA 13.5 All-in-One ZIP</h3>
-            <p class="feature-text" data-i18n="f5_desc">Bundles both v0.15.0 flash_next (14 families) and q4_lite (15 families) unified strata.exe builds plus CUDA 13.5 runtime DLLs (cudart64_13, cublas64_13, cublasLt64_13).</p>
-            <span class="feature-tag">978.3 MiB · Ready to Run</span>
-          </article>
-
-          <article class="feature-card">
-            <div class="feature-icon" aria-hidden="true">🛡️</div>
-            <h3 class="feature-title" data-i18n="f6_title">Localization, Feed Fallback &amp; E2E</h3>
-            <p class="feature-text" data-i18n="f6_desc">Fixed 10-locale UI copy bugs, added Ed25519-verified HTTP 404 fallback to upstream strata-feed.json, fixed NSIS /S silent install exit code 2, and passed 5-route Playwright E2E with 0 errors.</p>
-            <span class="feature-tag">Playwright E2E · 0 Errors</span>
+            <h3 class="feature-title" data-i18n="f6_title">Verified All-in-One CUDA 13.5 ZIP</h3>
+            <p class="feature-text" data-i18n="f6_desc">999.9 MiB bundle with flash_next + q4_lite (sm_86 + sm_120) and CUDA 13.5 runtime DLLs; self-verifies portable ZIP on first start and passes 13-step --self-test &amp; /S overwrite.</p>
+            <span class="feature-tag">999.9 MiB · 13-Step Pass</span>
           </article>
         </div>
       </div>
@@ -181,9 +181,9 @@
     <section class="section" id="models">
       <div class="container">
         <div class="section-head">
-          <span class="section-pill" data-i18n="models_pill">15 Model Families</span>
-          <h2 class="section-title" data-i18n="models_title">Unified catalog across local &amp; API models</h2>
-          <p class="section-desc" data-i18n="models_desc">Run flagship native CUDA 13.5 families side by side with the zero-dependency Universal GGUF runner and direct OpenAI / Claude API connections.</p>
+          <span class="section-pill" data-i18n="models_pill">Unified Model Catalog</span>
+          <h2 class="section-title" data-i18n="models_title">Local native CUDA 13.5 &amp; API models side by side</h2>
+          <p class="section-desc" data-i18n="models_desc">Run flagship native CUDA 13.5 families on RTX 30/40/50 series alongside the zero-dependency Universal GGUF runner and direct OpenAI / Claude API connections.</p>
         </div>
 
         <div class="table-wrap">
@@ -199,37 +199,37 @@
               <tr>
                 <td><strong>GLM-5.4</strong> <span class="badge-cyan">glm-loop</span></td>
                 <td>Absorbed MLA + DSA + 2-pass Loop + 256-expert MoE · <code>IQ1_M</code> / <code>IQ2_XXS</code> / <code>Q8_0</code></td>
-                <td data-i18n="m_glm54">Native CUDA 13.5, DSV4.1 Engram Bridge, DFlash2 DF2P, O(1) Fast-Weight KV, glm4 pre-tokenizer.</td>
+                <td data-i18n="m_glm54">DSV4.1 Engram E2E + O(1) prefill-hidden overlap, DFlash2 DF2P, Total-O(1) KV, glm4 pre-tokenizer.</td>
               </tr>
               <tr>
                 <td><strong>DeepSeek-V4.1-Flash-1214</strong></td>
                 <td>5-shard GSQ-RCO <code>IQ1_S</code> / <code>IQ1_M</code> / <code>IQ2_XXS</code> + DSpark-3 + Engram + Vision</td>
-                <td data-i18n="m_dsv41">Both runners retained, <code>--gpu-mode peer</code> asymmetric multi-GPU, <code>--decode-graphs</code>, O(1) Fast-Weight KV.</td>
+                <td data-i18n="m_dsv41">Both runners retained, <code>--gpu-mode peer</code> asymmetric multi-GPU, <code>--decode-graphs</code>, Total-O(1) KV.</td>
               </tr>
               <tr>
                 <td><strong>NemoChonk-Nano-95B-A7B</strong></td>
                 <td>5 official ISTA-DASLab GSQ-RCO GGUFs + cleanroom <code>IQ1_S</code></td>
-                <td data-i18n="m_nemo">Full v0.2.42 catalog integration, native GPU routing, Oracle suite verified.</td>
+                <td data-i18n="m_nemo">Upstream v0.2.44 catalog sync, native GPU routing, Oracle suite verified.</td>
               </tr>
               <tr>
                 <td><strong>Muse-Glimmer 1.5 30B</strong></td>
-                <td>Dense / Top-2 MoE · GSQ-RCO, NVFP4, <code>Q4_K_XL</code>..<code>Q8_0</code></td>
-                <td data-i18n="m_muse">DSV4.1 Engram Bridge, Roofline multi-GPU auto-rebalancing, quality-guarded Top-2, optional Julietta draft.</td>
+                <td>Dense / Top-2 MoE · GSQ-RCO, MXFP4/NVFP4 (<code>sm_86</code> compat), <code>Q4_K_XL</code>..<code>Q8_0</code></td>
+                <td data-i18n="m_muse">DSV4.1 Engram E2E + O(1) overlap, Roofline multi-GPU auto-rebalancing, quality-guarded Top-2.</td>
               </tr>
               <tr>
                 <td><strong>Qwen4-35B-A3B &amp; Qwen3.8-Flash-Next</strong></td>
                 <td>MoE / Looped Hybrid · Compact / Balanced / Ultra</td>
-                <td data-i18n="m_qwen">DSV4.1 Engram Bridge (<code>q4_lite</code>), PLE, thinking/effort controls, DFlash2 packs, native QSA indexer.</td>
+                <td data-i18n="m_qwen">DSV4.1 Engram E2E (<code>q4_lite</code>), Total-O(1) KV, PLE, thinking/effort controls, DFlash2 packs.</td>
               </tr>
               <tr>
                 <td><strong>Hy4-Flash · Ling-3.2-Air · Inkling 2 Mini</strong></td>
                 <td>Unified catalog native families</td>
-                <td data-i18n="m_others">Shared chat model picker, Grammar MoE routing, per-model serving settings, O(1) Fast-Weight KV.</td>
+                <td data-i18n="m_others">Shared chat model picker, Grammar MoE routing, per-model serving settings, Total-O(1) KV.</td>
               </tr>
               <tr>
                 <td><strong>Universal Runner</strong> <span class="badge-cyan">Zero llama.cpp</span></td>
                 <td>C11 multi-ISA + C++20 · Dense/MoE, QSA, Mamba-2, GDN · all 27 GGUF formats</td>
-                <td data-i18n="m_univ">Runtime AVX-512 / AVX2 / scalar dispatch paired with the Cleanroom Oracle Reference Suite.</td>
+                <td data-i18n="m_univ">Runtime AVX-512 / AVX2 / scalar dispatch paired with the revised Cleanroom Oracle Suite.</td>
               </tr>
             </tbody>
           </table>
@@ -250,7 +250,7 @@
           <div class="arch-layer">
             <div>
               <h4 data-i18n="arch_l1_title">Host GUI &amp; Desktop Shell</h4>
-              <p data-i18n="arch_l1_desc">Tauri + React + Vite desktop app with unified local/API model picker, Engram Bridge &amp; Grammar MoE controls, WebRTC camera capture, Ogg Opus read-aloud, and full OpenAI/Claude context windows.</p>
+              <p data-i18n="arch_l1_desc">Tauri + React + Vite desktop app (v0.16.0) with unified local/API model picker, Engram Bridge &amp; Grammar MoE controls, WebRTC camera capture, Ogg Opus read-aloud, and full OpenAI/Claude context windows.</p>
             </div>
             <span class="arch-tech">Tauri · React · Vite</span>
           </div>
@@ -265,14 +265,14 @@
             <span class="arch-tech">strata_control · serve · MCP</span>
           </div>
 
-          <div class="arch-arrow">↓ Managed Process / Multi-GPU Peer Routing</div>
+          <div class="arch-arrow">↓ Managed Process / GPU-Resident Soft-MCU</div>
 
           <div class="arch-layer">
             <div>
-              <h4 data-i18n="arch_l3_title">Unified CUDA 13.5 &amp; Cleanroom Oracle Engines</h4>
-              <p data-i18n="arch_l3_desc">Unified flash_next &amp; q4_lite CUDA 13.5 runners (15 families, sm_86 + sm_120) with O(1) Fast-Weight KV-Cache, DFlash2, Engram, Research Guards, and Python/C11/C++20/CUDA Oracle verification.</p>
+              <h4 data-i18n="arch_l3_title">Unified CUDA 13.5 &amp; Cleanroom Engineering Suite</h4>
+              <p data-i18n="arch_l3_desc">Unified flash_next &amp; q4_lite CUDA 13.5 runners (sm_86 + sm_120) with strict Total-O(1) hierarchical KV, GPU-resident Soft-MCU, MXFP4/NVFP4 sm_86 compat, O(1) prefill-hidden Engram overlap, and Oracle verification.</p>
             </div>
-            <span class="arch-tech">CUDA 13.5 · C11 / C++20</span>
+            <span class="arch-tech">CUDA 13.5 · sm_86 / sm_120</span>
           </div>
         </div>
       </div>
@@ -283,19 +283,19 @@
       <div class="container">
         <div class="section-head">
           <span class="section-pill" data-i18n="dl_pill">Distribution &amp; Verification</span>
-          <h2 class="section-title" data-i18n="dl_title">Download Hakua / Strata v0.15.0</h2>
-          <p class="section-desc" data-i18n="dl_desc">Compare every download against SHA256SUMS before running. The All-in-One ZIP bundles both CUDA 13.5 engines; the standalone installer and portable ZIP install engines via Settings → Update engine.</p>
+          <h2 class="section-title" data-i18n="dl_title">Download Hakua / Strata v0.16.0</h2>
+          <p class="section-desc" data-i18n="dl_desc">Compare every download against SHA256SUMS before running. The All-in-One ZIP bundles both CUDA 13.5 engines and copies them to %LOCALAPPDATA%\Strata\AIO\ on first launch; standalone builds install engines via Settings → Update engine.</p>
         </div>
 
         <div class="download-grid">
           <div class="download-card featured">
             <div>
               <span class="dl-badge" data-i18n="d1_badge">Recommended · CUDA 13.5 Bundled</span>
-              <h3 class="dl-title" data-i18n="d1_title">Windows All-in-One ZIP (978.3 MiB)</h3>
-              <p class="dl-desc" data-i18n="d1_desc">Bundles both unified CUDA 13.5 engines (<code>flash_next</code> + <code>q4_lite</code>) and CUDA 13.5 runtime DLLs. Extract to a short local path and run <code>Start-Strata.cmd</code>.</p>
-              <div class="dl-checksum">SHA-256: b7c570059e9a8cbd859d97865d0472be19033f1406a8b12f1ea88aa247b22637</div>
+              <h3 class="dl-title" data-i18n="d1_title">Windows All-in-One ZIP (999.9 MiB)</h3>
+              <p class="dl-desc" data-i18n="d1_desc">Bundles both unified CUDA 13.5 engines (<code>flash_next</code> + <code>q4_lite</code>, <code>sm_86</code> + <code>sm_120</code>) and CUDA 13.5 runtime DLLs. Extract to a short local path and run <code>Start-Strata.cmd</code>.</p>
+              <div class="dl-checksum">SHA-256: 12a7cde3499d9c4433e78fd557fcc5ad4f40cadc69f51a3cb9955837ef3dd282</div>
             </div>
-            <a href="https://github.com/zapabob/Strata/releases/download/v0.15.0/Strata-All-in-One-v0.15.0-windows-x64-cuda135.zip" class="btn-primary" id="dl-aio-link">
+            <a href="https://github.com/zapabob/Strata/releases/download/v0.16.0/Strata-All-in-One-v0.16.0-windows-x64-cuda135.zip" class="btn-primary" id="dl-aio-link">
               <span data-i18n="d1_btn">Download All-in-One ZIP</span>
             </a>
           </div>
@@ -304,10 +304,10 @@
             <div>
               <span class="dl-badge" data-i18n="d2_badge">Installer · 124.2 MiB</span>
               <h3 class="dl-title" data-i18n="d2_title">Windows Per-User Setup</h3>
-              <p class="dl-desc" data-i18n="d2_desc">Run <code>Strata-0.15.0-windows-x64-setup.exe</code> (silent <code>/S</code> fixed), then open Strata and install your GPU engine via Settings → Update engine.</p>
-              <div class="dl-checksum">SHA-256: ca0fae3b16ca72561d438b95338454522989f28ca6cd36756e822973f27a053b</div>
+              <p class="dl-desc" data-i18n="d2_desc">Run <code>Strata-0.16.0-windows-x64-setup.exe</code> (silent <code>/S</code> overwrite &amp; 13-step <code>--self-test</code> passed), then open Strata and install your GPU engine via Settings → Update engine.</p>
+              <div class="dl-checksum">SHA-256: 87f73b5d5141e5137c71a8a16dcc77f04a4d25328eae8110c8c18657c5f5479a</div>
             </div>
-            <a href="https://github.com/zapabob/Strata/releases/download/v0.15.0/Strata-0.15.0-windows-x64-setup.exe" class="btn-secondary" id="dl-setup-link">
+            <a href="https://github.com/zapabob/Strata/releases/download/v0.16.0/Strata-0.16.0-windows-x64-setup.exe" class="btn-secondary" id="dl-setup-link">
               <span data-i18n="d2_btn">Download setup.exe</span>
             </a>
           </div>
@@ -316,17 +316,17 @@
             <div>
               <span class="dl-badge" data-i18n="d3_badge">Portable · 214.1 MiB</span>
               <h3 class="dl-title" data-i18n="d3_title">Windows Portable ZIP</h3>
-              <p class="dl-desc" data-i18n="d3_desc">Extract <code>Strata-0.15.0-windows-x64-portable.zip</code> into a fresh local folder and launch <code>Strata\strata-desktop.exe</code>. Ubuntu 24.04 builds via <code>tools/release/build_ubuntu.py</code>.</p>
-              <div class="dl-checksum">SHA-256: 45f3aba95d69768d819ed78d82a5cc66152461109f259ba38cee6a6929c23ccd</div>
+              <p class="dl-desc" data-i18n="d3_desc">Extract <code>Strata-0.16.0-windows-x64-portable.zip</code> into a new folder and run <code>Strata\strata-desktop.exe</code>. Ubuntu 24.04 builds locally via <code>tools/release/build_ubuntu.py</code>.</p>
+              <div class="dl-checksum">SHA-256: 5b1f37f634d1f5df828d62f6f0c37dc495083a43dc5a653e5bca4fdeaaa364cc</div>
             </div>
-            <a href="https://github.com/zapabob/Strata/releases/download/v0.15.0/Strata-0.15.0-windows-x64-portable.zip" class="btn-secondary" id="dl-portable-link">
+            <a href="https://github.com/zapabob/Strata/releases/download/v0.16.0/Strata-0.16.0-windows-x64-portable.zip" class="btn-secondary" id="dl-portable-link">
               <span data-i18n="d3_btn">Download portable.zip</span>
             </a>
           </div>
         </div>
 
         <div class="notice-box" data-i18n="dl_notice">
-          Manual builds are unsigned; back up settings and chats before updating, verify SHA256SUMS on GitHub Releases, and install GPU drivers &amp; model weights separately.
+          Manual builds are unsigned; back up settings and chats before updating, verify SHA256SUMS (d7a521d0…) on GitHub Releases, and install NVIDIA drivers &amp; model weights separately.
         </div>
       </div>
     </section>
@@ -338,7 +338,7 @@
       <p data-i18n="footer_text">Hakua / Strata Fork · ASI_ACCEL. Source, release notes, and verification logs are published on GitHub.</p>
       <div class="footer-links">
         <a href="https://github.com/zapabob/Strata" target="_blank" rel="noopener">GitHub</a>
-        <a href="https://github.com/zapabob/Strata/releases/tag/v0.15.0" target="_blank" rel="noopener">v0.15.0 Release</a>
+        <a href="https://github.com/zapabob/Strata/releases/tag/v0.16.0" target="_blank" rel="noopener">v0.16.0 Release</a>
         <a href="https://github.com/zapabob/Strata/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>
         <a href="https://github.com/Niko1221/Strata" target="_blank" rel="noopener">Upstream Strata</a>
       </div>
