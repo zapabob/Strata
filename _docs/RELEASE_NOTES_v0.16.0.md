@@ -17,7 +17,19 @@
   - Revised **Oracle GGUF / C11 / C++20 / CUDA 13.5** reference suite (`tools/oracle/`): MXFP4/NVFP4 `sm86_fp4_compat_needed`, `engram_bridge_eligible`, `o1_prefill_engram_plan`, `is_engram_q8_standalone`.
 
 ## Release Assets (Windows x64 + CUDA 13.5)
-- `Strata-All-in-One-v0.16.0-windows-x64-cuda135.zip` (pending build SHA-256)
-- `Strata_0.16.0_x64-setup.exe` (pending build SHA-256)
-- `Strata-0.16.0-windows-x64-portable.zip` (pending build SHA-256)
-- `SHA256SUMS`
+
+| File | Size | SHA-256 |
+| --- | --- | --- |
+| `Strata-All-in-One-v0.16.0-windows-x64-cuda135.zip` | 999.9 MiB (1,048,521,569 bytes) | `12a7cde3499d9c4433e78fd557fcc5ad4f40cadc69f51a3cb9955837ef3dd282` |
+| `Strata-0.16.0-windows-x64-setup.exe` | 124.2 MiB (130,276,349 bytes) | `87f73b5d5141e5137c71a8a16dcc77f04a4d25328eae8110c8c18657c5f5479a` |
+| `Strata-0.16.0-windows-x64-portable.zip` | 214.1 MiB (224,489,214 bytes) | `5b1f37f634d1f5df828d62f6f0c37dc495083a43dc5a653e5bca4fdeaaa364cc` |
+| `SHA256SUMS` (digest of the file itself) | 207 bytes | `d7a521d01a1d80520c5b18147d03d930790696e2c7ff9ccc7e0692667f1189b8` |
+
+Ubuntu packages are not included in this release; the four Ubuntu asset names stay declared but unqualified in `docs/data/release.json` (`additional_assets_qualified: false`).
+
+## Verification
+
+- `flash_next` CUDA 13.5 component (`strata-engine` 0.16.0 at `cc16c1860f81751fbdca5966b6c9044bad06a61e`): `verifyEngine`, `verifyNativeBuild`, `probeUnified`, live GPU `--fast-weight-kv-selftest` PASS (`diff_reuse=4`, `decision=serve_o1`, `max_cuda_w_diff=7.451e-09`); manifest SHA-256 `bc0fbe6c978de14cf689f2ade14d02a5b04bf34e3a8c4f8ab7c419f7f55992b8`.
+- `q4_lite` CUDA 13.5 component (`strata-q4-lite` 0.16.0): same checks PASS; `check_no_mmq.py` `no MMQ symbol in 1 of 1 files`; manifest SHA-256 `bd9483dcfe034088b2e53105993916a763f5ff95e6c0949e6a972031dc751152`.
+- All-in-One ZIP assembled with the `manual_windows_gate.py` helpers (`verify`, `verify_portable`, `verify_component`, `launch_files`) and re-checked by its own `verify_all_in_one` (internal `SHA256SUMS` rows, approved app payload digests, both component manifest pins, one engine source commit `cc16c1860f81751fbdca5966b6c9044bad06a61e`).
+- Desktop overwrite install (`/S` twice, `keep-local.txt` preserved) on this PC: `strata-desktop.exe` 0.16.0, `--self-test` PASS (`exit 0`, `ok=true`, 13 steps).
