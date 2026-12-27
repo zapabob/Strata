@@ -184,7 +184,8 @@ export function NativeSettings({ model }: {
     const isLing = family === LING_FAMILY || /^ling-3\.2-air/i.test(model);
     const isQwen4 = family === QWEN4_FAMILY || /^qwen4/i.test(family ?? '') || /^qwen4-35b/i.test(model);        // this fork's catalog ids the family by its arch (`qwen4exp_q4_lite`), and the size ids drop the "-a3b"
     const isNemo = family === NEMOCHONK_FAMILY || /^nemochonk/i.test(model);
-    const isGlimmer = family === GLIMMER_FAMILY || /^(?:muse-glimmer|glimmer-)/i.test(model);
+    const isGlimmer = family === GLIMMER_FAMILY || /^(?:muse-glimmer|meta-glimmer|glimmer-)/i.test(model);
+    const isGlm54 = /^(?:glm54|glm-loop|glm_loop)$/i.test(family ?? '') || /^glm[-_]?5\.?4/i.test(model);
     const isDsv41 = family === DSV41_FAMILY || /^deepseek(?:-v4\.1-flash|41)/i.test(model);
     const withCustom = nativeCatalogModels(native?.catalog?.families ?? [], native?.installed?.models);        // the person's own builds are versions here too (#8588): the raw catalog does not know them
     const ownQuant4 = isQwen4 && !withCustom.some(f => f.sizes.some(s => s.id === model && s.custom));        // Loop (2 steps) is for Strata's own Qwen4 quantization only
@@ -193,10 +194,10 @@ export function NativeSettings({ model }: {
     const q4LoopReady = ownQuant4 && qwen4LoopReady(q4Size?.model, q4Size?.qwen4?.backend);        // Loop (2 steps) per build and backend (qwen4_family.LOOP_READY)
     const q4ParallelOffered = ownQuant4 && qwen4ParallelOffered(q4Size?.model, q4Size?.qwen4?.backend);        // Concurrent requests: a .strata build on the standalone host, (the engine takes --parallel since 0.2.27)
     const q4ParallelLocked = q4ParallelOffered && values.q4_loop === 'on';        // Loop (2 steps) runs one request at a time
-    // Fields that belong to one family only: Ling's (thinking default, draft layer, expert skip), Qwen4's (effort, draft layer, loop), NemoChonk's, Glimmer's, and DeepSeek-V4.1's (effort, draft layer)
+    // Fields that belong to one family only: Ling's (thinking default, draft layer, expert skip), Qwen4's (effort, draft layer, loop), NemoChonk's, Glimmer's, GLM-5.4's, and DeepSeek-V4.1's (effort, draft layer, Engram n-gram bridge)
     const isDense = family === 'qwen38_dense' || /^q38-dense-/.test(model);
     const ownField = (id: string) => ['dense_kv','output_language'].includes(id) ? isDense :
-        !(isDense && ['drafting','parallel','mtp','batchMtp','layer_split','gpu_layers','prompt_cache_spread','vram_reserve_mib'].includes(id)) && nativeFieldShown(id, { isLing, isQwen4, ownQuant4, isNemo, isGlimmer, isDsv41 });
+        !(isDense && ['drafting','parallel','mtp','batchMtp','layer_split','gpu_layers','prompt_cache_spread','vram_reserve_mib'].includes(id)) && nativeFieldShown(id, { isLing, isQwen4, ownQuant4, isNemo, isGlimmer, isGlm54, isDsv41 });
     const draftingOpts = isHy4 ? ['dfly2.1', 'dfly2', 'mtp', 'off'] : isInkling ? ['dflash2', 'off'] : draftingChoices(family, native?.capabilities?.dflash2);
     const draftingOffered = !!draftingOpts;
     const rows = (modelFields ?? native?.fields ?? []).filter(f => f.id !== 'activation_steering' && !(meta.refusalProjection && f.id === 'refusal_projection') && (f.id !== 'drafting' || draftingOffered) && (!isHy4 || !HY4_HIDDEN_FIELDS.has(f.id) || (isHy4Gguf && f.id === 'parallel')) && (!isInkling || !INKLING_HIDDEN_FIELDS.has(f.id)) && (!isLing || !LING_HIDDEN_FIELDS.has(f.id)) && (!isQwen4 || !LING_HIDDEN_FIELDS.has(f.id) || (f.id === 'parallel' && q4ParallelOffered)) && (!isNemo || !NEMO_HIDDEN_FIELDS.has(f.id)) && (!isGlimmer || !GLIMMER_HIDDEN_FIELDS.has(f.id)) && (!isDsv41 || !DSV41_HIDDEN_FIELDS.has(f.id)) && ownField(f.id) && `${tr(f.label)} ${f.id} ${tr(f.group)}`.toLowerCase().includes(query.toLowerCase())).map(f => f.id === 'drafting' && draftingOpts ? { ...f, choices: draftingOpts } : f);

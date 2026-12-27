@@ -376,9 +376,15 @@ static int run_impl(int argc, char** argv, bool optimize_glm54) {
             julietta_path = next(a.c_str());
         } else if (a == "--draft-model") {
             draft_model_path = next(a.c_str());
-        } else if (a == "--ngram-table" || a == "--ple" || a == "--engram") {
-            // The n-gram (PLE / Engram) table GGUF; default-on when a sibling table exists.
-            ngram_table_path = next(a.c_str());
+        } else if (a == "--ngram-table" || a == "--ple" || a == "--engram" || a == "--dsv41-shard3" || a == "--engram-corr") {
+            // The n-gram (PLE / Engram) table GGUF; explicit --ngram-table / --engram wins over bridge aliases.
+            const std::string p = next(a.c_str());
+            if (!p.empty() && (ngram_table_path.empty() || a == "--ngram-table" || a == "--engram" || a == "--ple")) {
+                ngram_table_path = p;
+            }
+        } else if (a == "--engram-dtype") {
+            // Accepted for DSV4.1 Engram bridge compatibility (bf16 | q8 | off); dtype is auto-read from GGUF tensor metadata.
+            (void)next(a.c_str());
         } else if (a == "--draft-info") {
             draft_info_path = next(a.c_str());
         } else if (a == "--deterministic" || a == "--no-mmap" || a == "--no-spec") {

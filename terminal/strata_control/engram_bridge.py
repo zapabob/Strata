@@ -24,7 +24,7 @@ UNSLOTH_ENGRAM_Q8_URL = (
 UNSLOTH_ENGRAM_Q8_L1_OFFSET = 192
 UNSLOTH_ENGRAM_Q8_L14_OFFSET = 104_449_677_888
 SUPPORTED_FAMILIES = frozenset({
-    "glimmer", "muse-glimmer", "muse_glimmer",
+    "glimmer", "muse-glimmer", "muse_glimmer", "meta-glimmer", "meta_glimmer",
     "glm54", "glm-loop", "glm_loop",
     "qwen4", "q4_lite", "qwen4exp", "qwen4exp_q4_lite",
 })
@@ -86,6 +86,7 @@ def engram_bridge_args(cfg: dict[str, Any], *, family: str | None = None) -> lis
     shard3 = (
         cfg.get("dsv41_shard3")
         or cfg.get("glimmer_dsv41_shard3")
+        or cfg.get("dsv41_engram")
         or os.environ.get("STRATA_MUSE_DSV41_SHARD3")
         or os.environ.get("STRATA_DSV41_ENGRAM_Q8")
         or ""

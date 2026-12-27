@@ -758,8 +758,8 @@ int run(int argc, char** argv) {
             placement.engram_corr = next("--engram-corr");
             if (placement.engram_corr.empty()) return 2;
             placement_flags = true;
-        } else if (a == "--dsv41-shard3") {
-            placement.dsv41_shard3 = next("--dsv41-shard3");
+        } else if (a == "--dsv41-shard3" || a == "--engram" || a == "--ngram-table") {
+            placement.dsv41_shard3 = next(a.c_str());
             if (placement.dsv41_shard3.empty()) return 2;
             placement_flags = true;
         } else if (a == "--engram-dtype") {

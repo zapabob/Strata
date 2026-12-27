@@ -185,8 +185,8 @@ def add_parsers(sp: argparse._SubParsersAction) -> list[argparse.ArgumentParser]
                    help="DSV4.1 BF16/Q8_0 n-gram (Engram) conversion bridge dtype for Glimmer, GLM-5.4, and Qwen4")
     g.add_argument("--engram-corr", metavar="FILE", default=None,
                    help="converted DSV4.1 Engram n-gram adapter file for Glimmer, GLM-5.4, or Qwen4")
-    g.add_argument("--dsv41-shard3", metavar="FILE", default=None,
-                   help="DSV4.1-Flash-1214 Engram shard3 GGUF for --engram-corr")
+    g.add_argument("--dsv41-shard3", "--ngram-table", dest="dsv41_shard3", metavar="FILE", default=None,
+                   help="DSV4.1-Flash-1214 Engram Q8_0 (.gguf_file) or shard3 GGUF for Glimmer, GLM-5.4, and Qwen4")
     g.add_argument("--grammar-moe", choices=("off", "auto", "strict"), default=None,
                    help="Grammar MoE structured-output routing mode (off, auto, strict)")
     g.add_argument("--grammar-moe-experts", metavar="SPEC", default=None,
