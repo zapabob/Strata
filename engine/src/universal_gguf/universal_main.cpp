@@ -2,6 +2,7 @@
 // Pure-native Universal Transformer / MoE / QSA / Mamba-2 GGUF Runner CLI & --serve protocol.
 // Zero llama.cpp / zero ggml runtime dependencies.
 
+#include "strata/core/o1_kv_budget.hpp"
 #include "universal_engine.hpp"
 #include "strata/spec/julietta_draft.hpp"
 #include "universal_config.hpp"
@@ -299,6 +300,7 @@ static int run_impl(int argc, char** argv, bool optimize_glm54) {
     std::string draft_model_path;
     std::string draft_info_path;
     std::string ngram_table_path;
+    strata::core::O1KvPolicy o1_kv = strata::core::o1_kv_policy_from_env();
     std::string julietta_path;
     SamplingParams sp;
 
@@ -385,6 +387,14 @@ static int run_impl(int argc, char** argv, bool optimize_glm54) {
         } else if (a == "--engram-dtype") {
             // Accepted for DSV4.1 Engram bridge compatibility (bf16 | q8 | off); dtype is auto-read from GGUF tensor metadata.
             (void)next(a.c_str());
+        } else if (a == "--fast-weight-kv") {
+            o1_kv.mode = strata::core::parse_o1_kv_mode(next("--fast-weight-kv").c_str(), o1_kv.mode);
+        } else if (a == "--fast-weight-kv-mib") {
+            const long v = std::atol(next("--fast-weight-kv-mib").c_str());
+            if (v >= 4 && v <= 65536) o1_kv.budget_mib = static_cast<uint32_t>(v);
+        } else if (a == "--fast-weight-anchors") {
+            const long v = std::atol(next("--fast-weight-anchors").c_str());
+            if (v >= 0 && v <= 4096) o1_kv.anchors = static_cast<uint32_t>(v);
         } else if (a == "--draft-info") {
             draft_info_path = next(a.c_str());
         } else if (a == "--deterministic" || a == "--no-mmap" || a == "--no-spec") {
@@ -526,6 +536,14 @@ static int run_impl(int argc, char** argv, bool optimize_glm54) {
 
         int64_t ctx = (ctx_override > 0) ? ctx_override : std::min<int64_t>(cfg.n_ctx_train, 8192);
         if (ctx < 16) ctx = 16;
+        {
+            const size_t kv_bpt = static_cast<size_t>(std::max<int64_t>(1, cfg.n_layers)) *
+                                  static_cast<size_t>(std::max<int64_t>(1, cfg.n_head_kv)) *
+                                  static_cast<size_t>(std::max<int64_t>(64, cfg.head_dim_k + cfg.head_dim_v)) * 2u;
+            const int64_t o1_slots = strata::core::o1_kv_apply_budget(
+                optimize_glm54 ? "strata-glm54" : "strata-universal", ctx, kv_bpt, o1_kv);
+            if (o1_kv.mode == strata::core::O1KvMode::Strict) ctx = o1_slots;
+        }
 
         std::unique_ptr<spec::JuliettaDraft> julietta;
         if (!julietta_path.empty()) {

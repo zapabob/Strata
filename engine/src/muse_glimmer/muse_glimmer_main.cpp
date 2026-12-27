@@ -17,6 +17,7 @@
 // The sandwich attention block, the 3 sliding : 1 full pattern and the head are documented in
 // forward.hpp. CUDA can batch prompt rows. Each GEN starts a fresh KV history.
 
+#include "strata/core/o1_kv_budget.hpp"
 #include "forward.hpp"
 #include "muse_dse1.hpp"
 #include "muse_engram.hpp"
@@ -668,6 +669,7 @@ int run(int argc, char** argv) {
     std::string model_path, dump, engram_path, overlay_path;
     std::vector<int64_t> tokens;
     int64_t max_new = 0, device = -1, ctx_flag = 0;
+    strata::core::O1KvPolicy o1_kv = strata::core::o1_kv_policy_from_env();
     int second = -1;
     bool serve_mode = false, trace_logits = false;
     PlacementOptions placement;
@@ -767,6 +769,14 @@ int run(int argc, char** argv) {
             if (dt.empty()) return 2;
             (void)dt;
             placement_flags = true;
+        } else if (a == "--fast-weight-kv") {
+            o1_kv.mode = strata::core::parse_o1_kv_mode(next("--fast-weight-kv").c_str(), o1_kv.mode);
+        } else if (a == "--fast-weight-kv-mib") {
+            const long v = std::atol(next("--fast-weight-kv-mib").c_str());
+            if (v >= 4 && v <= 65536) o1_kv.budget_mib = static_cast<uint32_t>(v);
+        } else if (a == "--fast-weight-anchors") {
+            const long v = std::atol(next("--fast-weight-anchors").c_str());
+            if (v >= 0 && v <= 4096) o1_kv.anchors = static_cast<uint32_t>(v);
         } else if (a == "--julietta-draft") {
             placement.julietta_draft = next("--julietta-draft");
             if (placement.julietta_draft.empty()) return 2;
@@ -1000,6 +1010,12 @@ int run(int argc, char** argv) {
                 if (const MetaValue* v = model.meta().get("muse-glimmer.context_length")) ctx = (int64_t) v->u;
             }
             if (ctx <= 0) ctx = 32768;
+            {
+                const size_t kv_bpt = static_cast<size_t>(cfg.g.n_layers) * static_cast<size_t>(cfg.g.n_head_kv) *
+                                      static_cast<size_t>(cfg.g.head_dim) * 2u;
+                const int64_t o1_slots = strata::core::o1_kv_apply_budget("strata-glimmer", ctx, kv_bpt, o1_kv);
+                if (o1_kv.mode == strata::core::O1KvMode::Strict) ctx = o1_slots;
+            }
             int64_t eos = -1;
             if (const MetaValue* v = model.meta().get("tokenizer.ggml.eos_token_id")) eos = (int64_t) v->u;
             std::ofstream prompt_logits;

@@ -12,6 +12,7 @@
 //   ncx dumptaps --model PACK --ids ... --taps DIR    streams after every block (first 24 tokens), float32
 #include "nc_kernels.cuh"
 #include "nc_sampling.hpp"
+#include "strata/core/o1_kv_budget.hpp"
 #include "strata/core/serve_stop_bound.hpp"
 #include "ncx_arch.hpp"
 #include "ncx_prefill_clamp.hpp"
@@ -5776,6 +5777,7 @@ int main(int argc, char** argv) {
     NcKvType kv_arg = NcKvType::BF16;
     int gpus_arg = -1;
     int gen = 0, max_prompts = 1 << 30, ctx = 8192, tmax = -1, first = 0;
+    strata::core::O1KvPolicy o1_kv = strata::core::o1_kv_policy_from_env();
     bool tmax_arg_set = false;
     double vram_cap = 0, ram_gib_arg = -1, plan_total = 0, vram_cap1 = 0, peer_share0_arg = -1;
     int peer_dev_arg = -1;
@@ -5839,6 +5841,9 @@ int main(int argc, char** argv) {
         else if (a == "--peer-staged") peer_staged_arg = true;
         else if (a == "--peer-share0") peer_share0_arg = std::atof(nx().c_str());
         else if (a == "--vram-gib1") vram_cap1 = std::atof(nx().c_str());
+        else if (a == "--fast-weight-kv") o1_kv.mode = strata::core::parse_o1_kv_mode(nx().c_str(), o1_kv.mode);
+        else if (a == "--fast-weight-kv-mib") { const long v = std::atol(nx().c_str()); if (v >= 4 && v <= 65536) o1_kv.budget_mib = static_cast<uint32_t>(v); }
+        else if (a == "--fast-weight-anchors") { const long v = std::atol(nx().c_str()); if (v >= 0 && v <= 4096) o1_kv.anchors = static_cast<uint32_t>(v); }
     }
     if (!gpu_ids_arg.empty() || gpus_arg > 0) {
         std::vector<int> req_ids = gpu_ids_arg.empty() ? std::vector<int>{} : parse_ids(gpu_ids_arg);
@@ -5876,6 +5881,10 @@ int main(int argc, char** argv) {
         Engine pe;
         std::string err;
         if (!pe.pack.open(model, err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 1; }
+        {
+            const int64_t o1_slots = strata::core::o1_kv_apply_budget("strata-nemochonk", ctx, 32768u, o1_kv);
+            if (o1_kv.mode == strata::core::O1KvMode::Strict) ctx = static_cast<int>(o1_slots);
+        }
         pe.max_ctx = ctx;
         pe.Tmax = tmax;
         pe.want_golden = (taps == "golden");
