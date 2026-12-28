@@ -39,6 +39,7 @@
 #include "muse_logit_corr.cuh"
 #include "muse_dsv41_mhc_q8.cuh"
 #include "muse_qk.cuh"
+#include "muse_q6_batch.cuh"
 #include "muse_fused_ops.cuh"
 #include "muse_attention.cuh"
 #include "muse_index.hpp"
@@ -985,6 +986,9 @@ public:
         fused_ops_ = fused_ops && !std::strcmp(fused_ops, "1");
         const auto* gqa_attn = std::getenv("STRATA_MUSE_GQA_ATTN");
         gqa_attn_ = gqa_attn && !std::strcmp(gqa_attn, "1");
+        const auto* mixed = std::getenv("STRATA_MUSE_MIXED_BATCH");
+        mixed_batch_ = allow_imma_ && (sm_ == 86 || sm_ == 120) && mixed && !std::strcmp(mixed,"1");
+        if (mixed_batch_) std::fprintf(stderr,"CUDA %d Muse exact Q5_K IMMA and Q6_K tiled batch\n",dev_);
         const auto* q4_tc32_env = std::getenv("STRATA_MUSE_Q4_TC32");
         q4_tc32_ = allow_imma_ && (sm_ == 86 || sm_ == 120) && q4_tc32_env && !std::strcmp(q4_tc32_env, "1");
         pdl_ctx_.init(dev_, sm_);
@@ -2682,6 +2686,12 @@ private:
         return true;
     }
 
+    bool projection_supported(int type,int64_t cols) const {
+#if defined(__CUDACC__) && !defined(__HIPCC__)
+        if (type==14) return cfg_.g.n_expert<=1 && cols>0 && cols%256==0;
+#endif
+        return kernels::iq_mmvq_supported(type);
+    }
     TieredMat make_tiered(const WeightSource& w, const std::string& name, int64_t rows, int64_t cols) {
         Mat m = w.mat(name);
         if (!m) throw std::runtime_error("Muse-Glimmer CUDA: the model has no tensor " + name);
@@ -2752,7 +2762,7 @@ private:
             }
         } else {
             if (t.type >= 0) {
-                if (name != "token_embd.weight" && !kernels::iq_mmvq_supported(t.type))
+                if (name != "token_embd.weight" && !projection_supported(t.type,cols))
                     throw std::runtime_error("Muse-Glimmer CUDA: " + name + " is ggml type " + std::to_string(t.type) +
                                              ", which iq_mmvq does not support; the CPU reference runs it");
                 if (cols % 32 != 0)
@@ -2816,6 +2826,14 @@ private:
             return;
         }
 #if defined(__CUDACC__) && !defined(__HIPCC__)
+        if (W.type==14) {
+            const auto* src=static_cast<const uint8_t*>(W.raw)+size_t(row0)*(W.cols/256)*210;
+            if (mixed_batch_ && batch >= 8 && batch % 8 == 0)
+                k_muse_q6k<8><<<dim3((unsigned)nrows,batch/8),256,8*256*sizeof(float),stream>>>(src,x,y,(int)W.cols);
+            else
+                k_muse_q6k<1><<<dim3((unsigned)nrows,batch),256,256*sizeof(float),stream>>>(src,x,y,(int)W.cols);
+            return;
+        }
         if (audit_q4_ && W.type == 12) {
             const auto* src = static_cast<const uint8_t*>(W.raw) + size_t(row0) * (W.cols/256) * 144;
             k_q4k_f32_gemv<<<dim3((unsigned)nrows, batch), 256, 256*sizeof(float), stream>>>(
@@ -2838,6 +2856,11 @@ private:
                 q8_logged_ = true;
             }
             return;
+        }
+        if (mixed_batch_ && W.type == 13 && batch >= 8 && batch % 8 == 0) {
+            const auto project = sm_ == 86 ? &q4_batch::tensor8_rows85<true,true>
+                                            : &q4_batch::tensor8_rows85<false,true>;
+            if (project(ptr,xq_,y,int(W.cols),int(nrows),sm_,stream,nullptr,nullptr,batch/8)) return;
         }
         // Opt-in full-subblock m16n8k32 INT8 Tensor Core Q4_K x Q8_1 GEMM.
         if (q4_tc32_ && W.type == 12 && batch >= 8 && W.cols * nrows >= (1 << 20)) {
@@ -2901,7 +2924,7 @@ private:
         g.rows = rows;
         g.cols = cols;
         if (m.raw != nullptr && m.raw_type != 0) {
-            if (!kernels::iq_mmvq_supported((int) m.raw_type))
+            if (!projection_supported((int)m.raw_type,cols))
                 throw std::runtime_error("Muse-Glimmer CUDA: " + name + " is ggml type " + std::to_string(m.raw_type) +
                                          ", which iq_mmvq does not support; the CPU reference runs it");
             if (cols % 32 != 0)
@@ -2987,6 +3010,7 @@ private:
     int* jt_route_idx_dev_ = nullptr;
     float* jt_route_w_ = nullptr;
     float* jt_route_w_dev_ = nullptr;
+    bool mixed_batch_ = false;
     bool q4_tc32_ = false, logged_tc32_ = false, pdl_ = false;
     MusePdlContext pdl_ctx_;
     bool allow_imma_ = false, logged_imma_ = false, logged_pair_ = false;

@@ -12,11 +12,13 @@ namespace strata::muse_glimmer::q4_batch {
 // 32 independent FP32 sums have the same order as the single-row MMVQ.
 #if defined(__CUDACC__) && !defined(__HIPCC__)
 namespace detail {
-__device__ __forceinline__ int4 dot8x2(unsigned word, unsigned act, int sub) {
+__device__ __forceinline__ int4 dot8x2(unsigned word, unsigned act, int sub, unsigned fifth = 0u) {
     int4 result{};
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
-    const unsigned lo = sub < 2 ? word & 0x0f0f0f0fu : 0u;
-    const unsigned hi = sub >= 2 ? (word >> 4) & 0x0f0f0f0fu : 0u;
+    // Q5_K stores its two extra bit planes separately. They are both zero
+    // at every existing Q4_K call site. Each byte is always in [0,31].
+    const unsigned lo = sub < 2 ? (word & 0x0f0f0f0fu) | ((fifth << 4) & 0x10101010u) : 0u;
+    const unsigned hi = sub >= 2 ? ((word >> 4) & 0x0f0f0f0fu) | ((fifth << 3) & 0x10101010u) : 0u;
     asm volatile(
         "mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 "
         "{%0,%1,%2,%3}, {%4,%5}, {%6}, {%7,%7,%7,%7};\n"
@@ -29,14 +31,16 @@ __device__ __forceinline__ int4 dot8x2(unsigned word, unsigned act, int sub) {
     int dot[4] = {};
 #pragma unroll
     for (int k = 0; k < 4; ++k) {
-        const unsigned w = (__shfl_sync(0xffffffffu, word, (lane & ~3) + (k & 1)) >> (k < 2 ? 0 : 4)) & 0x0f0f0f0fu;
+        const unsigned part = __shfl_sync(0xffffffffu, fifth, (lane & ~3) + (k & 1));
+        const unsigned w = ((__shfl_sync(0xffffffffu, word, (lane & ~3) + (k & 1)) >> (k < 2 ? 0 : 4)) & 0x0f0f0f0fu) |
+                           ((part << (k < 2 ? 4 : 3)) & 0x10101010u);
 #pragma unroll
         for (int c = 0; c < 2; ++c) {
             const unsigned a = __shfl_sync(0xffffffffu, act, (2 * sub + c) * 4 + k);
             const int j = (k & 2) + c;
 #pragma unroll
             for (int i = 0; i < 4; ++i)
-                dot[j] += int((w >> (8*i)) & 15u) * int((int8_t) (a >> (8*i)));
+                dot[j] += int((w >> (8*i)) & 31u) * int((int8_t) (a >> (8*i)));
         }
     }
     result = make_int4(dot[0], dot[1], dot[2], dot[3]);

@@ -9,7 +9,7 @@ namespace detail85 {
 // One CTA covers 16 rows x 8 tokens. The two halves of the row tile
 // share d, the four activation words, and the four correction MMAs.
 // Every output sees exactly one of the two independent weight streams.
-template<bool Direct>
+template<bool Direct, bool Five>
 __global__ void __launch_bounds__(256) mm85_rows(const uint8_t* __restrict__ weights,
                                                   const unsigned* __restrict__ rows,
                                                   float* __restrict__ out, int nb, int n_out,
@@ -22,7 +22,8 @@ __global__ void __launch_bounds__(256) mm85_rows(const uint8_t* __restrict__ wei
     const size_t stride = size_t(nb) * 72;
     const auto* w = reinterpret_cast<const uint4*>(blockIdx.z ? second : weights);
     auto* y = (blockIdx.z ? out2 : out) + size_t(token0) * n_out + row0;
-    w += size_t(row0 + group) * nb * 9;
+    constexpr int words = Five ? 11 : 9;  // 176 or 144 bytes per 256 weights
+    w += size_t(row0 + group) * nb * words;
     const auto* x = rows + size_t(token0 + group) * stride;
     const auto* x_col = rows + size_t(token0 + 2 * sub) * stride;
     float acc[2][4][2] = {};
@@ -35,15 +36,15 @@ __global__ void __launch_bounds__(256) mm85_rows(const uint8_t* __restrict__ wei
         const unsigned av[4] = {act.x, act.y, act.z, act.w};
         float2 d0, d1;
         load_d<Direct>(q, x_col + off, stride, sub, d0, d1);
-        uint4 bytes[2];
+        uint4 bytes[2], high[2]{};
         float2 dm[2];
         int2 u[2], v[2];
 #pragma unroll
         for (int r = 0; r < 2; ++r) {
-            // Eight Q4_K rows are 8*nb*9 uint4 words apart.
-            const uint4* block = w + step + r * stride;
+            const uint4* block = w + (size_t(b) + r * 8 * nb) * words;
             const uint4 h = block[0];
-            bytes[r] = block[1 + pair * 2 + (sub & 1)];
+            bytes[r] = block[(Five ? 3 : 1) + pair * 2 + (sub & 1)];
+            if constexpr (Five) high[r] = block[1 + (sub & 1)];
             dm[r] = halves(h.x);
             unpack(h, pair, u[r], v[r]);
         }
@@ -54,7 +55,9 @@ __global__ void __launch_bounds__(256) mm85_rows(const uint8_t* __restrict__ wei
             for (int r = 0; r < 2; ++r) {
                 const uint4 a = bytes[r];
                 const unsigned words[4] = {a.x, a.y, a.z, a.w};
-                const int4 z = detail::dot8x2(words[s], av[s], sub);
+                const uint4 h = high[r];
+                const unsigned bits[4] = {h.x, h.y, h.z, h.w};
+                const int4 z = detail::dot8x2(words[s], av[s], sub, Five ? (bits[s] >> (2 * pair)) : 0u);
                 acc[r][s][0] += detail::dequant(z.x, z.z, p.x, p.z, u[r], v[r], d0.x, d0.y, dm[r]);
                 acc[r][s][1] += detail::dequant(z.y, z.w, p.y, p.w, u[r], v[r], d1.x, d1.y, dm[r]);
             }
@@ -88,7 +91,7 @@ __global__ void __launch_bounds__(256) mm85_rows(const uint8_t* __restrict__ wei
 } // namespace detail85
 #endif
 
-template<bool Direct = false>
+template<bool Direct = false, bool Five = false>
 inline bool tensor8_rows85(const void* weights, const void* rows, float* y, int n_in, int n_out,
                            int sm, cudaStream_t stream, const void* second = nullptr,
                            float* out2 = nullptr, int tiles = 1) {
@@ -97,10 +100,12 @@ inline bool tensor8_rows85(const void* weights, const void* rows, float* y, int 
         (sm != 86 && sm != 120) || n_in <= 0 || n_in % 256 || n_out <= 0 || n_out % 8 ||
         ((uintptr_t)weights & 15) || ((uintptr_t)rows & 3) || ((uintptr_t)second & 15) ||
         tiles < 1 || tiles > 16 || (tiles > 1 && n_out / 8 > 65535)) return false;
-    if (n_out % 16 || n_out / 16 > 65535)
-        return tensor8(weights, rows, y, n_in, n_out, sm, stream, second, out2, tiles);
+    if (n_out % 16 || n_out / 16 > 65535) {
+        if constexpr (Five) return false;
+        else return tensor8(weights, rows, y, n_in, n_out, sm, stream, second, out2, tiles);
+    }
     const dim3 grid(tiles, n_out / 16, second ? 2 : 1);
-    detail85::mm85_rows<Direct><<<grid, dim3(32, 8), 0, stream>>>(
+    detail85::mm85_rows<Direct,Five><<<grid, dim3(32, 8), 0, stream>>>(
         static_cast<const uint8_t*>(weights), static_cast<const unsigned*>(rows),
         y, n_in / 256, n_out, static_cast<const uint8_t*>(second), out2);
     return true;

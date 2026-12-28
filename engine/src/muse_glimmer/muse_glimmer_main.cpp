@@ -116,9 +116,12 @@ public:
             };
             return m;
         }
-        // Preserve Q8_0 blocks during VRAM uploads and host staging. Both
-        // formats use the same guarded shard handle and bounded reader.
-        if (direct_ && (type == 12 || type == static_cast<uint32_t>(quant::Type::Q8_0))) {
+        // Preserve K-quant and Q8_0 blocks during VRAM uploads and host staging.
+        // All formats use the same guarded shard handle and bounded reader.
+        if (direct_ && (type == static_cast<uint32_t>(quant::Type::Q4_K) ||
+                        type == static_cast<uint32_t>(quant::Type::Q5_K) ||
+                        type == static_cast<uint32_t>(quant::Type::Q6_K) ||
+                        type == static_cast<uint32_t>(quant::Type::Q8_0))) {
             const auto& file = model_.shard(shard);
             const auto offset = file.data_start() + t->offset;
             if (rows <= 0 || !row_bytes || offset < file.data_start() || offset > file.file_size() ||

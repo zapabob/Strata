@@ -76,10 +76,12 @@ struct MuseAttentionSpan {
     const int* ids;
     const int* cursor;
     int pos, window, kv_heads;
+    int fixed_count=0;  // a wholly historical tile visible to every causal row
 
     __device__ int end(int row) const { return (cursor ? *cursor : pos)+row; }
     __device__ int begin(int row) const { return window>0 ? max(0,end(row)-window+1) : 0; }
     __device__ int count(int row) const {
+        if (fixed_count) return fixed_count;
         return ids ? 2048+((end(row)+1)&3) : end(row)-begin(row)+1;
     }
     __device__ int key(int row,int item) const {
@@ -112,13 +114,19 @@ __global__ void muse_attention_scores(const float* q, const float* cache, float*
 // An inclusive maximum over preceding scores is independent of summation
 // order. Use it only for the rescaling factors. Each output lane retains
 // the exact sequential additions and multiplications of k_attention.
-__global__ void muse_attention_values(const float* scores, const float* cache, const float* gate,
-                                      float* output, MuseAttentionSpan span) {
+template<bool segmented>
+__device__ __forceinline__ void muse_accumulate_values(const float* scores, const float* cache,
+        const float* gate, float* output, MuseAttentionSpan span,
+        float2* state, bool first_tile, bool last_tile) {
     constexpr int d=128;
     const int t=threadIdx.x, lane=t%32, warp=t/32;
     const int row=blockIdx.y, h=blockIdx.x, heads=gridDim.x;
     const int n=span.count(row), group=h/(heads/span.kv_heads);
     const int offset=(row*heads+h)*d+t;
+    float2 prior=make_float2(-INFINITY,0.f);
+    if constexpr (segmented) {
+        if (!first_tile) prior=state[row*heads+h];
+    }
     __shared__ float2 weights[muse_attn_stride];
     __shared__ int physical[muse_attn_stride];
     __shared__ float peaks[4];
@@ -141,6 +149,7 @@ __global__ void muse_attention_values(const float* scores, const float* cache, c
     if (!lane) prev=-INFINITY;
     __syncthreads();
     for (int w=0;w<warp;++w) prev=fmaxf(prev,peaks[w]);
+    if constexpr (segmented) prev=fmaxf(prev,prior.x);
     for (int i=first;i<last;++i) {
         const float v=weights[i].y;
         const bool change=v>prev;
@@ -150,6 +159,9 @@ __global__ void muse_attention_values(const float* scores, const float* cache, c
     }
     __syncthreads();
     float acc=0, sum=0;
+    if constexpr (segmented) {
+        if (!first_tile) { acc=output[offset]; sum=prior.y; }
+    }
     const float* value=cache+(span.kv_heads+group)*d+t;
     const int stride=span.kv_heads*2*d;
 #pragma unroll 8
@@ -159,7 +171,29 @@ __global__ void muse_attention_values(const float* scores, const float* cache, c
         sum=__fadd_rn(__fmul_rn(sum,w.x),w.y);
         acc=__fmaf_rn(w.y,v,__fmul_rn(acc,w.x));
     }
+    if constexpr (segmented) {
+        if (!last_tile) {
+            output[offset]=acc;
+            if (!t) {
+                float m=prior.x;
+                for (int w=0;w<4;++w) m=fmaxf(m,peaks[w]);
+                state[row*heads+h]=make_float2(m,sum);
+            }
+            return;
+        }
+    }
     output[offset]=(acc/sum)*(1.f/(1.f+expf(-gate[offset])));
+}
+
+__global__ void muse_attention_values(const float* scores, const float* cache, const float* gate,
+                                      float* output, MuseAttentionSpan span) {
+    muse_accumulate_values<false>(scores,cache,gate,output,span,nullptr,true,true);
+}
+
+__global__ void muse_attention_segment(const float* scores, const float* cache, const float* gate,
+                                      float* output, MuseAttentionSpan span,
+                                      float2* state, bool first_tile, bool last_tile) {
+    muse_accumulate_values<true>(scores,cache,gate,output,span,state,first_tile,last_tile);
 }
 
 // GQA-grouped score kernel: one warp loads a K vector ONCE and dots it
