@@ -96,6 +96,11 @@ def _read_db(path):
     return conn
 
 
+def _write_outcome(done):
+    # Keep 1 (attempted) and 2 (stored) compatible with old turn ledgers.
+    return {2: "stored", 3: "contradiction"}.get(done, "uncertain")
+
+
 class Harness:
     def __init__(self, users, accepted_keys):
         keys, roots, names = {}, [], set()
@@ -180,6 +185,8 @@ class Harness:
             contested_active=recall_meta.get("contested", 0),
             best_recall_score=recall_meta.get("best_score"),
         )
+        if recall_meta.get("held"):
+            signals.update(conflicting_recall_withheld=recall_meta["held"], weak_recall=True)
         context.append(
             {
                 "hakua_epistemic_policy": hakua_epistemic.EPISTEMIC_INSTRUCTION,
@@ -229,9 +236,10 @@ class Harness:
                 return [], {"contested": contested, "best_score": 0}
             ranked = sorted(((_recall_score(r[0], terms), r[0]) for r in rows),
                             key=lambda r: r[0], reverse=True)
-            top = [(score, text) for score, text in ranked[:4] if score]
+            safe, held = hakua_epistemic.filter_recalled(ranked)
+            top = safe[:4]
             best = top[0][0] if top else 0
-            return [text for _score, text in top], {"contested": contested, "best_score": best}
+            return [text for _score, text in top], {"contested": contested, "best_score": best, "held": held}
         except (OSError, sqlite3.Error):
             return [], {}
 
@@ -260,7 +268,7 @@ class Harness:
                 if row:
                     if row[0] != fingerprint:
                         raise ValueError("strata_memory turn_id was already used for different content")
-                    return "stored" if row[1] == 2 else "uncertain"
+                    return _write_outcome(row[1])
             # Cancellation during summary leaves no new database, directory or
             # ledger. The summarizer receives this turn's two text fields only.
             summary = summarize(turn.user, answer, turn.cancel)
@@ -279,10 +287,10 @@ class Harness:
                 if row:
                     if row[0] != fingerprint:
                         raise ValueError("strata_memory turn_id was already used for different content")
-                    return "stored" if row[2] == 2 else "uncertain"
+                    return _write_outcome(row[2])
                 if turn.cancel.is_set():
                     return "cancelled"
-                conn.execute("INSERT INTO turns VALUES (?,?,?,1)", (turn.turn_id, fingerprint, summary))
+                conn.execute("INSERT INTO turns VALUES (?,?,?,1)", (turn.turn_id, fingerprint, ""))
                 conn.commit()
                 if turn.cancel.is_set():
                     return "uncertain"
@@ -295,8 +303,10 @@ class Harness:
                         return "uncertain"
                     guard = hakua_epistemic.guard_new_summary(store, summary)
                     if guard == "contradiction":
-                        conn.execute("UPDATE turns SET done=2 WHERE id=?", (turn.turn_id,))
-                        return "contradiction"
+                        conn.execute("UPDATE turns SET done=3 WHERE id=?", (turn.turn_id,))
+                        return guard
+                    if guard not in {"duplicate", "store"} or turn.cancel.is_set():
+                        return "uncertain"
                     if guard == "duplicate":
                         conn.execute("UPDATE turns SET done=2 WHERE id=?", (turn.turn_id,))
                         return "stored"

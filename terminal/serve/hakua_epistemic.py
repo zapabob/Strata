@@ -1,18 +1,16 @@
-"""Hakua-memory epistemic guard for the Strata local memory harness.
+"""Shared guard for the already opt-in local memory harness.
 
-Read path: only ``current`` / ``context_dependent`` beliefs are recalled; contested or
-superseded records stay out of the prompt. The model is instructed to abstain when local
-memory does not support a user-specific claim.
-
-Write path: before persisting a consented summary, recall similar active memories. A
-high-similarity hit with a different fingerprint is treated as a contradiction: the prior
-memory is flagged via ``record_prediction_error`` and the new summary is not stored.
+Only the newly proposed summary may be withheld. A heuristic conflict cannot
+retract, demote or edit its source. Recalled records with the same narrow
+claim and incompatible values are both omitted until evidence resolves it.
 """
 from __future__ import annotations
 
+from decimal import Decimal
 import hashlib
 import re
 from typing import Any
+
 
 # Shown only inside the operator-approved memory context block (see memory_harness.begin).
 EPISTEMIC_INSTRUCTION = (
@@ -24,42 +22,62 @@ EPISTEMIC_INSTRUCTION = (
     "If signals mention contested beliefs or weak recall, lower confidence and prefer abstention."
 )
 
-_NONCURRENT_BELIEF = frozenset(
-    {
-        "contested",
-        "superseded",
-        "retracted",
-        "contradicted",
-        "rejected",
-        "unverified",
-    }
-)
-
 _WHITESPACE = re.compile(r"\s+")
+# HakuaMemory 0.5.1 collapses newlines to spaces on remember().
+_TURN = re.compile(r"\A\[Strata turn [a-zA-Z0-9_-]{1,128}\]\s+")
+_READING = re.compile(r"(?<![0-9.,])([0-9]{1,18}(?:\.[0-9]{1,12})?)\s*"
+                      r"(%|％|tok/s|tokens/s|GB/s|GiB/s|MiB|GiB|MB|GB|ms|件|秒|人|円)")
+_POLARITY = re.compile(r"\b(can(?: ?not)?|must(?: not)?)\b|でき(?:ない|る)")
+
+
+def _body(text: str) -> str:
+    return _WHITESPACE.sub(" ", _TURN.sub("", text).strip())
 
 
 def content_fingerprint(text: str) -> str:
-    normalized = _WHITESPACE.sub(" ", text.strip())
-    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+    return hashlib.sha256(_body(text).encode("utf-8")).hexdigest()
 
 
-def _token_set(text: str) -> set[str]:
-    return set(re.findall(r"\w+", text.casefold(), flags=re.UNICODE))
+def _claim(text: str):
+    """Compare just one explicit measurement or one polarity in otherwise identical scope."""
+    body = _body(text)
+    values = list(_READING.finditer(body))
+    if len(values) == 1:
+        m = values[0]
+        return ("quantity", body[:m.start()], m[2], body[m.end():]), Decimal(m[1])
+    if not values:
+        words = list(_POLARITY.finditer(body))
+        if len(words) == 1:
+            m = words[0]
+            stem = {"cannot": "can", "can not": "can", "must not": "must", "できない": "できる"}.get(m[0], m[0])
+            return ("polarity", body[:m.start()], stem, body[m.end():]), m[0] == stem
+    return None
+
+
+def filter_recalled(ranked: list[tuple[int, str]]) -> tuple[list[tuple[int, str]], int]:
+    # Linear in the bounded recall set, before top-k. Neither side wins by recency.
+    # A query containing one of the disputed values may score the other
+    # side at zero. Compare all eligible notes, expose only matching notes.
+    indexed = [(score, text, _claim(text)) for score, text in ranked]
+    values = {}
+    for _, _, claim in indexed:
+        if claim:
+            values.setdefault(claim[0], set()).add(claim[1])
+    safe = [(score, text) for score, text, claim in indexed
+            if score and (not claim or len(values[claim[0]]) == 1)]
+    return safe, sum(bool(score) for score, _, _ in indexed) - len(safe)
 
 
 def summaries_conflict(existing: str, new: str, *, min_overlap: int = 2) -> bool:
-    """True when two summaries look related but are not the same stored fact."""
-    if not existing.strip() or not new.strip():
+    """A hold on a proposed summary is not a finding of factual error."""
+    a, b = _body(existing), _body(new)
+    if not a or not b or a == b:
         return False
-    if content_fingerprint(existing) == content_fingerprint(new):
-        return False
-    overlap = _token_set(existing) & _token_set(new)
-    if len(overlap) < min_overlap:
-        return False
-    shorter, longer = sorted((existing.strip(), new.strip()), key=len)
-    if shorter in longer:
-        return False
-    return True
+    left, right = _claim(a), _claim(b)
+    if left and right and left[0][0] == right[0][0]:
+        return left[0] == right[0] and left[1] != right[1]
+    tokens = set(re.findall(r"\w+", a.casefold())) & set(re.findall(r"\w+", b.casefold()))
+    return len(tokens) >= min_overlap and a not in b and b not in a
 
 
 def read_signals(
@@ -78,39 +96,21 @@ def read_signals(
     }
 
 
-def guard_new_summary(store, summary: str, *, source: str = "strata-local-summary") -> str:
-    """Return 'store', 'duplicate', or 'contradiction' before writing a new summary."""
+def guard_new_summary(store, summary: str) -> str:
+    """On missing evidence keep the write pending, without changing any prior belief."""
     text = summary.strip()
     if not text:
         return "duplicate"
     try:
         hits = store.recall(text[:512], limit=3, min_score=0.32, reinforce=False)
-    except Exception:  # noqa: BLE001 - optional store policies
-        return "store"
-    for hit in hits:
-        prior = str(hit.get("content") or "")
-        status = str(hit.get("belief_status") or "current")
-        if status in _NONCURRENT_BELIEF:
-            continue
-        if content_fingerprint(prior) == content_fingerprint(text):
-            return "duplicate"
-        if not summaries_conflict(prior, text):
-            continue
-        mid = int(hit["memory_id"])
-        expected = content_fingerprint(prior)
-        observed = content_fingerprint(text)
-        try:
-            store.record_prediction_error(
-                mid,
-                source=source,
-                expected_hash=expected,
-                observed_hash=observed,
-                severity=0.75,
-                requires_revision=False,
-                reason="strata harness: new summary conflicts with an active recalled memory",
-                session_id="strata-epistemic-guard",
-            )
-        except Exception:  # noqa: BLE001
-            return "contradiction"
+        candidates = [str(hit.get("content") or "") for hit in hits
+                      if hit.get("belief_status", "current") in {"current", "context_dependent"}
+                      and hit.get("state", "active") == "active"
+                      and hit.get("access_state", "accessible") in {"accessible", "reactivated"}]
+    except Exception:
+        return "uncertain"
+    if any(summaries_conflict(old, text) for old in candidates):
         return "contradiction"
+    if any(content_fingerprint(old) == content_fingerprint(text) for old in candidates):
+        return "duplicate"
     return "store"

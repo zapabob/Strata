@@ -26,7 +26,7 @@ bool gemv_sliced_f32(int qtype, const void* W_raw, int64_t slice_bytes,
                      int64_t rows, int64_t cols, int64_t n_slices, cudaStream_t stream);
 
 // Neural network primitives on GPU (FP32 exact).
-void rmsnorm_f32(const float* x, const float* w, float* y, int64_t n, float eps, int add_one, cudaStream_t stream);
+void rmsnorm_f32(const float* x, const float* w, float* y, int64_t n, float eps, int add_one, cudaStream_t stream, int batch = 1);
 void rmsnorm_heads_f32(float* x, const float* w, int n_heads, int head_dim, float eps, int add_one, cudaStream_t stream);
 void layernorm_f32(const float* x, const float* w, const float* b, float* y, int64_t n, float eps, cudaStream_t stream);
 void silu_mul_f32(const float* gate, const float* up, float* out, int64_t n, cudaStream_t stream);
@@ -41,7 +41,8 @@ void rope_f32(float* vec, int n_heads, int head_dim, int rope_dim,
               int pos, float freq_base, float freq_scale, int neox,
               const float* freq_factors,
               float yarn_attn_factor, float yarn_beta_fast,
-              float yarn_beta_slow, int yarn_orig_ctx, cudaStream_t stream);
+              float yarn_beta_slow, int yarn_orig_ctx, cudaStream_t stream, int batch = 1,
+              const int* device_pos = nullptr);
 
 // Store new K and V into FP16 KV cache at position `pos` (layout: [n_kv_head, max_ctx, head_dim]).
 void kv_store_f16(const float* k_in, const float* v_in,

@@ -383,6 +383,65 @@ class OracleReferenceTests(unittest.TestCase):
             c0, c1 = cayley_rotate_pair_fp64(c0, c1, 0.13)
         self.assertLess(abs(math.hypot(c0, c1) - 1.0), 1e-12)
 
+    def test_p0_ownership_and_relative_phase(self) -> None:
+        from tools.oracle import HierarchicalO1KvOracle, apply_cody_waite_rope_fp64 as rotate
+
+        zero = np.zeros(32)
+        for pinned in (False, True):
+            cache = HierarchicalO1KvOracle(head_dim=32, sink_slots=4, window_slots=8)
+            for i in range(21):
+                pin = pinned and i == 4
+                cache.ingest(i, zero, np.full(32, float(i == 4)), key_id=int(pin), salience=float(pin))
+                if i >= 12:
+                    for cold in (True, False):
+                        with self.subTest(n=i + 1, pinned=pinned, cold=cold):
+                            np.testing.assert_allclose(
+                                cache.attend(zero, i + 1, include_sparse_cold=cold),
+                                1 / (i + 1), atol=1e-14, rtol=0,
+                            )
+
+        cache = HierarchicalO1KvOracle(head_dim=32, sink_slots=0, window_slots=1)
+        e = np.eye(32)[0]
+        for i in range(2):
+            cache.ingest(i, rotate(e, i), e * i)
+        expected = 1 / (1 + np.exp((np.cos(2) - np.cos(1)) / np.sqrt(32)))
+        for delta in (0, 1, 3, -4):
+            cache.rebase_epoch(delta)
+            query = rotate(e, 2 - cache.epoch_offset)
+            np.testing.assert_allclose(cache.attend(query, 2), expected * e, atol=1e-14, rtol=0)
+        cache.tombstone_range(0, 1)
+        np.testing.assert_allclose(cache.attend(query, 2), e)
+
+    def test_p0_vault_rejection_overwrite_and_epoch_ingest(self) -> None:
+        from tools.oracle import HierarchicalO1KvOracle, apply_cody_waite_rope_fp64 as rotate
+
+        cache = HierarchicalO1KvOracle(
+            head_dim=8, sink_slots=0, window_slots=1, needle_vault_slots=4, sparse_cold_budget=0
+        )
+        z = np.zeros(8)
+        for i in range(6):
+            cache.ingest(i, z, np.full(8, float(i == 4)), key_id=i + 1, salience=0.95 if i < 4 else 0.8)
+        self.assertIsNone(cache.needle_vault.recall_o1(5))
+        np.testing.assert_allclose(cache.attend(z, 6), 1 / 6)
+        cache.tombstone_range(0, 1)
+        cache.ingest(6, z, z, key_id=2, salience=1.0)
+        cache.ingest(7, z, z)
+        entries = cache.needle_vault.active_entries()
+        self.assertEqual([e["pos"] for e in entries if e["hash"] == 2], [6])
+
+        cache = HierarchicalO1KvOracle(head_dim=8, sink_slots=0, window_slots=1)
+        rng = np.random.default_rng(20261228)
+        keys, values = rng.normal(size=(2, 4, 8))
+        q = rng.normal(size=8)
+        for i in range(4):
+            cache.rebase_epoch(i * 29)
+            cache.ingest(i, rotate(keys[i], i - cache.epoch_offset), values[i])
+            logits = np.array([rotate(q, i + 1) @ rotate(keys[j], j) for j in range(i + 1)]) / np.sqrt(8)
+            w = np.exp(logits - logits.max())
+            ref = (w @ values[: i + 1]) / w.sum()
+            got = cache.attend(rotate(q, i + 1 - cache.epoch_offset), i + 1)
+            np.testing.assert_allclose(got, ref, rtol=0, atol=2e-13)
+
     def test_strided4_hyperbolic_sbox8_and_needle_vault_oracle(self) -> None:
         from tools.oracle import (
             HierarchicalO1KvOracle,

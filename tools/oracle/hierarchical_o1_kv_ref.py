@@ -73,7 +73,7 @@ def strided4_hyperbolic_factors_fp64(alpha: float) -> tuple[float, float]:
 def fit_strided4_tile_fp64(
     k4: np.ndarray, v4: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Encode 4 consecutive canonical phase-0 tokens ``[4, D]`` into ``(mu_k, dk, mu_v, dv, k_lo, k_hi)``."""
+    """Encode 4 retained tokens in the absolute RoPE frame ``[4, D]`` into ``(mu_k, dk, mu_v, dv, k_lo, k_hi)``."""
     k_arr = np.asarray(k4, dtype=np.float64)
     v_arr = np.asarray(v4, dtype=np.float64)
     if k_arr.shape[0] != 4 or v_arr.shape[0] != 4:
@@ -250,7 +250,12 @@ class SalienceNeedleVault:
         min_sal = float("inf")
         for w in range(self.ways):
             slot = self._slots[base + w]
-            if slot is None or slot["hash"] == token_hash:
+            if slot is None:
+                if min_sal >= 0:
+                    victim = base + w
+                min_sal = -1.0
+                continue
+            if slot["hash"] == token_hash:
                 victim = base + w
                 min_sal = -1.0
                 break
@@ -334,7 +339,7 @@ class SBox8SparseColdRing:
         dv: np.ndarray,
         k_lo: np.ndarray,
         k_hi: np.ndarray,
-    ) -> None:
+    ) -> int:
         idx = self._cursor
         self._cursor = (self._cursor + 1) % self.num_tiles
         q_mk, s_mk = self._quantize_int8(mu_k)
@@ -358,6 +363,7 @@ class SBox8SparseColdRing:
             "tombstoned": False,
         }
         self._rebuild_sbox(idx // self.SUPER_GROUP)
+        return idx
 
     def _rebuild_sbox(self, g: int) -> None:
         base = g * self.SUPER_GROUP
@@ -385,6 +391,8 @@ class SBox8SparseColdRing:
     ) -> tuple[list[int], int]:
         """Select up to ``budget`` cold tile indices sorted chronologically + pruned super-box count."""
         q = np.asarray(q_canonical, dtype=np.float64)
+        if budget <= 0:
+            return [], 0
         pruned = 0
         selected: list[tuple[float, int]] = []
 
@@ -486,8 +494,9 @@ class HierarchicalO1KvOracle:
         key_id: int = 0,
         salience: float = 0.0,
     ) -> None:
+        # Inputs are epoch-relative RoPE vectors. Keep the absolute phase in storage.
         k0 = apply_cody_waite_rope_fp64(
-            k_rot, pos - self.epoch_offset, theta=self.rope_theta, sign=-1
+            k_rot, self.epoch_offset, theta=self.rope_theta, sign=+1
         )
         v = np.asarray(v_vec, dtype=np.float64).copy()
         entry = {"pos": int(pos), "key_id": int(key_id), "salience": float(salience), "k0": k0, "v": v}
@@ -504,13 +513,14 @@ class HierarchicalO1KvOracle:
 
     def _demote_from_window(self, tok: dict) -> None:
         if tok["key_id"] != 0 and tok["salience"] >= self.needle_salience_floor:
-            self.needle_vault.admit_o1(
+            if self.needle_vault.admit_o1(
                 token_pos=tok["pos"],
                 token_hash=tok["key_id"],
                 salience=tok["salience"],
                 k_vec=tok["k0"],
                 v_vec=tok["v"],
-            )
+            ):
+                return  # Exclusive owner until replacement, revocation or tombstone.
         self._m_staging.append(tok)
         if len(self._m_staging) == 4:
             k4 = np.stack([t["k0"] for t in self._m_staging], axis=0)
@@ -526,7 +536,7 @@ class HierarchicalO1KvOracle:
                 "mu_v": mu_v,
                 "dv": dv,
             }
-            self.cold_ring.push_tile(
+            written = self.cold_ring.push_tile(
                 pos_start=p0,
                 pos_end=p1,
                 mass=4,
@@ -537,10 +547,13 @@ class HierarchicalO1KvOracle:
                 k_lo=k_lo,
                 k_hi=k_hi,
             )
+            if written in self._cached_cold:
+                self._cached_cold.clear()
             self._m_cursor = (self._m_cursor + 1) % self.tier_m_slots
             self._m_staging.clear()
 
     def tombstone_range(self, pos_begin: int, pos_end: int) -> None:
+        self._m_staging = [t for t in self._m_staging if not pos_begin <= t["pos"] < pos_end]
         self.sinks = [s for s in self.sinks if not (pos_begin <= s["pos"] < pos_end)]
         for i, w in enumerate(self.window):
             if w is not None and pos_begin <= w["pos"] < pos_end:
@@ -559,7 +572,7 @@ class HierarchicalO1KvOracle:
         self, q_rot: np.ndarray, q_pos: int, *, include_sparse_cold: bool = True
     ) -> np.ndarray:
         q0 = apply_cody_waite_rope_fp64(
-            q_rot, q_pos - self.epoch_offset, theta=self.rope_theta, sign=-1
+            q_rot, self.epoch_offset, theta=self.rope_theta, sign=+1
         )
         scale = 1.0 / math.sqrt(float(self.head_dim))
         logits: list[float] = []
@@ -569,13 +582,18 @@ class HierarchicalO1KvOracle:
             logits.append(float(q0 @ s["k0"]) * scale)
             vals.append(s["v"])
 
-        oldest_win_pos = math.inf
         oldest_hot_pos = math.inf
+        for entry in self._m_staging:
+            logits.append(float(q0 @ entry["k0"]) * scale)
+            vals.append(entry["v"])
+        for ne in self.needle_vault.active_entries():
+            logits.append(float(q0 @ ne["k"]) * scale)
+            vals.append(ne["v"])
+
         for w in self.window:
             if w is not None:
                 logits.append(float(q0 @ w["k0"]) * scale)
                 vals.append(w["v"])
-                oldest_win_pos = min(oldest_win_pos, w["pos"])
                 oldest_hot_pos = min(oldest_hot_pos, w["pos"])
 
         for m in self.tier_m:
@@ -596,11 +614,6 @@ class HierarchicalO1KvOracle:
                 cl, cv = self.cold_ring.eval_tile_hyperbolic(c_idx, q0)
                 logits.append(cl)
                 vals.append(cv)
-
-            for ne in self.needle_vault.active_entries():
-                if ne["pos"] < oldest_win_pos:
-                    logits.append(float(q0 @ ne["k"]) * scale)
-                    vals.append(ne["v"])
 
         if not logits:
             return np.zeros(self.head_dim, dtype=np.float64)

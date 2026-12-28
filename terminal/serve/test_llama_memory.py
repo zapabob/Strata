@@ -25,6 +25,9 @@ class SyntheticStore:
                         "content TEXT, state TEXT DEFAULT 'active', access_state TEXT DEFAULT 'accessible', "
                         "belief_status TEXT DEFAULT 'current')")
 
+    def recall(self, query, **kwargs):
+        return []
+
     def remember(self, content, **_):
         self.db.execute("INSERT INTO memories(content) VALUES (?)", (content,))
         self.db.commit()
@@ -158,6 +161,16 @@ class LlamaMemoryTests(unittest.TestCase):
         self.assertEqual(len(self.requests), 4)
         with closing(sqlite3.connect(self.root / "ebbinghaus.db")) as db:
             self.assertEqual(db.execute("SELECT count(*) FROM memories").fetchone()[0], 1)
+
+    def test_measurement_conflict_stays_withheld_on_retry(self):
+        self.summary_text = "テストAの速度は100 tok/sです。"
+        with patch.object(SyntheticStore, "recall", return_value=[
+                {"memory_id": 1, "content": "テストAの速度は28 tok/sです。", "belief_status": "current"}]):
+            for _ in range(2):
+                self.run_turn(self.request(store=True, stream=False))
+                self.assertEqual(self.frames[-1]["memory"], "contradiction")
+        with closing(sqlite3.connect(self.root / "ebbinghaus.db")) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM memories").fetchone()[0], 0)
 
     def test_nonstream_stores_and_returns_original_answer(self):
         self.run_turn(self.request(store=True, stream=False))

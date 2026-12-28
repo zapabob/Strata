@@ -28,6 +28,9 @@ class FakeStore:
                           "state TEXT DEFAULT 'active', access_state TEXT DEFAULT 'accessible', "
                           "belief_status TEXT DEFAULT 'current')")
 
+    def recall(self, query, **kwargs):
+        return []
+
     def remember(self, content, **kwargs):
         self.conn.execute("INSERT OR IGNORE INTO memories(content) VALUES (?)", (content,))
         self.conn.commit()
@@ -439,8 +442,48 @@ class HarnessTests(unittest.TestCase):
         with patch.object(sys.modules["hakua_memory.ebbinghaus.store"], "EbbinghausMemoryStore", GuardStore):
             status = self.h.complete(turn, "answer", lambda *args: "User likes red coffee every morning.")
         self.assertEqual(status, "contradiction")
+        self.assertEqual(self.h.complete(turn, "answer", lambda *a: self.fail("unexpected retry")), status)
+        with closing(sqlite3.connect(turn.principal.root / "strata-turns.db")) as conn:
+            self.assertEqual(conn.execute("SELECT summary FROM turns").fetchone()[0], "")
         with closing(sqlite3.connect(turn.principal.root / "ebbinghaus.db")) as conn:
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0], 0)
+
+    def test_review_error_blocks_storage_and_retry(self):
+        turn, _ = self.begin()
+
+        class BrokenReview(FakeStore):
+            def recall(self, query, **kwargs):
+                raise RuntimeError("test fixture")
+
+        with patch.object(sys.modules["hakua_memory.ebbinghaus.store"], "EbbinghausMemoryStore", BrokenReview):
+            self.assertEqual(self.h.complete(turn, "answer", lambda *a: "trial"), "uncertain")
+            self.assertEqual(self.h.complete(turn, "answer", lambda *a: self.fail("no replay")), "uncertain")
+        with closing(sqlite3.connect(turn.principal.root / "ebbinghaus.db")) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM memories").fetchone()[0], 0)
+
+    def test_quarantine_comparable_measurements_without_selecting_a_winner(self):
+        turn, _ = self.begin()
+        self.h.complete(turn, "answer", lambda *a: "テストAの速度は28 tok/sです。")
+        db = turn.principal.root / "ebbinghaus.db"
+        with closing(sqlite3.connect(db)) as conn, conn:
+            conn.execute("INSERT INTO memories(content) VALUES ('テストAの速度は100 tok/sです。')")
+            conn.execute("INSERT INTO memories(content) VALUES ('テストBの速度は28 tok/sです。')")
+        context = self.h.recall(turn.principal, "速度")
+        self.assertEqual(context, ["テストBの速度は28 tok/sです。"])
+        with closing(sqlite3.connect(db)) as conn:
+            self.assertEqual(conn.execute("SELECT count(*) FROM memories").fetchone()[0], 3)
+        self.assertEqual(self.h.recall(self.h.principal("synthetic-b"), "速度"), [])
+
+    def test_query_cannot_select_only_one_side_of_a_numeric_conflict(self):
+        rows = [(5, "[Strata turn a] Run A 28 tok/s"), (0, "[Strata turn b] Run A 100 tok/s"),
+                (1, "Run B 28 tok/s"), (0, "Run C 28 tok/s")]
+        self.assertEqual(mh.hakua_epistemic.filter_recalled(rows), ([(1, "Run B 28 tok/s")], 1))
+        conflict = mh.hakua_epistemic.summaries_conflict
+        self.assertTrue(conflict("Test A can write.", "Test A can not write."))
+        self.assertFalse(conflict("Test A can write.", "Test B cannot write."))
+        self.assertFalse(conflict("Run A 28.00 tok/s", "Run A 28 tok/s"))
+        self.assertFalse(conflict("Run A 28 tok/s", "Run A 28 ms"))
+        self.assertTrue(conflict("対象Aを選択できる", "対象Aを選択できない"))
 
     def test_japanese_partial_match_and_english_word_recall(self):
         """F09: space-less Japanese n-grams hit; English words still work; empty query is inert."""

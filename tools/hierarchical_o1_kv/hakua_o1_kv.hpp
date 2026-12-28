@@ -195,12 +195,16 @@ public:
         float min_sal = 1e30f;
         for (size_t w = 0; w < kWays; ++w) {
             const auto& e = entries_[base + w];
-            if (!e.valid || e.hash == hash) {
+            if (e.valid && e.hash == hash) {
                 victim = base + w;
                 min_sal = -1.0f;
                 break;
             }
-            if (e.salience < min_sal) {
+            // A hole can precede an existing hash after revocation. Search all ways.
+            if (!e.valid) {
+                if (min_sal >= 0) victim = base + w;
+                min_sal = -1.0f;
+            } else if (e.salience < min_sal) {
                 min_sal = e.salience;
                 victim = base + w;
             }
@@ -316,13 +320,13 @@ public:
     }
 
     // Archive one 4-token interpolated tile into INT8 Host-RAM ring and update its parent SBOX-8.
-    void push_tile(
+    size_t push_tile(
         int64_t pos_start, int64_t pos_end, uint32_t mass,
         const float* mu_k, const float* dk,
         const float* mu_v, const float* dv,
         const float* k_lo, const float* k_hi) noexcept
     {
-        if (num_tiles_ == 0) return;
+        if (num_tiles_ == 0) return std::numeric_limits<size_t>::max();
         const size_t idx = cursor_;
         cursor_ = (cursor_ + 1) % num_tiles_;
 
@@ -341,6 +345,7 @@ public:
         std::memcpy(tile_k_lo_.data() + idx * head_dim_, k_lo, head_dim_ * sizeof(float));
         std::memcpy(tile_k_hi_.data() + idx * head_dim_, k_hi, head_dim_ * sizeof(float));
         rebuild_sbox(idx / kSuperGroup);
+        return idx;
     }
 
     void tombstone_range(int64_t pos_begin, int64_t pos_end) noexcept {
@@ -604,8 +609,6 @@ public:
         v_buf_.assign(total * cfg_.head_dim, 0.0f);
         dk_buf_.assign(cfg_.tier_m_slots * cfg_.head_dim, 0.0f);
         dv_buf_.assign(cfg_.tier_m_slots * cfg_.head_dim, 0.0f);
-        m_staging_k_.assign(4 * cfg_.head_dim, 0.0f);
-        m_staging_v_.assign(4 * cfg_.head_dim, 0.0f);
         tmp_k0_.assign(cfg_.head_dim, 0.0f);
         tmp_klo_.assign(cfg_.head_dim, 0.0f);
         tmp_khi_.assign(cfg_.head_dim, 0.0f);
@@ -623,8 +626,6 @@ public:
         std::fill(v_buf_.begin(), v_buf_.end(), 0.0f);
         std::fill(dk_buf_.begin(), dk_buf_.end(), 0.0f);
         std::fill(dv_buf_.begin(), dv_buf_.end(), 0.0f);
-        std::fill(m_staging_k_.begin(), m_staging_k_.end(), 0.0f);
-        std::fill(m_staging_v_.begin(), m_staging_v_.end(), 0.0f);
         sketch_.reset();
         needle_vault_.reset();
         cold_ring_.reset();
@@ -642,13 +643,12 @@ public:
     }
 
     size_t total_slots() const noexcept {
-        return cfg_.sink_slots + cfg_.window_slots + cfg_.tier_m_slots + cfg_.tier_l_slots + cfg_.tier_d_slots;
+        return cfg_.sink_slots + cfg_.window_slots + cfg_.tier_m_slots + cfg_.tier_l_slots + cfg_.tier_d_slots + 4;
     }
 
     size_t fixed_bytes() const noexcept {
         return slots_.capacity() * sizeof(KvSlot)
              + (k_buf_.capacity() + v_buf_.capacity() + dk_buf_.capacity() + dv_buf_.capacity()
-                + m_staging_k_.capacity() + m_staging_v_.capacity()
                 + tmp_k0_.capacity() + tmp_klo_.capacity() + tmp_khi_.capacity()
                 + tmp_q0_.capacity() + tmp_cold_v_.capacity()
                 + tmp_logits_.capacity() + tmp_m4_.capacity()) * sizeof(float)
@@ -660,8 +660,8 @@ public:
 
     // Ingest one token at absolute position `pos`. Strict O(1) time & memory.
     void ingest(int64_t pos, uint64_t key_id, const float* k_rot, const float* v, float salience = 0.0f) noexcept {
-        const int64_t rel_pos = pos - epoch_offset_;
-        apply_cody_waite_rope(k_rot, tmp_k0_.data(), cfg_.head_dim, rel_pos, cfg_.rope_theta, -1);
+        // Restore only the epoch shift. Per-token de-rotation destroys relative phase.
+        apply_cody_waite_rope(k_rot, tmp_k0_.data(), cfg_.head_dim, epoch_offset_, cfg_.rope_theta, +1);
 
         if (tokens_ingested_ < cfg_.sink_slots) {
             write_slot(static_cast<size_t>(tokens_ingested_), pos, key_id, 1, 1, salience, tmp_k0_.data(), v);
@@ -675,6 +675,8 @@ public:
         }
 
         if (key_id != 0 && salience > 0.0f) {
+            // Search-only anchors use content vectors and carry no attention mass.
+            apply_cody_waite_rope(k_rot, tmp_k0_.data(), cfg_.head_dim, pos - epoch_offset_, cfg_.rope_theta, -1);
             admit_anchor(pos, key_id, salience, tmp_k0_.data(), v);
         }
         tokens_ingested_++;
@@ -703,6 +705,18 @@ public:
                 s.mass = 0;
             }
         }
+        uint32_t kept = 0;
+        for (uint32_t t = 0; t < m_accum_count_; ++t) {
+            const auto& src = slots_[stage_base() + t];
+            if (!src.mass || src.revoked) continue;
+            if (kept != t) {
+                write_slot(stage_base() + kept, src.pos, src.key_id, 1, src.version,
+                           src.salience, k_ptr(stage_base() + t), v_ptr(stage_base() + t));
+                slots_[stage_base() + t] = KvSlot{};
+            }
+            ++kept;
+        }
+        m_accum_count_ = kept;
         needle_vault_.tombstone_range(pos_begin, pos_end);
         cold_ring_.tombstone_range(pos_begin, pos_end);
         cached_cold_count_ = 0;
@@ -767,7 +781,8 @@ public:
     void attend(const float* q_rot, int64_t q_pos, float* out_v, bool include_sparse_cold = false) const noexcept {
         const uint32_t D = cfg_.head_dim;
         std::fill(out_v, out_v + D, 0.0f);
-        apply_cody_waite_rope(q_rot, tmp_q0_.data(), D, q_pos - epoch_offset_, cfg_.rope_theta, -1);
+        (void)q_pos; // Already encoded by the caller.
+        apply_cody_waite_rope(q_rot, tmp_q0_.data(), D, epoch_offset_, cfg_.rope_theta, +1);
 
         const float inv_sqrt_d = 1.0f / std::sqrt(static_cast<float>(D));
         const size_t n_hot = total_slots();
@@ -776,7 +791,7 @@ public:
         float max_l = -1e30f;
 
         int64_t oldest_hot_pos = std::numeric_limits<int64_t>::max();
-        for (size_t i = cfg_.sink_slots; i < m_end; ++i) {
+        for (size_t i = cfg_.sink_slots; i < tier_d_base(); ++i) {
             if (slots_[i].mass > 0 && !slots_[i].revoked && slots_[i].pos_start >= 0) {
                 oldest_hot_pos = std::min(oldest_hot_pos, slots_[i].pos_start);
             }
@@ -785,7 +800,7 @@ public:
 
         for (size_t i = 0; i < n_hot; ++i) {
             const auto& s = slots_[i];
-            if (s.mass == 0 || s.revoked) {
+            if (!attention_mass(i)) {
                 tmp_logits_[i] = -1e30f;
                 tmp_m4_[i] = 0.0f;
                 continue;
@@ -830,18 +845,13 @@ public:
             }
         }
 
-        // Also include evicted exact needles from SalienceNeedleVault (pos < oldest_window_pos)
-        int64_t oldest_win_pos = std::numeric_limits<int64_t>::max();
-        for (size_t w = 0; w < cfg_.window_slots; ++w) {
-            const auto& ws = slots_[cfg_.sink_slots + w];
-            if (ws.mass > 0 && !ws.revoked) oldest_win_pos = std::min(oldest_win_pos, ws.pos);
-        }
+        // Vault ownership is independent of sparse cold selection.
         const auto& n_entries = needle_vault_.entries();
-        const size_t n_vault = include_sparse_cold ? n_entries.size() : 0;
+        const size_t n_vault = n_entries.size();
         const size_t vault_offset = n_hot + n_cold;
         for (size_t v_i = 0; v_i < n_vault; ++v_i) {
             const auto& ne = n_entries[v_i];
-            if (!ne.valid || ne.pos >= oldest_win_pos) {
+            if (!ne.valid) {
                 tmp_logits_[vault_offset + v_i] = -1e30f;
                 continue;
             }
@@ -910,9 +920,14 @@ public:
     const float* v_data() const noexcept { return v_buf_.data(); }
     const float* dk_data() const noexcept { return dk_buf_.data(); }
     const float* dv_data() const noexcept { return dv_buf_.data(); }
+    uint32_t attention_mass(size_t i) const noexcept {
+        if (i >= tier_d_base() && i < stage_base()) return 0;
+        return slots_[i].revoked ? 0u : slots_[i].mass;
+    }
     size_t tier_m_offset() const noexcept { return tier_m_base(); }
 
 private:
+    size_t stage_base() const noexcept { return tier_d_base() + cfg_.tier_d_slots; }
     size_t tier_m_base() const noexcept { return cfg_.sink_slots + cfg_.window_slots; }
     size_t tier_l_base() const noexcept { return tier_m_base() + cfg_.tier_m_slots; }
     size_t tier_d_base() const noexcept { return tier_l_base() + cfg_.tier_l_slots; }
@@ -956,33 +971,21 @@ private:
         const auto& ws = slots_[w_idx];
         // 1. Pin high-salience exact mid-context needles verbatim into SalienceNeedleVault in O(1)
         if (ws.key_id != 0 && ws.salience >= cfg_.needle_salience_floor) {
-            needle_vault_.admit_o1(ws.pos, ws.key_id, ws.salience, k_ptr(w_idx), v_ptr(w_idx));
+            if (needle_vault_.admit_o1(ws.pos, ws.key_id, ws.salience, k_ptr(w_idx), v_ptr(w_idx))) return;
         }
 
         // 2. Stage into 4-token strided interpolation buffer & update Tier-M slot
         const uint32_t D = cfg_.head_dim;
         const size_t m_off = m_cursor_;
         const size_t m_idx = tier_m_base() + m_off;
-        std::memcpy(m_staging_k_.data() + m_accum_count_ * D, k_ptr(w_idx), D * sizeof(float));
-        std::memcpy(m_staging_v_.data() + m_accum_count_ * D, v_ptr(w_idx), D * sizeof(float));
-
-        if (m_accum_count_ == 0) {
-            if (slots_[m_idx].mass > 0 && !slots_[m_idx].revoked) {
-                demote_to_tier_l(m_idx);
-            }
-            m_first_pos_ = ws.pos;
-            slots_[m_idx] = ws;
-            slots_[m_idx].pos_start = ws.pos;
-            slots_[m_idx].has_interp_slope = false;
-            std::memcpy(k_ptr(m_idx), k_ptr(w_idx), D * sizeof(float));
-            std::memcpy(v_ptr(m_idx), v_ptr(w_idx), D * sizeof(float));
-            std::fill(dk_ptr(m_off), dk_ptr(m_off) + D, 0.0f);
-            std::fill(dv_ptr(m_off), dv_ptr(m_off) + D, 0.0f);
-        } else {
-            merge_into(m_idx, w_idx);
-        }
-
-        if (++m_accum_count_ >= 4) {
+        write_slot(stage_base() + m_accum_count_, ws.pos, ws.key_id, 1, ws.version,
+                   ws.salience, k_ptr(w_idx), v_ptr(w_idx));
+        if (++m_accum_count_ == 4) {
+            // Pending tokens remain individual attention slots until a complete tile commits.
+            if (slots_[m_idx].mass && !slots_[m_idx].revoked) demote_to_tier_l(m_idx);
+            const int64_t first = slots_[stage_base()].pos;
+            write_slot(m_idx, first, 0, 1, 1, 0, k_ptr(stage_base()), v_ptr(stage_base()));
+            for (size_t t = 1; t < 4; ++t) merge_into(m_idx, stage_base() + t);
             // Finalize 4-token strided least-squares slope across u = (-1.5, -0.5, +0.5, +1.5)
             // sum(u_j^2) = 2.25 + 0.25 + 0.25 + 2.25 = 5.0
             static constexpr float kU[4] = {-1.5f, -0.5f, 0.5f, 1.5f};
@@ -991,11 +994,11 @@ private:
             for (uint32_t j = 0; j < D; ++j) {
                 float sk = 0.0f;
                 float sv = 0.0f;
-                float klo = m_staging_k_[j];
-                float khi = m_staging_k_[j];
+                float klo = k_ptr(stage_base())[j];
+                float khi = k_ptr(stage_base())[j];
                 for (uint32_t t = 0; t < 4; ++t) {
-                    const float kv_t = m_staging_k_[t * D + j];
-                    const float vv_t = m_staging_v_[t * D + j];
+                    const float kv_t = k_ptr(stage_base() + t)[j];
+                    const float vv_t = v_ptr(stage_base() + t)[j];
                     sk += kU[t] * kv_t;
                     sv += kU[t] * vv_t;
                     if (kv_t < klo) klo = kv_t;
@@ -1006,16 +1009,21 @@ private:
                 tmp_klo_[j] = klo;
                 tmp_khi_[j] = khi;
             }
-            slots_[m_idx].pos_start = m_first_pos_;
+            slots_[m_idx].pos_start = first;
             slots_[m_idx].pos = ws.pos;
             slots_[m_idx].has_interp_slope = true;
 
             // Archive 4-token interpolated tile + KBox envelope into Host-RAM INT8 SBOX-8 Cold Ring
-            cold_ring_.push_tile(
-                m_first_pos_, ws.pos, 4u,
+            const size_t written = cold_ring_.push_tile(
+                first, ws.pos, 4u,
                 k_ptr(m_idx), dkp, v_ptr(m_idx), dvp,
                 tmp_klo_.data(), tmp_khi_.data());
 
+            for (size_t t = 0; t < 4; ++t) slots_[stage_base() + t] = KvSlot{};
+            // Preserve the refresh cadence unless a selected index changed generation.
+            for (size_t i = 0; i < cached_cold_count_; ++i) {
+                if (cached_cold_indices_[i] == written) cached_cold_count_ = 0;
+            }
             m_accum_count_ = 0;
             m_cursor_ = (m_cursor_ + 1) % cfg_.tier_m_slots;
         }
@@ -1077,8 +1085,6 @@ private:
     std::vector<float> v_buf_;
     std::vector<float> dk_buf_;
     std::vector<float> dv_buf_;
-    std::vector<float> m_staging_k_;
-    std::vector<float> m_staging_v_;
     std::vector<float> tmp_k0_;
     std::vector<float> tmp_klo_;
     std::vector<float> tmp_khi_;
@@ -1092,7 +1098,6 @@ private:
     SBox8ColdRing cold_ring_;
     uint64_t tokens_ingested_ = 0;
     int64_t epoch_offset_ = 0;
-    int64_t m_first_pos_ = 0;
     size_t win_cursor_ = 0;
     size_t m_cursor_ = 0;
     size_t l_cursor_ = 0;

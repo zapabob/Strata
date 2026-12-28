@@ -32,6 +32,12 @@ inline void ck(cudaError_t err, const char* what) {
     }
 }
 
+#include "full_scan.cuh"
+#include "gpu_greedy.cuh"
+#include "draft_pipeline.cuh"
+#include "julietta_q8.cuh"
+#include "julietta_open.cuh"
+
 struct DevTensor {
     void* d_ptr = nullptr;          // resident GPU pointer (nullptr if streamed from host)
     const uint8_t* h_ptr = nullptr; // host mmap pointer (always kept for streaming fallback)
@@ -90,6 +96,7 @@ struct GpuWorkspace {
 };
 
 struct GpuLayer {
+    HostRows history;
     int gpu_idx = 0; // index into GpuUniversalRunner::Impl::gpus_
     DevVec attn_norm_w, attn_norm_b, post_attn_norm_w;
     DevVec ffn_norm_w, ffn_norm_b, post_ffn_norm_w;
@@ -142,6 +149,50 @@ struct GpuUniversalRunner::Impl {
     int64_t max_ctx_ = 4096;
     std::vector<GpuWorkspace> gpus_;
     std::vector<GpuLayer> layers_;
+    ScanState scan_;
+    bool scan_enabled = false;
+    DraftView draft_{};
+    int* choice = nullptr;
+    int tail[3]{}, winner = -1;
+    size_t positions = 0, offered = 0, hits = 0;
+    size_t terminal_hits = 0;
+    size_t rounds = 0, bonus = 0, rejected = 0, scheduled = 0, covered = 0;
+    bool batch_enabled = false, fast_batch_ = false, use_graph_ = false;
+    cudaGraphExec_t graphs_[fast_prefill+1]{};
+    size_t all_prompt_h2d = 0, all_prompt_d2h = 0;
+    size_t phase_h2d = 0, phase_d2h = 0;
+    DraftPipeline pipeline;
+    bool verify_only_ = false, prompt_seen_ = false;
+    bool report = false;
+    size_t emb_bytes=0, logit_bytes=0, weights_streamed=0;
+    size_t prompt_upload=0, prompt_append=0;
+
+    template<class T> const T* upload(const T* p, size_t n) {
+        auto* dst = alloc_dev<T>(0,n);
+        ck(cudaMemcpy(dst,p,n*sizeof(T),cudaMemcpyHostToDevice),"JTD1 upload");
+        return dst;
+    }
+    void init_draft(DraftView w) {
+        if (w.vocab!=cfg_.n_vocab) throw std::invalid_argument("draft vocabulary mismatch");
+        const size_t n = w.count+1;
+        draft_ = {upload(w.ids,n-1),upload(w.index,cfg_.n_vocab),upload(w.embedding,n*16),
+                  upload(w.hidden,32*48),upload(w.bias,32),upload(w.head,n*32),upload(w.offset,n),w.count};
+    }
+    void verify(GpuWorkspace& g, bool proposed) {
+        if (fast_batch_ && cfg_.n_embd>=2*target_parts)
+            parallel_top1(g.scratch_a,static_cast<int>(cfg_.n_vocab),1,g.scratch_b,choice,g.stream);
+        else
+            verify_greedy<<<1,256,0,g.stream>>>(g.scratch_a,static_cast<int>(cfg_.n_vocab),proposed,choice);
+        ck(cudaGetLastError(),"greedy verify");
+        int result[2] = {-1,-1};
+        ck(cudaMemcpyAsync(result,choice,proposed ? sizeof(result) : sizeof(int),cudaMemcpyDeviceToHost,g.stream),"token");
+        ck(cudaStreamSynchronize(g.stream),"token sync");
+        if (result[0] < 0) throw std::runtime_error("nonfinite target logits");
+        pipeline.response_bytes += proposed ? sizeof(result) : sizeof(int);
+        winner = result[0];
+        ++positions;
+        if (result[1] >= 0) { ++offered; hits += winner == result[1]; }
+    }
     std::vector<void*> owned_allocs_;
     std::vector<int> owned_alloc_gpus_;
 
@@ -181,7 +232,7 @@ struct GpuUniversalRunner::Impl {
         ple_rows_.resize(static_cast<size_t>(ple_->heads()));
     }
 
-    Impl(const GgufModel& model, const ModelConfig& cfg, int64_t max_ctx, const std::vector<int>& gpu_ids, bool optimize_glm54)
+    Impl(const GgufModel& model, const ModelConfig& cfg, int64_t max_ctx, const std::vector<int>& gpu_ids, bool optimize_glm54, ScanOptions options)
         : model_(model), cfg_(cfg), max_ctx_(max_ctx), optimize_glm54_(optimize_glm54 && cfg.is_mla) {
         strata_cpu_isa_init();
         int count = 0;
@@ -193,6 +244,51 @@ struct GpuUniversalRunner::Impl {
         for (int id : ids) {
             if (id < 0 || id >= count) {
                 throw std::runtime_error("universal_gguf: invalid CUDA device id " + std::to_string(id));
+            }
+        }
+
+        const auto [scan, audit, greedy, batch, ahead, metrics, draft, hot_pages, fast_batch, log_factor, graph, suffix, verify_only] = options;
+        if ((suffix && (!batch || suffix<2 || suffix>4)) || (verify_only && (!batch || ahead || draft || suffix)))
+            throw std::invalid_argument("invalid adaptive draft or target-only mode");
+        pipeline.minimum = suffix;
+        verify_only_ = verify_only;
+        if (log_factor<0 || log_factor>64 || (log_factor && (hot_pages || !scan)) ||
+            (graph && (!log_factor || !fast_batch)))
+            throw std::invalid_argument("invalid graph or logarithmic KV policy");
+        scan_.log_factor = log_factor;
+        use_graph_ = graph;
+        if (hot_pages<0 || hot_pages>64 || (hot_pages && !scan) || (fast_batch && !batch))
+            throw std::invalid_argument("invalid optimized scan options");
+        scan_.hot_pages = static_cast<size_t>(hot_pages);
+        fast_batch_ = fast_batch;
+        report = metrics;
+        batch_enabled = batch;
+        if (ahead && !batch) throw std::invalid_argument("lookahead requires batch");
+        if (batch && ((!draft && !verify_only) || !greedy)) throw std::invalid_argument("batch requires greedy JTD1");
+        const size_t lanes = fast_batch ? fast_prefill : batch ? max_batch : 1;
+        scan_enabled = scan;
+        scan_.audit = audit;
+        if ((greedy || audit || draft) && !scan) throw std::invalid_argument("scan required");
+        size_t row = 0, state = 0;
+        if (scan) {
+            if (ids.size()!=1 || cfg.is_mla || cfg.attn_logit_softcap!=0 || max_ctx<1 ||
+                max_ctx>INT32_MAX || cfg.n_vocab<1 || cfg.n_vocab>(1<<22) || cfg.layers.empty())
+                throw std::invalid_argument("full scan requires single-device standard attention");
+            if (batch && (cfg.arch!="llama" || cfg.use_layernorm || cfg.use_parallel_residual ||
+                cfg.use_geglu || cfg.use_gelu_plain || cfg.emb_scale!=1 || cfg.logit_scale!=1 ||
+                cfg.final_logit_softcap!=0 || cfg.n_embd<=0 || cfg.n_embd%32))
+                throw std::invalid_argument("batch requires a standard Llama decoder");
+            for (const auto& l : cfg.layers) {
+                if (l.mixer!=LayerMixer::Attention || l.use_sliding_window || l.head_dim_k!=l.head_dim_v ||
+                    l.head_dim_k<1 || l.head_dim_k>128 || l.n_head<1 || l.n_head>4096 ||
+                    l.n_head_kv<1 || l.n_head%l.n_head_kv)
+                    throw std::invalid_argument("full scan requires dense MHA/GQA with equal K,V dimensions <=128");
+                if (batch && (l.has_moe || l.has_fused_qkv || l.has_fused_gate_up || l.has_attn_gate ||
+                    l.has_q_gate_interleaved || l.has_qk_norm || l.has_post_attn_norm || l.has_post_ffn_norm ||
+                    !l.has_ffn || !l.has_ffn_norm || l.n_ff<1 || l.n_head*l.head_dim_k!=cfg.n_embd))
+                    throw std::invalid_argument("unsupported batch layer");
+                row = std::max(row, size_t(2*l.n_head_kv*l.head_dim_k));
+                state = std::max(state, size_t(l.n_head*(l.head_dim_k+2)));
             }
         }
 
@@ -251,16 +347,43 @@ struct GpuUniversalRunner::Impl {
 
         for (size_t i = 0; i < gpus_.size(); ++i) {
             auto& g = gpus_[i];
-            g.x           = alloc_dev<float>(i, static_cast<size_t>(cfg_.n_embd));
-            g.xn          = alloc_dev<float>(i, static_cast<size_t>(cfg_.n_embd));
+            g.x           = alloc_dev<float>(i, lanes * static_cast<size_t>(cfg_.n_embd));
+            g.xn          = alloc_dev<float>(i, lanes * static_cast<size_t>(cfg_.n_embd));
             g.x_pre_block = alloc_dev<float>(i, static_cast<size_t>(cfg_.n_embd));
-            g.delta       = alloc_dev<float>(i, static_cast<size_t>(cfg_.n_embd));
-            g.scratch_a   = alloc_dev<float>(i, static_cast<size_t>(std::max(scratch_a_n, mla_scratch)));
-            g.scratch_b   = alloc_dev<float>(i, static_cast<size_t>(std::max(scratch_b_n, mla_scratch)));
-            g.scratch_c   = alloc_dev<float>(i, static_cast<size_t>(std::max(scratch_c_n, mla_scratch)));
+            g.delta       = alloc_dev<float>(i, lanes * static_cast<size_t>(cfg_.n_embd));
+            g.scratch_a   = alloc_dev<float>(i, lanes * static_cast<size_t>(std::max(scratch_a_n, mla_scratch)));
+            g.scratch_b   = alloc_dev<float>(i, lanes * static_cast<size_t>(std::max(scratch_b_n, mla_scratch)));
+            g.scratch_c   = alloc_dev<float>(i, lanes * static_cast<size_t>(std::max(scratch_c_n, mla_scratch)));
             g.scratch_d   = alloc_dev<float>(i, static_cast<size_t>(std::max<int64_t>(max_q, cfg_.n_embd)));
-            g.attn_scores = alloc_dev<float>(i, static_cast<size_t>(max_head * max_ctx_));
-            g.d_sel       = alloc_dev<int32_t>(i, static_cast<size_t>(max_ctx_));
+            if (scan) {
+                scan_.tile = alloc_dev<__half>(i,row*tile_rows);
+                scan_.state = alloc_dev<float>(i,state*lanes);
+                scan_.workspace = row*tile_rows*sizeof(__half)+state*lanes*sizeof(float);
+                if (log_factor && fast_batch) {
+                    // Through C pages the table is fully hot. C+1 can also fit
+                    // after rounding. The full position range bounds the table.
+                    const auto entries=log_page_budget((size_t(max_ctx)+tile_rows-1)/tile_rows,log_factor);
+                    scan_.device_order=alloc_dev<__half*>(i,entries);
+                    scan_.device_pos=alloc_dev<int>(i,1);
+                    if (audit)
+                        scan_.audit_pairs=alloc_dev<float>(i,2*fast_prefill*size_t(cfg.n_embd)*cfg.layers.size());
+                    scan_.workspace += entries*sizeof(__half*)+sizeof(int);
+                }
+                if (greedy) choice = alloc_dev<int>(i,suffix ? adaptive_words : 2*lanes+1);
+                if (draft) init_draft(draft->view());
+                if (batch) {
+                    for (auto& ptr : pipeline.buffers) ptr=alloc_dev<int>(i,suffix ? plan_words : chain_size);
+                    if (verify_only) ck(cudaMemset(pipeline.buffers[0],0xff,chain_size*sizeof(int)),"empty hint");
+                    if (suffix) {
+                        pipeline.recent=alloc_dev<int>(i,recent_ids);
+                        if (ahead) pipeline.branches=alloc_dev<int>(i,max_batch*branch_width*plan_words);
+                    }
+                    if (ahead) pipeline.init();
+                }
+            } else {
+                g.attn_scores = alloc_dev<float>(i, static_cast<size_t>(max_head * max_ctx_));
+                g.d_sel = alloc_dev<int32_t>(i, static_cast<size_t>(max_ctx_));
+            }
             if (cfg_.is_mla) {
                 const int64_t qk_head = cfg_.mla_qk_nope + cfg_.mla_rope;
                 g.d_mla_sel   = alloc_dev<int32_t>(i, static_cast<size_t>(cfg_.idx_top_k + 8));
@@ -308,6 +431,19 @@ struct GpuUniversalRunner::Impl {
         layers_.resize(static_cast<size_t>(cfg_.n_layers));
         for (int64_t l = 0; l < cfg_.n_layers; ++l) {
             init_layer(l, layer_gpu[static_cast<size_t>(l)], layers_[static_cast<size_t>(l)]);
+            if (scan_.log_factor) {
+                auto& h = layers_[l].history;
+                const auto& spec = cfg_.layers[l];
+                h.offset = scan_.slab_elements;
+                h.stride = size_t(2*spec.n_head_kv*spec.head_dim_k);
+                scan_.slab_elements += h.stride*tile_rows;
+            }
+            if (scan_.hot_pages) {
+                const auto& spec = cfg_.layers[l];
+                const size_t items = size_t(2*spec.n_head_kv*spec.head_dim_k)*tile_rows*scan_.hot_pages;
+                layers_[l].history.hot = alloc_dev<__half>(0,items);
+                scan_.workspace += items*sizeof(__half);
+            }
         }
 
         // Load LM head on head_gpu_idx_
@@ -393,6 +529,29 @@ struct GpuUniversalRunner::Impl {
     }
 
     ~Impl() {
+        for (auto exec : graphs_)
+            if (exec && cudaGraphExecDestroy(exec)!=cudaSuccess)
+                std::fprintf(stderr,"graph release failed\n");
+        if (pipeline.prep && cudaStreamSynchronize(pipeline.prep)!=cudaSuccess)
+            std::fprintf(stderr,"draft stream completion failed\n");
+        if ((scan_enabled || report) && !gpus_.empty()) {
+            size_t used = 0, capacity = 0, mirrored = 0;
+            for (const auto& l : layers_) {
+                used += l.history.size()*sizeof(__half);
+                mirrored += std::min(l.history.rows,l.history.mirrored)*l.history.stride*sizeof(__half);
+                capacity += l.history.capacity()*sizeof(__half);
+            }
+            std::fprintf(stderr,"scan calls=%zu kv_h2d=%zu kv_d2h=%zu host=%zu capacity=%zu pinned=%zu workspace=%zu device_peak=%zu checked=%zu max_abs=%.12g greedy=%zu offered=%zu hits=%zu rounds=%zu bonus=%zu rejected=%zu scheduled=%zu ahead=%zu reused=%zu timed=%zu interval_ms=%.6f control_d2h=%zu emb_h2d=%zu logits_d2h=%zu streamed_h2d=%zu prompt_h2d=%zu prompt_d2h=%zu midpoint=%.12g covered=%zu hot_pages=%zu mirrored=%zu pp_kv_h2d=%zu pp_kv_d2h=%zu hot_read=%zu cold_read=%zu log_factor=%d log_peak=%zu log_live=%zu table_h2d=%zu graphs=%zu replays=%zu seed_h2d=%zu branches=%zu seed_matches=%zu empty_seed=%zu reused_hits=%zu reused_offered=%zu secondary=%zu terminal_hits=%zu\n",
+                         scan_.calls,scan_.h2d,scan_.d2h,used,capacity,scan_.pinned,scan_.workspace,gpus_[0].vram_used,
+                         scan_.checked,scan_.worst,positions,offered,hits,rounds,bonus,rejected,scheduled,pipeline.launched,
+                         pipeline.reused,pipeline.timed,pipeline.intersect_ms,pipeline.response_bytes,
+                         emb_bytes,logit_bytes,weights_streamed,prompt_upload,prompt_append,scan_.midpoint_error,covered,
+                         scan_.hot_pages,mirrored,all_prompt_h2d,all_prompt_d2h,scan_.hot_read,scan_.cold_read,
+                         scan_.log_factor,scan_.pool.size(),scan_.ordered.size(),scan_.table_bytes,
+                         scan_.graph_builds,scan_.graph_calls,pipeline.seed_bytes,
+                         pipeline.branched,pipeline.correct_seed,pipeline.empty_seed,pipeline.reuse_hits,
+                         pipeline.reuse_offered,pipeline.alternatives,terminal_hits);
+        }
         for (size_t i = 0; i < owned_allocs_.size(); ++i) {
             cudaSetDevice(owned_alloc_gpus_[i]);
             cudaFree(owned_allocs_[i]);
@@ -559,8 +718,10 @@ struct GpuUniversalRunner::Impl {
                     lw.q_norm_w = load_vec(gpu_idx, lp + "attn_q_norm.weight");
                     lw.k_norm_w = load_vec(gpu_idx, lp + "attn_k_norm.weight");
                 }
-                lw.k_cache = alloc_dev<__half>(gpu_idx, static_cast<size_t>(ls.n_head_kv * max_ctx_ * ls.head_dim_k));
-                lw.v_cache = alloc_dev<__half>(gpu_idx, static_cast<size_t>(ls.n_head_kv * max_ctx_ * ls.head_dim_v));
+                if (!scan_enabled) {
+                    lw.k_cache = alloc_dev<__half>(gpu_idx, static_cast<size_t>(ls.n_head_kv * max_ctx_ * ls.head_dim_k));
+                    lw.v_cache = alloc_dev<__half>(gpu_idx, static_cast<size_t>(ls.n_head_kv * max_ctx_ * ls.head_dim_v));
+                }
             }
 
             if (ls.mixer == LayerMixer::QSA) {
@@ -625,11 +786,23 @@ struct GpuUniversalRunner::Impl {
     }
 
     void reset_state() {
+        if (scan_.log_factor) {
+            ck(cudaSetDevice(gpus_[0].gpu_id),"reset log device");
+            ck(cudaStreamSynchronize(gpus_[0].stream),"reset log stream");
+            scan_.ordered.clear();
+            scan_.page_count = 0;
+        }
+        phase_h2d = scan_.h2d;
+        phase_d2h = scan_.d2h;
+        pipeline.invalidate();
+        winner = -1;
+        tail[0] = tail[1] = tail[2] = 0;
         for (size_t l = 0; l < layers_.size(); ++l) {
             auto& lw = layers_[l];
             const auto& ls = cfg_.layers[l];
             auto& g = gpus_[static_cast<size_t>(lw.gpu_idx)];
             ck(cudaSetDevice(g.gpu_id), "reset_state setDevice");
+            lw.history.rows = lw.history.mirrored = 0;
             if (lw.k_cache) {
                 ck(cudaMemsetAsync(lw.k_cache, 0, static_cast<size_t>(ls.n_head_kv * max_ctx_ * ls.head_dim_k) * sizeof(__half), g.stream), "zero k_cache");
                 ck(cudaMemsetAsync(lw.v_cache, 0, static_cast<size_t>(ls.n_head_kv * max_ctx_ * ls.head_dim_v) * sizeof(__half), g.stream), "zero v_cache");
@@ -686,6 +859,7 @@ struct GpuUniversalRunner::Impl {
             }
 #endif
             ck(cudaMemcpyAsync(g.stream_buf, hsrc, W.slice_bytes, cudaMemcpyHostToDevice, g.stream), "stream weight H2D");
+            weights_streamed += W.slice_bytes;
             wptr = g.stream_buf;
         }
         if (!cuda::gemv_f32(W.qtype, wptr, x, y, W.rows, W.cols, bias, g.stream)) {
@@ -1115,17 +1289,41 @@ struct GpuUniversalRunner::Impl {
             throw std::runtime_error("universal_gguf CUDA: position exceeds context limit");
         }
 
-        // 1. Dequantize embedding row on CPU (1 tiny row) and upload to GPU 0
-        std::vector<float> h_emb(static_cast<size_t>(cfg_.n_embd));
-        strata_cpu_dequant_row(emb_.qtype, emb_.h_ptr + static_cast<size_t>(token_id) * emb_.row_bytes,
-                               h_emb.data(), cfg_.n_embd);
-        if (cfg_.emb_scale != 1.0f) {
-            for (float& v : h_emb) v *= cfg_.emb_scale;
+        pipeline.invalidate();
+        const bool proposed = choice && !batch_enabled && draft_.count && pos >= 2 && need_logits;
+        if (choice) {
+            tail[0]=tail[1]; tail[1]=tail[2]; tail[2]=token_id;
+            if (proposed) {
+                ck(cudaSetDevice(gpus_[0].gpu_id),"draft device");
+                propose_jtd<<<1,128,0,gpus_[0].stream>>>(draft_,tail[0],tail[1],tail[2],choice);
+                ck(cudaGetLastError(),"draft");
+            }
         }
-
         int cur_gpu = 0;
-        ck(cudaSetDevice(gpus_[0].gpu_id), "emb setDevice");
-        ck(cudaMemcpyAsync(gpus_[0].x, h_emb.data(), h_emb.size() * sizeof(float), cudaMemcpyHostToDevice, gpus_[0].stream), "emb H2D");
+        auto& device = gpus_[0];
+        ck(cudaSetDevice(device.gpu_id), "emb setDevice");
+        prepare_log_pages(pos);
+        if (pipeline.minimum) {
+            ck(cudaMemcpyAsync(pipeline.recent+pos%recent_ids,&token_id,sizeof(token_id),
+                               cudaMemcpyHostToDevice,device.stream),"seed final prompt");
+            pipeline.seed_bytes += sizeof(token_id);
+        }
+        if (scan_enabled && emb_.h_ptr == lm_head_.h_ptr && lm_head_.d_ptr) {
+            const auto* row = static_cast<const uint8_t*>(lm_head_.d_ptr)+size_t(token_id)*emb_.row_bytes;
+            if (!cuda::dequant_f32(emb_.qtype,row,device.x,cfg_.n_embd,device.stream))
+                throw std::runtime_error("unsupported GPU embedding");
+            if (cfg_.emb_scale != 1.f) cuda::scale_f32(device.x,cfg_.emb_scale,cfg_.n_embd,device.stream);
+        } else {
+            std::vector<float> h_emb(static_cast<size_t>(cfg_.n_embd));
+            strata_cpu_dequant_row(emb_.qtype, emb_.h_ptr + static_cast<size_t>(token_id) * emb_.row_bytes,
+                                   h_emb.data(), cfg_.n_embd);
+            if (cfg_.emb_scale != 1.0f) {
+                for (float& v : h_emb) v *= cfg_.emb_scale;
+            }
+
+            emb_bytes+=h_emb.size()*sizeof(float);
+            ck(cudaMemcpyAsync(device.x, h_emb.data(), h_emb.size() * sizeof(float), cudaMemcpyHostToDevice, device.stream), "emb H2D");
+        }
 
         if (cfg_.is_mla) {
 #ifdef _WIN32
@@ -1198,6 +1396,7 @@ struct GpuUniversalRunner::Impl {
             }
         }
 
+        if (scan_enabled && !need_logits) { logits_out.clear(); return; }
         // 3. Final norm + LM head
         if (head_gpu_idx_ != cur_gpu) {
             transfer_x(cur_gpu, head_gpu_idx_);
@@ -1214,11 +1413,25 @@ struct GpuUniversalRunner::Impl {
             cuda::softcap_f32(hg.scratch_a, cfg_.final_logit_softcap, cfg_.n_vocab, hg.stream);
         }
 
+        if (scan_enabled && pos + 1 == static_cast<int64_t>(layers_[0].history.rows) && batch_enabled) {
+            all_prompt_h2d += scan_.h2d - phase_h2d;
+            all_prompt_d2h += scan_.d2h - phase_d2h;
+        }
+        if (scan_enabled && !prompt_seen_) {
+            prompt_seen_=true;
+            prompt_upload=scan_.h2d;
+            prompt_append=scan_.d2h;
+        }
+        if (choice) { logits_out.clear(); verify(hg,proposed); return; }
+        logit_bytes+=size_t(cfg_.n_vocab)*sizeof(float);
         logits_out.resize(static_cast<size_t>(cfg_.n_vocab));
         ck(cudaMemcpyAsync(logits_out.data(), hg.scratch_a, static_cast<size_t>(cfg_.n_vocab) * sizeof(float),
                            cudaMemcpyDeviceToHost, hg.stream), "logits D2H");
         ck(cudaStreamSynchronize(hg.stream), "final sync");
     }
+
+    #include "julietta_pages.cuh"
+    #include "julietta_batch.cuh"
 
     void run_attention_gpu(size_t gpu_idx, const LayerSpec& ls, GpuLayer& lw, int64_t pos) {
         auto& g = gpus_[gpu_idx];
@@ -1278,7 +1491,7 @@ struct GpuUniversalRunner::Impl {
                        static_cast<int>(pos), rbase, cfg_.rope_freq_scale, cfg_.rope_neox ? 1 : 0, rfac,
                        cfg_.yarn_attn_factor, cfg_.yarn_beta_fast, cfg_.yarn_beta_slow, static_cast<int>(cfg_.yarn_orig_ctx), g.stream);
 
-        cuda::kv_store_f16(d_k, d_v, lw.k_cache, lw.v_cache,
+        if (!scan_enabled) cuda::kv_store_f16(d_k, d_v, lw.k_cache, lw.v_cache,
                            static_cast<int>(ls.n_head_kv), static_cast<int>(ls.head_dim_k), static_cast<int>(ls.head_dim_v),
                            static_cast<int>(max_ctx_), static_cast<int>(pos), g.stream);
 
@@ -1359,7 +1572,10 @@ struct GpuUniversalRunner::Impl {
                                   : 0;
         const float scale = (cfg_.attn_scale > 0.0f) ? cfg_.attn_scale : (1.0f / std::sqrt(static_cast<float>(ls.head_dim_k)));
 
-        cuda::gqa_attn_decode_f32(d_q, lw.k_cache, lw.v_cache, g.scratch_c, g.attn_scores,
+        if (scan_enabled) {
+            full_scan(scan_,lw.history,d_q,d_k,d_v,g.scratch_c,static_cast<int>(ls.n_head),
+                      static_cast<int>(ls.n_head_kv),static_cast<int>(ls.head_dim_k),pos,scale,g.stream);
+        } else cuda::gqa_attn_decode_f32(d_q, lw.k_cache, lw.v_cache, g.scratch_c, g.attn_scores,
                                   static_cast<int>(ls.n_head), static_cast<int>(ls.n_head_kv),
                                   static_cast<int>(ls.head_dim_k), static_cast<int>(ls.head_dim_v),
                                   static_cast<int>(max_ctx_), start_pos, static_cast<int>(pos + 1),
@@ -1497,8 +1713,21 @@ struct GpuUniversalRunner::Impl {
 };
 
 GpuUniversalRunner::GpuUniversalRunner(const GgufModel& model, const ModelConfig& cfg,
-                                       int64_t max_ctx, const std::vector<int>& gpu_ids, bool optimize_glm54)
-    : impl_(std::make_unique<Impl>(model, cfg, max_ctx, gpu_ids, optimize_glm54)) {}
+                                       int64_t max_ctx, const std::vector<int>& gpu_ids, bool optimize_glm54,
+                                       ScanOptions options)
+    : impl_(std::make_unique<Impl>(model, cfg, max_ctx, gpu_ids, optimize_glm54, options)) {
+    if (options.batch) impl_->validate_batch();
+}
+
+std::vector<int32_t> GpuUniversalRunner::decode_block(int32_t token, int64_t pos, int64_t limit) {
+    return impl_->decode_block(token, pos, limit);
+}
+
+int GpuUniversalRunner::prefill_block(const int32_t* input, int64_t pos, int64_t remaining) {
+    return impl_->prefill_block(input,pos,remaining);
+}
+
+int32_t GpuUniversalRunner::greedy_token() const { return impl_->winner; }
 
 GpuUniversalRunner::~GpuUniversalRunner() = default;
 

@@ -54,6 +54,17 @@ public:
             throw std::runtime_error("trailing data in Julietta draft");
     }
 
+    // Immutable host view for uploading an already validated JTD1 head.
+    struct View {
+        const int32_t *ids, *index;
+        const float *embedding, *hidden, *bias, *head, *offset;
+        int count, vocab;
+    };
+    View view() const {
+        return {ids_.data(), index_.data(), embedding_.data(), hidden_.data(), bias_.data(),
+                head_.data(), offset_.data(), static_cast<int>(ids_.size()), static_cast<int>(index_.size())};
+    }
+
     const char* name() const override { return "julietta"; }
 
     int32_t predict(const int32_t* tail, size_t n) const {

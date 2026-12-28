@@ -217,6 +217,8 @@ static int verify_on_device(int dev_id) {
     // 1. Exact Closed-Form 4-Token Hyperbolic Interpolation Proof + O(1) KV + NeedleVault + SBOX-8
     HierarchicalConfig cfg{};
     cfg.head_dim = 64;
+    cfg.sink_slots = 4;
+    cfg.window_slots = 8;
     HierarchicalO1Kv kv(cfg);
     const size_t bytes_before = kv.fixed_bytes();
 
@@ -399,18 +401,14 @@ static int verify_on_device(int dev_id) {
     }
 
     // 4. CUDA 13.5 4-Token Strided Hyperbolic Attention Parity + 3x GPU KV Epoch Rebase (Delta 0 B VRAM)
-    const uint32_t n_slots = static_cast<uint32_t>(kv.total_slots());
+    const uint32_t n_slots = static_cast<uint32_t>(kv.total_slots() + kv.needle_vault().capacity());
     std::vector<uint32_t> h_masses(n_slots);
-    std::vector<uint8_t> h_slope(n_slots, 0);
-    for (uint32_t i = 0; i < n_slots; ++i) {
-        h_masses[i] = kv.slots()[i].revoked ? 0u : kv.slots()[i].mass;
-        h_slope[i] = (!kv.slots()[i].revoked && kv.slots()[i].has_interp_slope) ? 1u : 0u;
-    }
-
+    std::vector<uint8_t> h_slope(n_slots);
+    std::vector<float> h_keys(n_slots * cfg.head_dim), h_values(n_slots * cfg.head_dim);
     std::vector<float> h_qrot(cfg.head_dim), h_q0(cfg.head_dim), h_att_cpu(cfg.head_dim), h_att_gpu(cfg.head_dim);
     fill_unit(h_qrot, 777);
     kv.attend(h_qrot.data(), 4096, h_att_cpu.data(), /*include_sparse_cold=*/false);
-    apply_cody_waite_rope(h_qrot.data(), h_q0.data(), cfg.head_dim, 4096 - kv.epoch_offset(), cfg.rope_theta, -1);
+    apply_cody_waite_rope(h_qrot.data(), h_q0.data(), cfg.head_dim, kv.epoch_offset(), cfg.rope_theta, +1);
 
     float *d_k = nullptr, *d_v = nullptr, *d_dk = nullptr, *d_dv = nullptr, *d_att = nullptr;
     uint32_t* d_m = nullptr;
@@ -424,31 +422,123 @@ static int verify_on_device(int dev_id) {
     check_cuda(cudaMalloc(&d_att, cfg.head_dim * sizeof(float)), "d_att");
     check_cuda(cudaMalloc(&d_m, n_slots * sizeof(uint32_t)), "d_m");
     check_cuda(cudaMalloc(&d_sl, n_slots * sizeof(uint8_t)), "d_sl");
-    check_cuda(cudaMemcpy(d_q0, h_q0.data(), cfg.head_dim * sizeof(float), cudaMemcpyHostToDevice), "cpy q0");
-    check_cuda(cudaMemcpy(d_k, kv.k_data(), kv_bytes, cudaMemcpyHostToDevice), "cpy k");
-    check_cuda(cudaMemcpy(d_v, kv.v_data(), kv_bytes, cudaMemcpyHostToDevice), "cpy v");
-    check_cuda(cudaMemcpy(d_dk, kv.dk_data(), tm_bytes, cudaMemcpyHostToDevice), "cpy dk");
-    check_cuda(cudaMemcpy(d_dv, kv.dv_data(), tm_bytes, cudaMemcpyHostToDevice), "cpy dv");
-    check_cuda(cudaMemcpy(d_m, h_masses.data(), n_slots * sizeof(uint32_t), cudaMemcpyHostToDevice), "cpy m");
-    check_cuda(cudaMemcpy(d_sl, h_slope.data(), n_slots * sizeof(uint8_t), cudaMemcpyHostToDevice), "cpy sl");
+    // Build the device view from the same exclusive ownership policy as CPU attention.
+    auto upload = [&](const HierarchicalO1Kv& cache, const float* query) {
+        const size_t count = cache.total_slots();
+        const auto& vault = cache.needle_vault();
+        if (count + vault.capacity() != n_slots) std::abort();
+        std::copy_n(cache.k_data(), count * cfg.head_dim, h_keys.data());
+        std::copy_n(cache.v_data(), count * cfg.head_dim, h_values.data());
+        for (size_t i = 0; i < count; ++i) {
+            h_masses[i] = cache.attention_mass(i);
+            h_slope[i] = cache.slots()[i].has_interp_slope;
+        }
+        for (size_t i = 0; i < vault.capacity(); ++i) {
+            h_masses[count + i] = vault.entries()[i].valid ? 1u : 0u;
+            std::copy_n(vault.k_ptr(i), cfg.head_dim, h_keys.data() + (count + i) * cfg.head_dim);
+            std::copy_n(vault.v_ptr(i), cfg.head_dim, h_values.data() + (count + i) * cfg.head_dim);
+        }
+        check_cuda(cudaMemcpy(d_q0, query, cfg.head_dim * sizeof(float), cudaMemcpyHostToDevice), "query");
+        check_cuda(cudaMemcpy(d_k, h_keys.data(), kv_bytes, cudaMemcpyHostToDevice), "keys");
+        check_cuda(cudaMemcpy(d_v, h_values.data(), kv_bytes, cudaMemcpyHostToDevice), "values");
+        check_cuda(cudaMemcpy(d_dk, cache.dk_data(), tm_bytes, cudaMemcpyHostToDevice), "dk");
+        check_cuda(cudaMemcpy(d_dv, cache.dv_data(), tm_bytes, cudaMemcpyHostToDevice), "dv");
+        check_cuda(cudaMemcpy(d_m, h_masses.data(), n_slots * sizeof(uint32_t), cudaMemcpyHostToDevice), "mass");
+        check_cuda(cudaMemcpy(d_sl, h_slope.data(), n_slots, cudaMemcpyHostToDevice), "slope");
+    };
+    auto evaluate = [&]() {
+        cuda::k_strided4_hyperbolic_attn_f32<<<1, 128, 2 * n_slots * sizeof(float)>>>(
+            d_q0, d_k, d_v, d_dk, d_dv, d_m, d_sl, d_att,
+            n_slots, static_cast<uint32_t>(kv.tier_m_offset()), cfg.tier_m_slots, cfg.head_dim);
+        check_cuda(cudaMemcpy(h_att_gpu.data(), d_att, cfg.head_dim * sizeof(float), cudaMemcpyDeviceToHost), "att");
+        double err = 0;
+        for (uint32_t j = 0; j < cfg.head_dim; ++j) {
+            if (!std::isfinite(h_att_gpu[j]) || !std::isfinite(h_att_cpu[j])) return 1e30;
+            err = std::max(err, std::abs(double(h_att_cpu[j]) - h_att_gpu[j]));
+        }
+        return err;
+    };
 
-    cuda::k_strided4_hyperbolic_attn_f32<<<1, 128, 2 * n_slots * sizeof(float)>>>(
-        d_q0, d_k, d_v, d_dk, d_dv, d_m, d_sl, d_att,
-        n_slots, static_cast<uint32_t>(kv.tier_m_offset()), cfg.tier_m_slots, cfg.head_dim);
-    check_cuda(cudaDeviceSynchronize(), "attn sync");
-    check_cuda(cudaMemcpy(h_att_gpu.data(), d_att, cfg.head_dim * sizeof(float), cudaMemcpyDeviceToHost), "cpy att");
-
-    double max_att_diff = 0.0;
-    for (uint32_t j = 0; j < cfg.head_dim; ++j) {
-        max_att_diff = std::max(max_att_diff, std::abs(double(h_att_cpu[j]) - double(h_att_gpu[j])));
+    const int prefix = int(cfg.sink_slots + cfg.window_slots);
+    std::vector<float> zero(cfg.head_dim), one(cfg.head_dim, 1.f);
+    double p0_error = 0;
+    for (bool pinned : {false, true}) {
+        HierarchicalO1Kv probe(cfg);
+        for (int i = 0; i < prefix + 9; ++i) {
+            const bool target = i == int(cfg.sink_slots);
+            probe.ingest(i, target && pinned ? 7 : 0, zero.data(), target ? one.data() : zero.data(),
+                         target && pinned ? 1.f : 0.f);
+            if (i < prefix) continue;
+            probe.attend(zero.data(), i + 1, h_att_cpu.data());
+            upload(probe, zero.data());
+            p0_error = std::max(p0_error, evaluate());
+            for (float x : h_att_cpu) p0_error = std::max(p0_error, std::abs(x - 1.0 / (i + 1)));
+            uint32_t mass = 0;
+            for (auto m : h_masses) mass += m;
+            if (mass != uint32_t(i + 1)) return 1;
+        }
     }
+    HierarchicalO1Kv phase(cfg);
+    std::vector<float> axis(cfg.head_dim), key(cfg.head_dim), query(cfg.head_dim);
+    axis[0] = 1.f;
+    apply_cody_waite_rope(axis.data(), key.data(), cfg.head_dim, 1, cfg.rope_theta, +1);
+    apply_cody_waite_rope(axis.data(), query.data(), cfg.head_dim, 2, cfg.rope_theta, +1);
+    phase.ingest(0, 0, axis.data(), zero.data());
+    phase.ingest(1, 0, key.data(), one.data());
+    phase.attend(query.data(), 2, h_att_cpu.data());
+    upload(phase, query.data());
+    const double expected = 1.0 / (1.0 + std::exp((std::cos(2.) - std::cos(1.)) / std::sqrt(double(cfg.head_dim))));
+    p0_error = std::max(p0_error, evaluate());
+    for (float x : h_att_cpu) p0_error = std::max(p0_error, std::abs(x - expected));
+    const float phase_output = h_att_gpu[0];
+    // Force a non-uniform read of three pending keys. A mass-weighted centroid fails here.
+    HierarchicalO1Kv pending(cfg);
+    for (int i = 0; i < prefix + 3; ++i) {
+        const bool marked = i == int(cfg.sink_slots);
+        pending.ingest(i, 0, marked ? axis.data() : zero.data(), marked ? one.data() : zero.data());
+    }
+    pending.attend(axis.data(), prefix + 3, h_att_cpu.data());
+    upload(pending, axis.data());
+    p0_error = std::max(p0_error, evaluate());
+    const double exp_score = std::exp(1. / std::sqrt(double(cfg.head_dim)));
+    for (float x : h_att_cpu) p0_error = std::max(p0_error, std::abs(x - exp_score / (prefix + 2 + exp_score)));
+    // Ingest across an epoch boundary. A pending key must keep its own score.
+    HierarchicalConfig small = cfg;
+    small.sink_slots = 0;
+    small.window_slots = 1;
+    HierarchicalO1Kv mixed(small);
+    mixed.ingest(0, 0, axis.data(), zero.data());
+    mixed.rebase_epoch(1);
+    mixed.ingest(1, 0, axis.data(), one.data());
+    mixed.attend(key.data(), 2, h_att_cpu.data());
+    for (float x : h_att_cpu) {
+        if (!std::isfinite(x)) return 1;
+        p0_error = std::max(p0_error, std::abs(x - expected));
+    }
+    mixed.tombstone_range(0, 1);
+    mixed.attend(key.data(), 2, h_att_cpu.data());
+    for (float x : h_att_cpu) if (!(std::abs(x - 1.f) < 1e-6f)) return 1;
+    std::printf("P0 stage+vault 18 prefixes, RoPE expected=%.9f GPU=%.9f max_error=%.3e\n",
+                expected, phase_output, p0_error);
+    if (p0_error > 1e-6) return 1;
+
+    kv.attend(h_qrot.data(), 4096, h_att_cpu.data(), false);
+    upload(kv, h_q0.data());
+    double max_att_diff = evaluate();
 
     size_t vram_free_before = 0, vram_total = 0, vram_free_after = 0;
     check_cuda(cudaMemGetInfo(&vram_free_before, &vram_total), "meminfo before");
     for (int64_t delta : {3248LL, 6704LL, 9856LL}) {
         julietta.sync_rebase(kv, delta);
         cuda::k_kv_epoch_rebase_f32<<<n_slots, cfg.head_dim / 2>>>(d_k, n_slots, cfg.head_dim, delta, cfg.rope_theta);
+        // A common orthogonal change of basis must include both query and tile slopes.
+        cuda::k_kv_epoch_rebase_f32<<<1, cfg.head_dim / 2>>>(d_q0, 1, cfg.head_dim, delta, cfg.rope_theta);
+        cuda::k_kv_epoch_rebase_f32<<<cfg.tier_m_slots, cfg.head_dim / 2>>>(
+            d_dk, cfg.tier_m_slots, cfg.head_dim, delta, cfg.rope_theta);
         check_cuda(cudaDeviceSynchronize(), "rebase sync");
+        const double err = evaluate();
+        std::printf("post-rebase delta=%lld diff=%.3e\n", static_cast<long long>(delta), err);
+        max_att_diff = std::max(max_att_diff, err);
     }
     check_cuda(cudaMemGetInfo(&vram_free_after, &vram_total), "meminfo after");
     const long long vram_delta = static_cast<long long>(vram_free_before) - static_cast<long long>(vram_free_after);

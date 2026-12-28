@@ -3,6 +3,7 @@
 #pragma once
 
 #include "universal_config.hpp"
+#include "strata/spec/julietta_draft.hpp"
 #include "universal_ple.hpp"
 
 #include <cstdint>
@@ -11,11 +12,31 @@
 
 namespace strata::universal {
 
+struct ScanOptions {
+    bool enabled = false;
+    bool audit = false;
+    bool greedy = false;
+    bool batch = false;
+    bool ahead = false;
+    bool report = false;
+    const spec::JuliettaDraft* draft = nullptr;  // borrowed only during construction
+    int hot_pages = 0;
+    bool fast_batch = false;
+    int log_factor = 0;
+    bool graph = false;
+    int suffix = 0;
+    bool verify_only = false;
+};
+
 class GpuUniversalRunner {
 public:
     GpuUniversalRunner(const GgufModel& model, const ModelConfig& cfg,
                        int64_t max_ctx, const std::vector<int>& gpu_ids,
-                       bool optimize_glm54 = false);
+                       bool optimize_glm54 = false, ScanOptions options = {});
+    // Consumes the confirmed token and returns the verified prefix plus one target token.
+    std::vector<int32_t> decode_block(int32_t token, int64_t pos, int64_t limit);
+    int prefill_block(const int32_t* input, int64_t pos, int64_t remaining);
+    int32_t greedy_token() const;
     ~GpuUniversalRunner();
 
     GpuUniversalRunner(const GpuUniversalRunner&) = delete;

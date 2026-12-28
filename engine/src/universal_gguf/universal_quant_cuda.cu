@@ -1201,6 +1201,8 @@ bool dispatch_dequant(int qtype, const void* src_v, DstT* dst, int64_t n, cudaSt
 
 __global__ void k_rmsnorm_f32(const float* __restrict__ x, const float* __restrict__ w,
                               float* __restrict__ y, int64_t n, float eps, int add_one) {
+    x += blockIdx.x*n;
+    y += blockIdx.x*n;
     __shared__ float s_sum[8];
     float local = 0.0f;
     for (int64_t i = threadIdx.x; i < n; i += blockDim.x) {
@@ -1348,7 +1350,10 @@ __global__ void k_rope_f32(float* __restrict__ vec, int n_heads, int head_dim, i
                            int pos, float freq_base, float freq_scale, int neox,
                            const float* __restrict__ freq_factors,
                            float yarn_attn_factor, float yarn_beta_fast,
-                           float yarn_beta_slow, int yarn_orig_ctx) {
+                           float yarn_beta_slow, int yarn_orig_ctx, const int* device_pos) {
+    if (device_pos) pos = *device_pos;
+    vec += static_cast<int64_t>(blockIdx.y)*n_heads*head_dim;
+    pos += static_cast<int>(blockIdx.y);
     const int h = blockIdx.x;
     const int i = threadIdx.x;
     const int half = rope_dim >> 1;
@@ -1649,8 +1654,8 @@ bool gemv_sliced_f32(int qtype, const void* W_raw, int64_t slice_bytes,
     }
 }
 
-void rmsnorm_f32(const float* x, const float* w, float* y, int64_t n, float eps, int add_one, cudaStream_t stream) {
-    k_rmsnorm_f32<<<1, 256, 0, stream>>>(x, w, y, n, eps, add_one);
+void rmsnorm_f32(const float* x, const float* w, float* y, int64_t n, float eps, int add_one, cudaStream_t stream, int batch) {
+    k_rmsnorm_f32<<<batch, 256, 0, stream>>>(x, w, y, n, eps, add_one);
 }
 
 void rmsnorm_heads_f32(float* x, const float* w, int n_heads, int head_dim, float eps, int add_one, cudaStream_t stream) {
@@ -1694,13 +1699,13 @@ void rope_f32(float* vec, int n_heads, int head_dim, int rope_dim,
               int pos, float freq_base, float freq_scale, int neox,
               const float* freq_factors,
               float yarn_attn_factor, float yarn_beta_fast,
-              float yarn_beta_slow, int yarn_orig_ctx, cudaStream_t stream) {
+              float yarn_beta_slow, int yarn_orig_ctx, cudaStream_t stream, int batch, const int* device_pos) {
     const int half = rope_dim >> 1;
     if (half <= 0 || n_heads <= 0) return;
-    k_rope_f32<<<n_heads, half, 0, stream>>>(vec, n_heads, head_dim, rope_dim, pos,
+    k_rope_f32<<<dim3(n_heads,batch), half, 0, stream>>>(vec, n_heads, head_dim, rope_dim, pos,
                                              freq_base, freq_scale, neox, freq_factors,
                                              yarn_attn_factor, yarn_beta_fast,
-                                             yarn_beta_slow, yarn_orig_ctx);
+                                             yarn_beta_slow, yarn_orig_ctx, device_pos);
 }
 
 void kv_store_f16(const float* k_in, const float* v_in,

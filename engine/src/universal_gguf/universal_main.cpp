@@ -227,6 +227,13 @@ int export_tokenizer_from_gguf(const std::string& model_path, const std::string&
 class RunnerBackend {
 public:
     virtual ~RunnerBackend() = default;
+    virtual std::vector<int32_t> decode_block(int32_t, int64_t, int64_t) {
+        throw std::logic_error("GPU batch unavailable");
+    }
+    virtual int prefill_block(const int32_t*, int64_t, int64_t) {
+        throw std::logic_error("GPU prefill unavailable");
+    }
+    virtual int32_t greedy_token() const { throw std::logic_error("GPU greedy unavailable"); }
     virtual void reset_state() = 0;
     virtual void forward_token(int32_t token_id, int64_t pos, std::vector<float>& logits_out,
                                int32_t next_token_hint = -1, bool need_logits = true) = 0;
@@ -252,8 +259,16 @@ private:
 #if defined(STRATA_HAVE_UNIVERSAL_CUDA)
 class CudaBackend final : public RunnerBackend {
 public:
-    CudaBackend(const GgufModel& m, const ModelConfig& c, int64_t ctx, const std::vector<int>& gpus, bool optimize_glm54)
-        : r_(m, c, ctx, gpus, optimize_glm54) {}
+    CudaBackend(const GgufModel& m, const ModelConfig& c, int64_t ctx, const std::vector<int>& gpus, bool optimize_glm54,
+                ScanOptions options)
+        : r_(m, c, ctx, gpus, optimize_glm54, options) {}
+    std::vector<int32_t> decode_block(int32_t token, int64_t pos, int64_t limit) override {
+        return r_.decode_block(token, pos, limit);
+    }
+    int prefill_block(const int32_t* ids, int64_t pos, int64_t remaining) override {
+        return r_.prefill_block(ids,pos,remaining);
+    }
+    int32_t greedy_token() const override { return r_.greedy_token(); }
     void reset_state() override { r_.reset_state(); }
     void forward_token(int32_t tok, int64_t pos, std::vector<float>& logits, int32_t next_token_hint, bool need_logits) override {
         r_.forward_token(tok, pos, logits, next_token_hint, need_logits);
@@ -275,7 +290,7 @@ void print_usage() {
         "                   [--tokens ID,ID,...] [--n MAX_NEW] [--temp T] [--top-p P] [--top-k K]\n"
         "                   [--dump-logits FILE] [--serve] [--info] [--export-tokenizer DIR] [--version]\n",
         STRATA_VERSION);
-    std::printf("  --julietta-draft FILE  GLM-5.4 CUDA only, use JTD1 predictions for decode prefetch\n");
+    std::printf("  --julietta-draft FILE  GLM prefetch or --full-scan --gpu-greedy verification\n  --full-scan   CUDA host KV scan, --scan-audit adds dense FP64 checks\n  --gpu-greedy  temp=0 repeat=1 scan only, no logit dump\n  --scan-metrics  report CUDA allocations and inference copies\n  --julietta-batch  verify 4 JTD1 proposals + target bonus (dense tied Q8_0 Llama)\n  --julietta-async  same with double-buffered GPU lookahead\n  --scan-hot-pages N  cache the last 1..64 pages on device per layer\n  --scan-log-pages C  lazy logarithmic device cache (C=1..64), exact host spill\n  --julietta-graph  replay all-hot fast layers with device position\n  --julietta-adaptive N  JTD1 unknown embedding, copy suffix 2..4 and conditional plans\n  --julietta-verify-only  target-only batch control without proposals\n  --julietta-fast  shared Q8_0 projection and wider prompt chunks (batch only)\n");
 }
 
 }  // namespace
@@ -288,6 +303,7 @@ static int run_impl(int argc, char** argv, bool optimize_glm54) {
     std::string dump_logits_path;
     std::string dump_hidden_dir;
     std::string export_tok_dir;
+    bool scan = false, audit = false, greedy = false, batch = false, ahead = false, metrics = false;
     std::string device_str;
     int64_t ctx_override = 0;
     int64_t max_new = 32;
@@ -297,6 +313,10 @@ static int run_impl(int argc, char** argv, bool optimize_glm54) {
     bool serve_mode = false;
     bool info_only = false;
     std::string drafting_mode;   // dflash2 | mtp | off | auto (accepted; see --draft-model)
+    int hot_pages = 0, log_factor = 0;
+    bool graph = false, verify_only = false;
+    int suffix = 0;
+    bool fast_batch = false;
     std::string draft_model_path;
     std::string draft_info_path;
     std::string ngram_table_path;
@@ -345,6 +365,39 @@ static int run_impl(int argc, char** argv, bool optimize_glm54) {
             device_str = next(a.c_str());
         } else if (a == "--threads" || a == "-t") {
             n_threads = std::stoi(next(a.c_str()));
+        } else if (a == "--scan-hot-pages" || a == "--scan-log-pages") {
+            std::string value = i+1<argc ? argv[++i] : "";
+            if (value.empty() || value.size()>2 || value.find_first_not_of("0123456789")!=std::string::npos ||
+                std::stoi(value)<1 || std::stoi(value)>64) {
+                std::fprintf(stderr,"expected a page parameter from 1 to 64\n");
+                return 2;
+            }
+            (a=="--scan-hot-pages" ? hot_pages : log_factor) = std::stoi(value);
+            scan = true;
+        } else if (a == "--julietta-verify-only") {
+            verify_only = batch = greedy = scan = true;
+        } else if (a == "--julietta-adaptive") {
+            const std::string v = i+1<argc ? argv[++i] : "";
+            if (v!="2" && v!="3" && v!="4") {
+                std::fprintf(stderr,"expected suffix length 2, 3 or 4\n");
+                return 2;
+            }
+            suffix = v[0]-'0';
+        } else if (a == "--julietta-graph") {
+            graph = true;
+        } else if (a == "--julietta-fast") {
+            fast_batch = true;
+        } else if (a == "--scan-metrics") {
+            metrics = true;
+        } else if (a == "--full-scan") {
+            scan = true;
+        } else if (a == "--scan-audit") {
+            scan = audit = true;
+        } else if (a == "--julietta-batch" || a == "--julietta-async") {
+            ahead = a == "--julietta-async";
+            batch = greedy = scan = true;
+        } else if (a == "--gpu-greedy") {
+            greedy = true;
         } else if (a == "--cpu") {
             force_cpu = true;
         } else if (a == "--serve") {
@@ -536,7 +589,7 @@ static int run_impl(int argc, char** argv, bool optimize_glm54) {
 
         int64_t ctx = (ctx_override > 0) ? ctx_override : std::min<int64_t>(cfg.n_ctx_train, 8192);
         if (ctx < 16) ctx = 16;
-        {
+        if (!scan) {
             const size_t kv_bpt = static_cast<size_t>(std::max<int64_t>(1, cfg.n_layers)) *
                                   static_cast<size_t>(std::max<int64_t>(1, cfg.n_head_kv)) *
                                   static_cast<size_t>(std::max<int64_t>(64, cfg.head_dim_k + cfg.head_dim_v)) * 2u;
@@ -545,9 +598,20 @@ static int run_impl(int argc, char** argv, bool optimize_glm54) {
             if (o1_kv.mode == strata::core::O1KvMode::Strict) ctx = o1_slots;
         }
 
+        if ((verify_only && (ahead || suffix || !julietta_path.empty())) || (suffix && !batch))
+            throw std::runtime_error("adaptive requires Julietta batch or async, verify-only excludes drafts");
+        if (batch && ((!verify_only && julietta_path.empty()) || ple))
+            throw std::runtime_error("--julietta-batch requires --julietta-draft FILE and no PLE");
+        if ((log_factor && hot_pages) || (graph && (!log_factor || !fast_batch)))
+            throw std::runtime_error("choose one page policy, graph requires --scan-log-pages and --julietta-fast");
+        if (fast_batch && !batch) throw std::runtime_error("--julietta-fast requires batch or async");
+        if (scan && (force_cpu || o1_kv.mode == strata::core::O1KvMode::Strict))
+            throw std::runtime_error("full scan requires CUDA and an untruncated context");
+        if (greedy && (!scan || !(sp.temp <= 1e-6f) || sp.repeat_penalty != 1.f || !dump_logits_path.empty()))
+            throw std::runtime_error("GPU greedy requires full scan, temp=0, repeat=1, no logit dump");
         std::unique_ptr<spec::JuliettaDraft> julietta;
         if (!julietta_path.empty()) {
-            if (!optimize_glm54 || !cfg.is_mla || force_cpu)
+            if (!greedy && (!optimize_glm54 || !cfg.is_mla || force_cpu))
                 throw std::runtime_error("--julietta-draft prefetch requires the GLM-5.4 CUDA runner");
             julietta = std::make_unique<spec::JuliettaDraft>(julietta_path, model.meta(), cfg.n_vocab);
         }
@@ -563,15 +627,19 @@ static int run_impl(int argc, char** argv, bool optimize_glm54) {
                 gpu_ids.push_back(0);
             }
             try {
-                auto cuda_backend = std::make_unique<CudaBackend>(model, cfg, ctx, gpu_ids, optimize_glm54);
+                auto cuda_backend = std::make_unique<CudaBackend>(model, cfg, ctx, gpu_ids, optimize_glm54,
+                    ScanOptions{scan, audit, greedy, batch, ahead, metrics, greedy ? julietta.get() : nullptr, hot_pages, fast_batch, log_factor, graph, suffix, verify_only});
                 if (ple) cuda_backend->attach_ple(ple);
                 backend = std::move(cuda_backend);
             } catch (const std::exception& e) {
+                if (scan) throw;
                 std::fprintf(stderr, "strata-universal: CUDA init failed (%s), falling back to CPU (%s)\n",
                              e.what(), strata_cpu_isa_name());
             }
         }
 #endif
+        if (scan && !backend) throw std::runtime_error("full scan requires CUDA build");
+        if (greedy) julietta.reset();
         if (!backend) {
             if (julietta) throw std::runtime_error("--julietta-draft requires an active CUDA backend");
             auto cpu = std::make_unique<CpuBackend>(model, cfg, ctx, n_threads);
@@ -620,6 +688,13 @@ static int run_impl(int argc, char** argv, bool optimize_glm54) {
                 stats.pending = julietta->predict(history.data(), history.size());
             }
             return stats.pending;
+        };
+        auto prefill = [&](const std::vector<int32_t>& prompt, std::vector<float>& logits, size_t p) {
+            if (batch && (fast_batch || p+1<prompt.size()))
+                return size_t(backend->prefill_block(prompt.data()+p,p,prompt.size()-p));
+            backend->forward_token(prompt[p], static_cast<int64_t>(p), logits,
+                                   p+1<prompt.size() ? prompt[p+1] : -1, p+1==prompt.size());
+            return size_t(1);
         };
         if (serve_mode) {
             std::setvbuf(stdout, nullptr, _IONBF, 0);
@@ -677,11 +752,16 @@ static int run_impl(int argc, char** argv, bool optimize_glm54) {
                     prompt.resize(static_cast<size_t>(ctx - 1));
                 }
 
+                if (greedy && (!(rsp.temp<=1e-6f) || rsp.repeat_penalty!=1.f)) {
+                    std::printf("ERR GPU greedy requires temp=0 rep=1\n");
+                    std::fflush(stdout);
+                    continue;
+                }
                 backend->reset_state();
                 std::vector<float> logits;
                 const auto t0 = std::chrono::steady_clock::now();
                 for (size_t p = 0; p < prompt.size(); ++p) {
-                    backend->forward_token(prompt[p], static_cast<int64_t>(p), logits, p + 1 < prompt.size() ? prompt[p + 1] : -1, p + 1 == prompt.size());
+                    p += prefill(prompt,logits,p)-1;
                     if ((p + 1) % 32 == 0 || p + 1 == prompt.size()) {
                         const double ms = std::chrono::duration<double, std::milli>(
                             std::chrono::steady_clock::now() - t0).count();
@@ -700,8 +780,12 @@ static int run_impl(int argc, char** argv, bool optimize_glm54) {
                 int64_t pos = static_cast<int64_t>(prompt.size());
                 std::string finish = "length";
 
+                std::vector<int32_t> verified;
+                size_t cursor=0;
+                if (batch) verified.push_back(backend->greedy_token());
                 for (int64_t step = 0; step < req_max && pos < ctx; ++step) {
-                    int32_t next_id = sample_logits(logits, rsp, history, rng);
+                    int32_t next_id = batch ? verified.at(cursor++) :
+                        (greedy ? backend->greedy_token() : sample_logits(logits, rsp, history, rng));
                     if (julietta) stats.observe(next_id);
                     if (std::find(rsp.stop_tokens.begin(), rsp.stop_tokens.end(), next_id) != rsp.stop_tokens.end()) {
                         finish = "stop";
@@ -712,7 +796,11 @@ static int run_impl(int argc, char** argv, bool optimize_glm54) {
                     history.push_back(next_id);
                     ++produced;
                     if (step + 1 < req_max && pos + 1 < ctx) {
-                        backend->forward_token(next_id, pos, logits, predict(history, stats));
+                        if (!batch) backend->forward_token(next_id, pos, logits, predict(history, stats));
+                        else if (cursor==verified.size()) {
+                            verified=backend->decode_block(next_id,pos,std::min(req_max-step-1,ctx-pos-1));
+                            cursor=0;
+                        }
                     }
                     ++pos;
                 }
@@ -734,9 +822,7 @@ static int run_impl(int argc, char** argv, bool optimize_glm54) {
         backend->reset_state();
         std::vector<float> logits;
         const auto t0 = std::chrono::steady_clock::now();
-        for (size_t p = 0; p < prompt.size(); ++p) {
-            backend->forward_token(prompt[p], static_cast<int64_t>(p), logits, p + 1 < prompt.size() ? prompt[p + 1] : -1, p + 1 == prompt.size());
-        }
+        for (size_t p=0; p<prompt.size();) p+=prefill(prompt,logits,p);
         const auto t1 = std::chrono::steady_clock::now();
 
         if (!dump_logits_path.empty()) {
@@ -760,11 +846,22 @@ static int run_impl(int argc, char** argv, bool optimize_glm54) {
         std::vector<int32_t> history = prompt;
         std::vector<int32_t> generated;
         int64_t pos = static_cast<int64_t>(prompt.size());
-        for (int64_t step = 0; step < max_new && pos < ctx; ++step) {
-            int32_t next_id = sample_logits(logits, sp, history, rng);
+        if (batch && max_new > 0 && pos < ctx) {
+            generated.push_back(backend->greedy_token());
+            const auto count = static_cast<size_t>(std::min(max_new, ctx-pos));
+            while (generated.size() < count && generated.back()!=cfg.eos_id) {
+                const auto ids = backend->decode_block(generated.back(), pos, count-generated.size());
+                if (ids.empty() || ids.size()>count-generated.size()) throw std::logic_error("invalid verified block");
+                generated.insert(generated.end(), ids.begin(), ids.end());
+                pos += static_cast<int64_t>(ids.size());
+            }
+        }
+        for (int64_t step = 0; !batch && step < max_new && pos < ctx; ++step) {
+            int32_t next_id = greedy ? backend->greedy_token() : sample_logits(logits, sp, history, rng);
             if (julietta) stats.observe(next_id);
             generated.push_back(next_id);
             history.push_back(next_id);
+            if (scan && next_id==cfg.eos_id) break;
             if (step + 1 < max_new && pos + 1 < ctx) {
                 backend->forward_token(next_id, pos, logits, predict(history, stats));
             }
