@@ -196,6 +196,17 @@ def sync_manual_manifest(data: dict, version: str) -> dict:
     if data.get("distribution") != "unsigned-manual":
         raise ValueError("expected the Hakua manual Windows contract")
     fields = manual_fields(version)
+    if "additional_assets" in data:
+        # Archive names must never cross product versions. Approvals belong
+        # only to the exact set whose bytes were verified.
+        expected = [
+            f"Strata-All-in-One-v{version}-windows-x64-cuda135.zip",
+            f"Strata-{version}-ubuntu-x86_64-cuda135-flash-next.tar.gz",
+            f"Strata-{version}-ubuntu-x86_64-cuda135-q4-lite.tar.gz",
+            f"Strata-All-in-One-v{version}-ubuntu-x86_64-cuda135.tar.gz",
+        ]
+        if data["additional_assets"] != expected or data.get("product_version") != version:
+            fields.update(additional_assets=expected, additional_assets_qualified=False)
     if all(data.get(key) == value for key, value in fields.items()):
         return data
     # Prior qualification never carries across a source version or asset change.

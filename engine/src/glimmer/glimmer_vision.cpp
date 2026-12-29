@@ -13,6 +13,9 @@
 #include "glimmer_vision_cuda.hpp"
 #endif
 
+#ifdef STRATA_GLIMMER_EMBEDDED
+#define STB_IMAGE_STATIC
+#endif
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
 #define STBI_ONLY_JPEG

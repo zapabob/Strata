@@ -138,7 +138,7 @@ __device__ __forceinline__ void mhc_sinkhorn_project(const float raw[S * S], flo
 
 // Stage 1: Compute per-row dynamic mHC-Q8 stream mixing coefficients (w0, w1, w2, w3).
 // Grid: (rows), Block: 256.
-__global__ void k_mhc_q8_gate(
+static __global__ void k_mhc_q8_gate(
     const float* __restrict__ u,          // [rows, N]
     const uint8_t* __restrict__ mhc_w_q8, // [20, (N/32)*34]
     const float* __restrict__ mhc_b,      // [20]
@@ -215,7 +215,7 @@ __global__ void k_mhc_q8_gate(
 
 // Stage 2: Per-order Q8_0 down-projection a1[row, o, r] = SiLU(f[row, o, :] @ W1_q8[o, r, :]^T + b1[o, r]).
 // Grid: (rows * 3 * rank), Block: 128 (or 16 blocks of 32 = 512 elements).
-__global__ void k_mhc_q8_proj1(
+static __global__ void k_mhc_q8_proj1(
     const float* __restrict__ feat,     // [rows, 3, 512]
     const uint8_t* __restrict__ w1_q8,  // [3, rank, (512/32)*34]
     const float* __restrict__ b1,       // [3, rank]
@@ -248,7 +248,7 @@ __global__ void k_mhc_q8_proj1(
 
 // Stage 3: Per-order Q8_0 up-projection + mHC 4-stream manifold fusion in-place on u[rows, N].
 // Grid: ((rows * N + 255) / 256), Block: 256.
-__global__ void k_mhc_q8_mix_apply(
+static __global__ void k_mhc_q8_mix_apply(
     float* __restrict__ u,              // [rows, N] in-place
     const float* __restrict__ diag,     // [N]
     const float* __restrict__ b2,       // [N]

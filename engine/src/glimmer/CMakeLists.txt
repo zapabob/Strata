@@ -436,12 +436,25 @@ if(UNIX AND NOT APPLE)
   list(APPEND _glimmer_libs ${CMAKE_DL_LIBS})
 endif()
 
-add_executable(strata-glimmer
-  glimmer_main.cpp
-  glimmer_vision.cpp
-  ${_glimmer_gpu_srcs}
-  ${_glimmer_cpu_ffn_srcs}
-)
+# A portable unified package contains a single executable. Share the exact
+# image-capable implementation with its standalone entry point.
+set(_glimmer_impl strata-glimmer)
+set(_glimmer_sources glimmer_main.cpp glimmer_vision.cpp ${_glimmer_gpu_srcs} ${_glimmer_cpu_ffn_srcs})
+if(TARGET strata AND TARGET strata_muse_glimmer AND STRATA_UNIFIED_FAMILIES
+   AND STRATA_ENABLE_CUDA AND NOT STRATA_ENABLE_HIP)
+  set(_glimmer_impl strata_glimmer_serve)
+  add_library(strata_glimmer_serve STATIC ${_glimmer_sources})
+  target_compile_definitions(strata_glimmer_serve PRIVATE STRATA_GLIMMER_EMBEDDED=1)
+  target_compile_definitions(strata PRIVATE STRATA_HAVE_GLIMMER_SERVE=1)
+  target_link_libraries(strata PRIVATE strata_glimmer_serve)
+  add_executable(strata-glimmer glimmer_cli.cpp)
+  target_link_libraries(strata-glimmer PRIVATE strata_glimmer_serve)
+  if(MSVC)
+    target_link_options(strata PRIVATE /STACK:33554432)
+  endif()
+else()
+  add_executable(strata-glimmer ${_glimmer_sources})
+endif()
 if(COMMAND strata_utf8_manifest)
   strata_utf8_manifest(strata-glimmer)
 elseif(WIN32 AND STRATA_ENABLE_HIP AND EXISTS "${_glimmer_engine_root}/cmake/strata-utf8.manifest")
@@ -456,17 +469,17 @@ if(_glimmer_standalone)
     set_target_properties(strata-glimmer PROPERTIES CUDA_ARCHITECTURES "${CMAKE_CUDA_ARCHITECTURES}")
   endif()
 endif()
-target_include_directories(strata-glimmer PRIVATE ${_glimmer_includes})
-target_compile_definitions(strata-glimmer PRIVATE GLIMMER_VERSION="${GLIMMER_VERSION}")
+target_include_directories(${_glimmer_impl} PRIVATE ${_glimmer_includes})
+target_compile_definitions(${_glimmer_impl} PRIVATE GLIMMER_VERSION="${GLIMMER_VERSION}")
 if(STRATA_ENABLE_HIP)
-  target_compile_definitions(strata-glimmer PRIVATE
+  target_compile_definitions(${_glimmer_impl} PRIVATE
     STRATA_GLIMMER_HIP=1
     STRATA_VISION_CUDA=1
     $<$<COMPILE_LANGUAGE:HIP>:STRATA_USE_HIP=1>
     ${_glimmer_hipblaslt_def}
     $<$<BOOL:${WIN32}>:_CRT_SECURE_NO_WARNINGS>
   )
-  target_compile_options(strata-glimmer PRIVATE
+  target_compile_options(${_glimmer_impl} PRIVATE
     $<$<COMPILE_LANGUAGE:HIP>:-Wno-unused-value>
     $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<NOT:$<CXX_COMPILER_ID:MSVC>>>:-ffp-contract=off;-Wno-unused-value>
   )
@@ -474,8 +487,8 @@ if(STRATA_ENABLE_HIP)
     list(APPEND _glimmer_libs dxgi)
   endif()
 else()
-  target_compile_definitions(strata-glimmer PRIVATE STRATA_VISION_CUDA=1)
-  target_compile_options(strata-glimmer PRIVATE
+  target_compile_definitions(${_glimmer_impl} PRIVATE STRATA_VISION_CUDA=1)
+  target_compile_options(${_glimmer_impl} PRIVATE
     $<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr;-lineinfo>
     $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<NOT:$<CXX_COMPILER_ID:MSVC>>>:-ffp-contract=off>
   )
@@ -485,12 +498,12 @@ endif()
 if(STRATA_GLIMMER_AVX2 AND MSVC)
   set_source_files_properties(glimmer_vision.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
 endif()
-target_link_libraries(strata-glimmer PRIVATE ${_glimmer_libs})
+target_link_libraries(${_glimmer_impl} PRIVATE ${_glimmer_libs})
 if(WIN32)
   if(MSVC)
     target_link_options(strata-glimmer PRIVATE /STACK:33554432)
     if(NOT STRATA_ENABLE_HIP)
-      set_target_properties(strata-glimmer PROPERTIES CUDA_RUNTIME_LIBRARY Shared)
+      set_target_properties(${_glimmer_impl} PROPERTIES CUDA_RUNTIME_LIBRARY Shared)
     endif()
   elseif(STRATA_ENABLE_HIP)
     target_link_options(strata-glimmer PRIVATE "LINKER:/STACK:33554432")

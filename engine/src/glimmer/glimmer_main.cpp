@@ -1550,7 +1550,11 @@ void print_usage() {
 
 } // namespace
 
+#if defined(STRATA_GLIMMER_EMBEDDED)
+int strata_glimmer_serve(int argc, char** argv) {
+#else
 int main(int argc, char** argv) {
+#endif
     try {
         bool serve_line_proto = false;
         bool serve_stdio = false;

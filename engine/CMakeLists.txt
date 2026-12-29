@@ -10,7 +10,13 @@
 # building for a pre-Ampere arch would produce a binary that runs and is wrong about its own performance, which is
 # the worst of both outcomes.
 cmake_minimum_required(VERSION 3.24)
-project(strata VERSION 0.17.0 LANGUAGES CXX)
+project(strata VERSION 0.18.0 LANGUAGES CXX)
+# Standalone tests and family targets may not inherit strata_warnings.
+# All translation units must use the same UTF-8 bytes for token separators.
+if(MSVC)
+  add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/utf-8>
+                      $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=/utf-8>)
+endif()
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/strata_geometry.cmake)   # -DSTRATA_GEOMETRY=<name>: the model shape the kernels are compiled for (default flash_next, no flag added)
 # The build is cut by backend (cleanup 5.4): each file below only DEFINES macros (strata_<part>()), which run here, in this scope, at the place their
 # block used to be - so this file reads in the order the old single CMakeLists.txt evaluated.
@@ -1765,5 +1771,11 @@ if(STRATA_BUILD_GLIMMER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/glimmer/CMak
     message(FATAL_ERROR "STRATA_BUILD_GLIMMER requires native NVIDIA CUDA (STRATA_ENABLE_CUDA=ON and STRATA_HIP_GFX906=OFF)")
   endif()
   add_subdirectory(src/glimmer glimmer)
+  if(STRATA_BUILD_TESTS AND TARGET strata_glimmer_serve)
+    add_test(NAME unified_glimmer_image_version COMMAND strata --family muse-glimmer --glimmer-image --version)
+    set_tests_properties(unified_glimmer_image_version PROPERTIES PASS_REGULAR_EXPRESSION "strata-glimmer ${PROJECT_VERSION}")
+    add_test(NAME unified_glimmer_research_version COMMAND strata --family muse-glimmer --version)
+    set_tests_properties(unified_glimmer_research_version PROPERTIES PASS_REGULAR_EXPRESSION "strata-muse-glimmer ${PROJECT_VERSION}")
+  endif()
 endif()
 

@@ -298,6 +298,10 @@ int strata_dsv41_run(int argc, char** argv);
 namespace strata::muse_glimmer {
 int run(int argc, char** argv);
 }
+#if defined(STRATA_HAVE_GLIMMER_SERVE)
+int strata_glimmer_serve(int argc, char** argv);
+#endif
+
 #endif
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -399,6 +403,7 @@ void dense_take_back();
 #include <exception>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
@@ -4479,6 +4484,27 @@ static bool g_repeatable = false;
 
 // A capability query is stateless. No model files or GPU context are needed.
 namespace {
+#if defined(STRATA_HAVE_MUSE_GLIMMER)
+static int run_muse_family(int argc, char** argv) {
+#if defined(STRATA_HAVE_GLIMMER_SERVE)
+    // Desktop flags belong to the in-process image reader. The research
+    // runner has distinct GPU ordinal and cache options, keep its protocol.
+    if (argc > 1 && std::strcmp(argv[1], "--glimmer-image") == 0) {
+        argv[1] = argv[0];
+        return strata_glimmer_serve(argc - 1, argv + 1);
+    }
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view a(argv[i]);
+        if (a == "--mmproj" || a == "--vision-mode" || a == "--glimmer-lookahead" ||
+            a == "--jobs" || a == "--jobs-out" || a == "--serve-stdio" ||
+            a == "--parallel" || a == "--kv" || a == "--info")
+            return strata_glimmer_serve(argc, argv);
+    }
+#endif
+    return strata::muse_glimmer::run(argc, argv);
+}
+#endif
+
 struct CompiledFamily {
     const char* name;
     int (*run)(int, char**);
@@ -4498,7 +4524,7 @@ constexpr CompiledFamily compiled_families[] = {
     {"nemochonk", strata::nemochonk::run},
 #endif
 #if defined(STRATA_HAVE_MUSE_GLIMMER)
-    {"muse-glimmer", strata::muse_glimmer::run},
+    {"muse-glimmer", run_muse_family},
 #endif
 #if defined(STRATA_HAVE_DSV41)
     {"deepseek41", strata_dsv41_run},
@@ -5044,7 +5070,7 @@ int main(int argc, char** argv) {
         if (family == strata::ModelFamily::NemoChonk) return strata::nemochonk::run(argc, argv);
 #endif
 #if defined(STRATA_HAVE_MUSE_GLIMMER)
-        if (family == strata::ModelFamily::MuseGlimmer) return strata::muse_glimmer::run(argc, argv);
+        if (family == strata::ModelFamily::MuseGlimmer) return run_muse_family(argc, argv);
 #endif
 #if defined(STRATA_HAVE_HY4_FLASH)
         if (family == strata::ModelFamily::Hy4Flash) return strata::hy4_flash::run(argc, argv);
