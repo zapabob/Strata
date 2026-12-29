@@ -48,5 +48,19 @@
  "et47": "Open Settings, About and press Update engine: Strata downloads a clean copy from its signed feed, checks it and replaces the damaged one. Your models and settings are kept.",
  "et48": "This model’s word-table shard (per_layer_token_embd.weight) is stored in a format the engine cannot read.",
  "et49": "Open Details to see the format and the ones the engine accepts, then use a shard of the model in one of those formats for that table (the official shard works).",
- "et50": "Family default"
+ "et50": "Family default",
+ "et51": "DSV4.1 Engram source",
+ "et52": "Hugging Face Q8_0 (range reads)",
+ "et53": "Local Q8_0",
+ "et54": "Hugging Face reads only the requested rows. Row addresses depend on your input and are visible to the service. Reload to apply.",
+ "et55": "Q4D4 tokenizer map",
+ "et56": "Select the map for this source vocabulary. For HF Q8 use a map with DeepSeek3 BPE ranks or one embedded in the adapter.",
+ "et57": "DSV4.1 Engram adapter file",
+ "et58": "Use a trained adapter for this model. Muse accepts mHC-Q8 GGUF or MGEC0001. A tokenizer map alone cannot transform hidden states.",
+ "et59": "DSV4.1 Engram Q8_0 file (.gguf_file / shard3)",
+ "et60": "Path to unsloth DeepSeek-V4.1-Flash-1214-engram-Q8_0.gguf_file or shard3 GGUF (--dsv41-shard3). Auto-discovered in model folder or engram/ when Q8_0 is selected.",
+ "et61": "Text lookahead",
+ "et62": "Standard suffix",
+ "et63": "Muse extended",
+ "et64": "The engine verifies every proposal. Muse also checks short repeats for greedy text with DFlash off. Image input and DFlash settings stay unchanged. Reload to apply."
 }

@@ -38,7 +38,19 @@ test('actual Host connection and model/settings navigation in the production bun
   try {
     const browser = await chromium.connect(server.wsEndpoint(), { timeout: TEST_BROWSER_LAUNCH_TIMEOUT_MS });
     const actual = await makePage(browser, host);
-    await actual.page.getByRole('button', { name: 'New chat', exact: true }).click();
+    // A clean Host opens onboarding before the sidebar becomes interactive.
+    const setup = actual.page.getByRole('dialog', { name: 'Set up Strata', exact: true });
+    const newChat = actual.page.getByRole('button', { name: 'New chat', exact: true });
+    const start = await actual.page.request.get(host + '/api/setup');
+    assert.ok(start.ok());
+    const { complete, dismissed } = await start.json();
+    if (!complete && !dismissed) {
+      await setup.getByRole('button', { name: /Go straight to the app|Only connect to Strata on another computer/ }).click();
+      await setup.waitFor({ state: 'hidden' });
+      const settings = actual.page.getByRole('dialog', { name: 'Settings', exact: true });
+      if (await settings.isVisible()) await actual.page.keyboard.press('Escape');
+    }
+    await newChat.click();
     const report = await actual.page.request.get(host + '/api/native', { timeout: 15000 });
     assert.ok(report.ok());
     assert.equal(typeof (await report.json()).available, 'boolean');
@@ -67,7 +79,10 @@ test('actual Host connection and model/settings navigation in the production bun
   }
 });
 
-test('the production GGUF import opens the explicit BasinKV setup', { timeout: 120000 }, async () => {
+const nativeOnly = process.env.STRATA_NATIVE_ONLY === '1';
+test(nativeOnly
+  ? 'the native-only GGUF import keeps external adapters unavailable'
+  : 'the production GGUF import opens the explicit BasinKV setup', { timeout: 120000 }, async () => {
   const preview = localOrigin('STRATA_E2E_PREVIEW');
   const server = await chromium.launchServer({
     executablePath: testBrowserExecutable(), timeout: TEST_BROWSER_LAUNCH_TIMEOUT_MS,
@@ -84,6 +99,14 @@ test('the production GGUF import opens the explicit BasinKV setup', { timeout: 1
           const library = await response.json();
           await route.fulfill({ json: { ...library, variants: [], loaded: null } });
         });
+        // The import now starts with a content scan. This is a model file with no published build.
+        await page.route('**/api/native/files/scan', async route => {
+          assert.deepEqual(route.request().postDataJSON(), { path: localPath });
+          await route.fulfill({ json: { path: localPath, scan: {
+            path: localPath, builds: [], choices: [], problems: [], writes_nothing: true,
+            files: [{ name: 'basinkv-qwen36.gguf', path: localPath, role: 'model', bytes: 262144 }],
+          } } });
+        });
         await page.route('**/api/native/local/preview', async route => {
           assert.deepEqual(route.request().postDataJSON(), { path: localPath });
           await route.fulfill({ json: { path: localPath, preview: {
@@ -93,11 +116,26 @@ test('the production GGUF import opens the explicit BasinKV setup', { timeout: 1
         });
       },
     });
-    await page.getByPlaceholder('Full path to the folder or the file').fill(localPath);
-    await page.getByRole('button', { name: 'Check files', exact: true }).click();
-    await page.getByRole('button', { name: 'Try with llama-server', exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Try with BasinKV', exact: true }).click();
-    await page.getByRole('dialog', { name: 'Use a local model', exact: true }).waitFor();
+    await page.getByPlaceholder('Full path', { exact: true }).fill(localPath);
+    await page.getByRole('button', { name: 'Check', exact: true }).click();
+    await page.getByRole('button', { name: 'Use as my own build…', exact: true }).click();
+    assert.equal(await page.getByPlaceholder('Full path to the folder or the file').inputValue(), localPath);
+    await page.getByRole('button', { name: 'Prepare and load', exact: true }).waitFor();
+    const response = await page.request.get(preview + '/api/engine');
+    assert.ok(response.ok());
+    const backend = (await response.json()).expert.find(field => field.id === 'runtime.backend');
+    const llama = page.getByRole('button', { name: 'Try with llama-server', exact: true });
+    const basin = page.getByRole('button', { name: 'Try with BasinKV', exact: true });
+    if (nativeOnly) {
+      assert.deepEqual(backend?.options, ['Automatic']);
+      assert.equal(await llama.count(), 0);
+      assert.equal(await basin.count(), 0);
+    } else {
+      assert.ok(backend?.options.includes('BasinKV'));
+      await llama.waitFor();
+      await basin.click();
+      await page.getByRole('dialog', { name: 'Use a local model', exact: true }).waitFor();
+    }
     assert.deepEqual(errors, []);
     if (process.env.STRATA_E2E_BASINKV_SCREENSHOT) {
       await page.screenshot({ path: process.env.STRATA_E2E_BASINKV_SCREENSHOT, timeout: 15000 });

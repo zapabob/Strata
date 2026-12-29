@@ -1,5 +1,6 @@
 // #10857: a chat that is only listed under "View all chats" can be deleted there.
 // Run with STRATA_TEST_CHROME set to a Chromium executable.
+import { testBrowserEnvironment } from './helpers/browser-executable.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -18,7 +19,7 @@ test('the All chats dialog deletes any chat it lists', {skip: !process.env.STRAT
   const server = createServer(vite.middlewares).listen(0, '127.0.0.1');
   t.after(() => { server.close(); server.closeAllConnections(); });
   await once(server, 'listening');
-  const browser = await chromium.launch({executablePath: process.env.STRATA_TEST_CHROME, headless: true});
+  const browser = await chromium.launch({ env: testBrowserEnvironment(), executablePath: process.env.STRATA_TEST_CHROME, headless: true});
   t.after(() => browser.close());
   const page = await browser.newPage({locale: 'en-US', viewport: {width: 1400, height: 900}});
   page.setDefaultTimeout(7500);

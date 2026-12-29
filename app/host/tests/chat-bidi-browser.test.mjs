@@ -1,11 +1,12 @@
 // #9533: the final period belongs on the reading end of each line, even after a run in the other direction.
+import { testBrowserEnvironment } from './helpers/browser-executable.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 
 test('chat paragraphs follow their text in either UI direction', { skip: !process.env.STRATA_TEST_CHROME && 'set STRATA_TEST_CHROME to run browser test' }, async t => {
-  const browser = await chromium.launch({ executablePath: process.env.STRATA_TEST_CHROME, headless: true, args: ['--disable-gpu'] });
+  const browser = await chromium.launch({ env: testBrowserEnvironment(),  executablePath: process.env.STRATA_TEST_CHROME, headless: true, args: ['--disable-gpu'] });
   t.after(() => browser.close());
   const page = await browser.newPage();
   await page.setContent(`<div class="st-msg st-msg--user"><div class="st-bubble"><span class="st-bubble__text">سلام API 42.\nNext שלום.</span></div></div>

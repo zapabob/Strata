@@ -44,6 +44,8 @@ const server=createServer(async(req,res)=>{
   if(path==='/api/native')return send(native);
   if(path==='/api/app/mode')return send({mode:'window',canQuit:false,appUpdate:'unavailable'});
   if(path==='/api/agent/memory')return send({enabled:true});
+  // Sidebar also mounts the downloads indicator. Mirror fileDownloads.list() even in an empty workspace.
+  if(path==='/api/native/downloads')return send({items:[],active:0,worker:false});
   if(path==='/api/workspaces')return send({workspaces:[{id:'synthetic-a',name:'Synthetic A'},{id:'synthetic-b',name:'Synthetic B'}]});
   if(path==='/api/hakua/access')return send({profileKey:'synthetic-profile-key',runtimeId:'12345',memorySessionId:'synthetic-session-'+(++accessCount)});
   if(path==='/api/native/hakua-chat'){

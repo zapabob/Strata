@@ -24,3 +24,15 @@ export function testBrowserExecutable() {
   if (!executable) throw new Error('Mounted browser tests need Chromium, Chrome or Edge; provision one or set STRATA_TEST_BROWSER_EXE.');
   return executable;
 }
+
+/** The Windows browser resolves PathService from the account profile. Keep its
+ * disposable Playwright user-data-dir and the Host's scratch settings separate. */
+export function testBrowserEnvironment() {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+    !/^(STRATA_|DSH_|WEBVIEW2_)|TOKEN|SECRET|PASSWORD|CREDENTIAL|API_KEY/i.test(key)));
+  if (process.platform === 'win32' && process.env.STRATA_TEST_WINDOWS_PROFILE) {
+    env.USERPROFILE = process.env.STRATA_TEST_WINDOWS_PROFILE;
+    delete env.HOME;
+  }
+  return env;
+}

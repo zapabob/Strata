@@ -1,4 +1,5 @@
 // Run with STRATA_TEST_CHROME set to a Chromium executable.
+import { testBrowserEnvironment } from './helpers/browser-executable.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -18,7 +19,7 @@ test('new Qwen4 chats show the effort that the Max preference sends', {skip: !pr
   const server = createServer(vite.middlewares).listen(0, '127.0.0.1');
   t.after(() => { server.close(); server.closeAllConnections(); });
   await once(server, 'listening');
-  const browser = await chromium.launch({executablePath: process.env.STRATA_TEST_CHROME, headless: true});
+  const browser = await chromium.launch({ env: testBrowserEnvironment(), executablePath: process.env.STRATA_TEST_CHROME, headless: true});
   t.after(() => browser.close());
   const page = await browser.newPage({locale: 'en-US'});
   page.setDefaultTimeout(7500);
