@@ -191,6 +191,7 @@ class LaunchSettings:
     context: int | None = None
     kv: str | None = None                      # None = int8 above 8K, as setup
     hp_lightcone: str | None = None            # auto respects a saved or inherited value, otherwise on
+    hp_residual: str | None = None             # optional four-stream research guard, independent of selection
     photon_kv: str | None = None               # Q4 Lite has its own CUDA selector
     q4d4_map: str | None = None               # validated against this model vocabulary
     engram_dtype: str | None = None            # DSV4.1 Engram bridge dtype: off | bf16 | q8 | hf-q8

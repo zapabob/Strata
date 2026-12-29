@@ -226,6 +226,11 @@ def engine_env_defaults(env: dict[str, Any]) -> dict[str, Any]:
     The order every start follows: the person's own environment, then the run config's "env" over it, then this for whatever is still unset.  A value
     that is there, even an empty one or ``0``, is the person's choice and is never changed.  ``STRATA_ROUTE_TAIL_SKIP=7`` (the switch's On) turns the
     tail skip on; without it the engine starts with ``STRATA_ROUTE_TAIL_SKIP=0``, so a config made before 0.2.17 that holds no entry starts Off."""
+    # Both GUI/CLI starts and calibration can run older components. Only
+    # supply missing defaults. Never overwrite an explicit opt-out.
+    if env.get("STRATA_HAKUA_EVOLVE") != "0":
+        env.setdefault("STRATA_HP_LIGHTCONE", "1")
+        env.setdefault("STRATA_HP_RESIDUAL", "1")
     for name, value in ENGINE_START_DEFAULTS.items():
         if name not in env:
             env[name] = value

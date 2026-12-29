@@ -6727,8 +6727,6 @@ def child_env(cfg: dict, *, offline: bool = False) -> dict:
         env["CUDA_VISIBLE_DEVICES"] = nvidia_pci.mask(ordered_gpus(cfg))
     for k, v in (cfg.get("env") or {}).items():      # engine settings the config carries (AMD: the GEMM tuning table)
         env[str(k)] = str(v)
-    # Older Hakua components need an explicit opt-in. Keep both saved and OS opt-outs.
-    env.setdefault("STRATA_HP_LIGHTCONE", "1")
     # The owning Host start supplies this token; ambient/saved env cannot reuse an old child generation.
     env.pop("STRATA_Q36_STARTUP_GENERATION", None)
     env.pop("STRATA_Q36_LAUNCH_GENERATION", None)

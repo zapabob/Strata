@@ -1,9 +1,4 @@
-"""The 0.2.7 speed features and their switches: the contract names, the defaults (Faster long prompts OFF, the other two ON), where each applies, and how the Terminal carries them.
-
-The app (app/host/server/native-settings.mjs SPEED_SWITCHES) and Control (strata_control/speed_switches.py) say the same thing; the last test reads the
-app's table with node and fails when the two differ.  `strata launch` shows the environment entries as rows of its Advanced table and writes them into
-the run config's "env" (`--set STRATA_KVA=1` turns Faster long prompts on); a default launch has none of them.
-"""
+"""Contract between installed environment flags, the CLI and the desktop speed controls."""
 from __future__ import annotations
 
 import json
@@ -20,6 +15,8 @@ from strata_control import speed_switches as W
 ROOT = Path(__file__).resolve().parents[2]
 
 ENV = {      # what each switch writes outside its default
+    "deepseek_speedups": {"DS4_DEFAULTS": "026", "DS4_FAST_ATTN": "0", "DS4_ATTN_SLAB": "0", "DS4_COPY_PIN": "0",
+                          "DS4_COPY_HUGETLB": "0", "DS4_STORE_SPARE": "0", "DS4_STORE_PUT": "0"},
     "faster_long_prompts": {"STRATA_KVA": "1"},
     "faster_12gb_nvidia": {"STRATA_ROUTE_PRIOR": "1.5"},
     "faster_radeon_9000": {"STRATA_PCIE_FRAC_DEFAULT": "old"},
@@ -28,7 +25,7 @@ ENV = {      # what each switch writes outside its default
     "inkling_fast_kernels": {"STRATA_INK_FAST_KERNELS": "1"},   # Inkling opt-in fast kernel set of the R9700, Terminal only (test_fast_kernels_flag.py)
     "qwen_defaults_026": {"STRATA_DEFAULTS": "026"},         # the Terminal's troubleshooting switch: not in the app
 }
-DEFAULT = {"faster_long_prompts": "off", "faster_12gb_nvidia": "off", "faster_radeon_9000": "on", "route_tail_skip": "off", "inkling_turbo": "off", "inkling_fast_kernels": "off", "qwen_defaults_026": "off"}
+DEFAULT = {"deepseek_speedups": "on", "faster_long_prompts": "off", "faster_12gb_nvidia": "off", "faster_radeon_9000": "on", "route_tail_skip": "off", "inkling_turbo": "off", "inkling_fast_kernels": "off", "qwen_defaults_026": "off"}
 RTX3060 = {"name": "NVIDIA GeForce RTX 3060", "vendor": "nvidia", "arch": "86", "vram_gb": 12.0}
 RTX4070S = {"name": "NVIDIA GeForce RTX 4070 SUPER", "vendor": "nvidia", "arch": "89", "vram_gb": 12.0}
 RTX4060TI16 = {"name": "NVIDIA GeForce RTX 4060 Ti 16GB", "vendor": "nvidia", "arch": "89", "vram_gb": 16.0}
@@ -48,7 +45,7 @@ def ids(cfg, gpus, backend=None):
 
 
 class Contract(unittest.TestCase):
-    def test_five_switches_with_the_contract_names_and_their_defaults(self):
+    def test_eight_switches_with_the_contract_names_and_their_defaults(self):
         self.assertEqual([s.id for s in W.SWITCHES], list(ENV))
         for s in W.SWITCHES:
             self.assertEqual(dict(s.env), ENV[s.id], s.id)
@@ -63,7 +60,7 @@ class Contract(unittest.TestCase):
             elif not s.terminal_only:
                 self.assertRegex(s.effect, r"Off by default" if s.default == "off" else r"[Tt]urn off", s.id)
             self.assertNotRegex(s.effect, r"STRATA_|DS4_|--|env", s.id)
-        self.assertEqual(W.SWITCHES[0].effect, "Reads very long prompts faster by approximating part of the work. Off by default: answers about long documents can miss or mix up details.")
+        self.assertEqual(W.BY_ID["faster_long_prompts"].effect, "Reads very long prompts faster by approximating part of the work. Off by default: answers about long documents can miss or mix up details.")
 
     def test_where_each_switch_applies(self):
         self.assertEqual(ids(QWEN, [RTX]), ["faster_long_prompts"])
@@ -75,8 +72,8 @@ class Contract(unittest.TestCase):
         self.assertEqual(ids({**QWEN, "backend": "cuda"}, [RTX, R9700]), ["faster_long_prompts"], "the Radeon switch needs the HIP engine")
         for backend in ("sycl", "metal", "cpu", None):
             self.assertEqual(ids({**QWEN, "backend": backend}, [R9700]), [], backend)
-        self.assertEqual(ids(DEEPSEEK, [R9700]), [], "a DeepSeek config (no longer run): no switch")
-        self.assertEqual(ids({"exe": "C:/x/strata-dsv41.exe"}, [RTX]), [], "found by the engine's name too")
+        self.assertEqual(ids(DEEPSEEK, [R9700]), ["deepseek_speedups"])
+        self.assertEqual(ids({"exe": "C:/x/strata-dsv41.exe"}, [RTX]), ["deepseek_speedups"], "found by the engine's name too")
 
     def test_faster_answers_on_12gb_nvidia_cards_only_where_the_engine_routing_default_applies(self):
         """The engine turns residency-biased routing on by default on a DISCRETE NVIDIA card of 13 GiB or less in a CUDA build (the Flash-Next shape)."""
@@ -122,7 +119,7 @@ class Contract(unittest.TestCase):
         self.assertNotIn("qwen_defaults_026", [s.id for s in W.app_switches()])
         for cfg, gpus in ((QWEN, [RTX]), (QWEN36, [RTX]), ({**QWEN, "backend": "sycl"}, []), ({**QWEN, "backend": "cpu"}, [])):
             self.assertIn("qwen_defaults_026", [s.id for s in W.applicable(cfg, gpus)])
-        self.assertNotIn("qwen_defaults_026", [s.id for s in W.applicable(DEEPSEEK, [RTX])], "a DeepSeek config gets no switch")
+        self.assertNotIn("qwen_defaults_026", [s.id for s in W.applicable(DEEPSEEK, [RTX])], "DeepSeek has its own defaults")
         self.assertEqual(W.set_switch({"PATH": "/bin"}, sw, True), {"PATH": "/bin", "STRATA_DEFAULTS": "026"})
         self.assertFalse(W.is_on({}, sw))
         self.assertEqual(W.set_switch({"STRATA_DEFAULTS": "026"}, sw, False), {})
@@ -135,7 +132,7 @@ class Contract(unittest.TestCase):
         for family in ("qwen3.8-flash-next-iq3_s", "swift-1.5-iq3_s", "qwen3.8-flash-next-coder-iq3_s", "qwen3.8-flash-next-unsloth-ud-q4_k_xl",
                        "qwen3.8-flash-next-gyro-gyro-s", "qwen3.8-flash-next-nvfp4-nvfp4"):
             self.assertEqual(ids({**QWEN, "model_name": family}, [RTX]), ["faster_long_prompts"], family)
-        self.assertEqual(ids(DEEPSEEK, [RTX]), [])
+        self.assertEqual(ids(DEEPSEEK, [RTX]), ["deepseek_speedups"])
 
     def test_outside_the_default_and_back_is_the_identical_environment(self):
         env = {"PATH": "/bin", "STRATA_PREFILL": "2"}

@@ -173,6 +173,9 @@ def add_parsers(sp: argparse._SubParsersAction) -> list[argparse.ArgumentParser]
     g.add_argument("--hp-lightcone", type=_choice("a light-cone setting", S.HP_LIGHTCONE_MODES), metavar="on|off|auto",
                    help="use light-cone selection for compatible QSA decode layers. auto respects "
                         "STRATA_HP_LIGHTCONE and defaults to on. Unsupported layers use the regular path.")
+    g.add_argument("--hp-residual", type=_choice("a residual guard setting", S.HP_LIGHTCONE_MODES), metavar="on|off|auto",
+                   help="Use the doubly stochastic residual guard on supported four-stream layers. Auto respects "
+                        "STRATA_HP_RESIDUAL and defaults to on. Independent of --hp-lightcone and trained adapters.")
     g.add_argument("--photon-kv", type=_choice("a PHOTON KV setting", S.HP_LIGHTCONE_MODES), metavar="on|off|auto",
                    help="use the CUDA PHOTON KV selector on supported Q4 Lite paths. "
                         "auto leaves STRATA_PHOTON_KV unchanged. This is separate from --hp-lightcone.")
@@ -403,6 +406,8 @@ def settings_from_args(a: argparse.Namespace, catalog=None) -> tuple[S.LaunchSet
         s.output_language = a.output_language
     if getattr(a, "hp_lightcone", None) is not None:
         s.hp_lightcone = a.hp_lightcone
+    if getattr(a, "hp_residual", None) is not None:
+        s.hp_residual = a.hp_residual
     if getattr(a, "photon_kv", None) is not None:
         s.photon_kv = a.photon_kv
     for _k in (

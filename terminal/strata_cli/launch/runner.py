@@ -1214,7 +1214,8 @@ def derive_config(base: dict, s: S.LaunchSettings, *, bool_flags: frozenset[str]
     if s.split_engine:                                       # strata_control/split_engine.py: read by apply_split_engine; "off" survives every update
         cfg["split_engine"] = s.split_engine
     cfg.setdefault("exe", "component:strata-engine")
-    for mode, key in ((s.hp_lightcone, "STRATA_HP_LIGHTCONE"), (s.photon_kv, "STRATA_PHOTON_KV")):
+    for mode, key in ((s.hp_lightcone, "STRATA_HP_LIGHTCONE"), (s.hp_residual, "STRATA_HP_RESIDUAL"),
+                      (s.photon_kv, "STRATA_PHOTON_KV")):
         if mode in ("on", "off"):
             cfg.setdefault("env", {})[key] = "1" if mode == "on" else "0"
     # Wire DSV4.1 Engram Q8_0/BF16 bridge, Grammar MoE, and O(1) Fast-Weight KV from CLI LaunchSettings

@@ -1,9 +1,4 @@
-"""The 0.2.7 speed features and their switches: the contract names, the defaults (Faster long prompts OFF, the other two ON), where each applies, and how the Terminal carries them.
-
-The app (apps/host/server/native-settings.mjs SPEED_SWITCHES) and Control (strata_control/speed_switches.py) say the same thing; the last test reads the
-app's table with node and fails when the two differ.  `strata launch` shows the environment entries as rows of its Advanced table and writes them into
-the run config's "env" (`--set STRATA_KVA=1` turns Faster long prompts on); a default launch has none of them.
-"""
+"""Contract between installed environment flags, the CLI and the desktop speed controls."""
 from __future__ import annotations
 
 import json
@@ -20,16 +15,17 @@ from strata_control import speed_switches as W
 ROOT = Path(__file__).resolve().parents[2]
 
 ENV = {      # what each switch writes outside its default
+    "deepseek_speedups": {"DS4_DEFAULTS": "026", "DS4_FAST_ATTN": "0", "DS4_ATTN_SLAB": "0", "DS4_COPY_PIN": "0",
+                          "DS4_COPY_HUGETLB": "0", "DS4_STORE_SPARE": "0", "DS4_STORE_PUT": "0"},
     "faster_long_prompts": {"STRATA_KVA": "1"},
     "faster_12gb_nvidia": {"STRATA_ROUTE_PRIOR": "1.5"},
     "faster_radeon_9000": {"STRATA_PCIE_FRAC_DEFAULT": "old"},
-    "deepseek_speedups": {"DS4_DEFAULTS": "026", "DS4_FAST_ATTN": "0", "DS4_ATTN_SLAB": "0", "DS4_COPY_PIN": "0",
-                          "DS4_COPY_HUGETLB": "0", "DS4_STORE_SPARE": "0", "DS4_STORE_PUT": "0"},
-    "picture_reader": {"STRATA_VISION_TOWER": "mtmd"},       # llama.cpp's picture reader instead of Strata's own (owner 11-11)
+    "route_tail_skip": {"STRATA_ROUTE_TAIL_SKIP": "7"},          # 0.2.16: a choice; 0.2.17: Off by default, On = 7 (test_tail_skip_choice.py)
+    "inkling_turbo": {"STRATA_INK_TAIL_SKIP": "turbo"},        # Inkling opt-in tail skip, Terminal only (test_turbo_flags.py)
+    "inkling_fast_kernels": {"STRATA_INK_FAST_KERNELS": "1"},   # Inkling opt-in fast kernel set of the R9700, Terminal only (test_fast_kernels_flag.py)
     "qwen_defaults_026": {"STRATA_DEFAULTS": "026"},         # the Terminal's troubleshooting switch: not in the app
 }
-DEFAULT = {"faster_long_prompts": "off", "faster_12gb_nvidia": "off", "faster_radeon_9000": "on", "picture_reader": "on",
-           "deepseek_speedups": "on", "qwen_defaults_026": "off"}
+DEFAULT = {"deepseek_speedups": "on", "faster_long_prompts": "off", "faster_12gb_nvidia": "off", "faster_radeon_9000": "on", "route_tail_skip": "off", "inkling_turbo": "off", "inkling_fast_kernels": "off", "qwen_defaults_026": "off"}
 RTX3060 = {"name": "NVIDIA GeForce RTX 3060", "vendor": "nvidia", "arch": "86", "vram_gb": 12.0}
 RTX4070S = {"name": "NVIDIA GeForce RTX 4070 SUPER", "vendor": "nvidia", "arch": "89", "vram_gb": 12.0}
 RTX4060TI16 = {"name": "NVIDIA GeForce RTX 4060 Ti 16GB", "vendor": "nvidia", "arch": "89", "vram_gb": 16.0}
@@ -49,7 +45,7 @@ def ids(cfg, gpus, backend=None):
 
 
 class Contract(unittest.TestCase):
-    def test_six_switches_with_the_contract_names_and_their_defaults(self):
+    def test_eight_switches_with_the_contract_names_and_their_defaults(self):
         self.assertEqual([s.id for s in W.SWITCHES], list(ENV))
         for s in W.SWITCHES:
             self.assertEqual(dict(s.env), ENV[s.id], s.id)
@@ -57,21 +53,23 @@ class Contract(unittest.TestCase):
 
     def test_an_effect_text_says_what_the_feature_does_in_plain_words(self):
         for s in W.SWITCHES:
-            if s.words:                                       # a choice between two named options: the text names the other one
+            if s.choices:
+                self.assertTrue(s.choice_note, s.id)
+            elif s.words:                                       # a choice between two named options: the text names the other one
                 self.assertIn("Choose " + dict(s.words)["off"], s.effect, s.id)
             elif not s.terminal_only:
                 self.assertRegex(s.effect, r"Off by default" if s.default == "off" else r"[Tt]urn off", s.id)
             self.assertNotRegex(s.effect, r"STRATA_|DS4_|--|env", s.id)
-        self.assertEqual(W.SWITCHES[0].effect, "Reads very long prompts faster by approximating part of the work. Off by default: answers about long documents can miss or mix up details.")
+        self.assertEqual(W.BY_ID["faster_long_prompts"].effect, "Reads very long prompts faster by approximating part of the work. Off by default: answers about long documents can miss or mix up details.")
 
     def test_where_each_switch_applies(self):
-        self.assertEqual(ids(QWEN, [RTX]), ["faster_long_prompts"])
+        self.assertEqual(ids(QWEN, [RTX]), ["faster_long_prompts", "route_tail_skip"])
         self.assertEqual(ids({**QWEN, "backend": "hip"}, [RX7900]), ["faster_long_prompts"])
         self.assertEqual(ids({**QWEN, "backend": "hip"}, [STRIX]), ["faster_long_prompts"], "Strix Halo is gfx1151, not gfx12")
-        self.assertEqual(ids({**QWEN, "backend": "hip"}, [R9700]), ["faster_long_prompts", "faster_radeon_9000"])
-        self.assertEqual(ids({"model_name": "qwen3.8-flash-next-iq3_s"}, [R9700], "hip"), ["faster_long_prompts", "faster_radeon_9000"], "the installed engine's backend when the config has none")
-        self.assertEqual(ids({**QWEN, "backend": "hip"}, [{"name": "AMD Radeon RX 9070 XT", "vendor": "amd"}]), ["faster_long_prompts", "faster_radeon_9000"])
-        self.assertEqual(ids({**QWEN, "backend": "cuda"}, [RTX, R9700]), ["faster_long_prompts"], "the Radeon switch needs the HIP engine")
+        self.assertEqual(ids({**QWEN, "backend": "hip"}, [R9700]), ["faster_long_prompts", "faster_radeon_9000", "route_tail_skip"])
+        self.assertEqual(ids({"model_name": "qwen3.8-flash-next-iq3_s"}, [R9700], "hip"), ["faster_long_prompts", "faster_radeon_9000", "route_tail_skip"], "the installed engine's backend when the config has none")
+        self.assertEqual(ids({**QWEN, "backend": "hip"}, [{"name": "AMD Radeon RX 9070 XT", "vendor": "amd"}]), ["faster_long_prompts", "faster_radeon_9000", "route_tail_skip"])
+        self.assertEqual(ids({**QWEN, "backend": "cuda"}, [RTX, R9700]), ["faster_long_prompts", "route_tail_skip"], "the Radeon switch needs the HIP engine")
         for backend in ("sycl", "metal", "cpu", None):
             self.assertEqual(ids({**QWEN, "backend": backend}, [R9700]), [], backend)
         self.assertEqual(ids(DEEPSEEK, [R9700]), ["deepseek_speedups"], "the separate DeepSeek switch only")
@@ -79,21 +77,21 @@ class Contract(unittest.TestCase):
 
     def test_faster_answers_on_12gb_nvidia_cards_only_where_the_engine_routing_default_applies(self):
         """The engine turns residency-biased routing on by default on a DISCRETE NVIDIA card of 13 GiB or less in a CUDA build (the Flash-Next shape)."""
-        self.assertEqual(ids(QWEN, [RTX3060]), ["faster_long_prompts", "faster_12gb_nvidia"])
-        self.assertEqual(ids(QWEN, [RTX4070S]), ["faster_long_prompts", "faster_12gb_nvidia"])
-        self.assertEqual(ids(QWEN, [{**RTX3060, "vram_gb": 13.0}]), ["faster_long_prompts", "faster_12gb_nvidia"], "13 GiB counts")
-        self.assertEqual(ids(QWEN, [{**RTX3060, "vram_gb": 13.5}]), ["faster_long_prompts"])
-        self.assertEqual(ids(QWEN, [RTX4060TI16]), ["faster_long_prompts"], "16 GB is not a 12 GB card")
-        self.assertEqual(ids(QWEN, [RTX]), ["faster_long_prompts"])
-        self.assertEqual(ids(QWEN, [RTX3060, RTX]), ["faster_long_prompts", "faster_12gb_nvidia"], "one small card among others")
-        self.assertEqual(ids(QWEN, [{**RTX3060, "uma": True}]), ["faster_long_prompts"], "not a chip that shares system memory")
-        self.assertEqual(ids(QWEN, [{**RTX3060, "integrated": True}]), ["faster_long_prompts"])
-        self.assertEqual(ids(QWEN, [{**RTX3060, "usable": False}]), ["faster_long_prompts"])
+        self.assertEqual(ids(QWEN, [RTX3060]), ["faster_long_prompts", "faster_12gb_nvidia", "route_tail_skip"])
+        self.assertEqual(ids(QWEN, [RTX4070S]), ["faster_long_prompts", "faster_12gb_nvidia", "route_tail_skip"])
+        self.assertEqual(ids(QWEN, [{**RTX3060, "vram_gb": 13.0}]), ["faster_long_prompts", "faster_12gb_nvidia", "route_tail_skip"], "13 GiB counts")
+        self.assertEqual(ids(QWEN, [{**RTX3060, "vram_gb": 13.5}]), ["faster_long_prompts", "route_tail_skip"])
+        self.assertEqual(ids(QWEN, [RTX4060TI16]), ["faster_long_prompts", "route_tail_skip"], "16 GB is not a 12 GB card")
+        self.assertEqual(ids(QWEN, [RTX]), ["faster_long_prompts", "route_tail_skip"])
+        self.assertEqual(ids(QWEN, [RTX3060, RTX]), ["faster_long_prompts", "faster_12gb_nvidia", "route_tail_skip"], "one small card among others")
+        self.assertEqual(ids(QWEN, [{**RTX3060, "uma": True}]), ["faster_long_prompts", "route_tail_skip"], "not a chip that shares system memory")
+        self.assertEqual(ids(QWEN, [{**RTX3060, "integrated": True}]), ["faster_long_prompts", "route_tail_skip"])
+        self.assertEqual(ids(QWEN, [{**RTX3060, "usable": False}]), ["faster_long_prompts", "route_tail_skip"])
         self.assertEqual(ids({**QWEN, "backend": "hip"}, [{"name": "AMD Radeon RX 7700 XT", "vendor": "amd", "arch": "gfx1101", "vram_gb": 12.0}]), ["faster_long_prompts"], "not a Radeon")
         self.assertEqual(ids({**QWEN, "backend": "sycl"}, [RTX3060]), [], "not a CUDA build")
-        self.assertEqual(ids(QWEN36, [RTX3060]), [], "Qwen3.6-35B-A3B: the routing needs 512 experts")
-        self.assertEqual(ids(QWEN, [{"name": "GeForce RTX 3060", "vram_gb": 12.0}]), ["faster_long_prompts", "faster_12gb_nvidia"], "no vendor reported: the name decides")
-        self.assertEqual(ids(QWEN, [{"name": "Mystery card", "vram_gb": 12.0}]), ["faster_long_prompts"])
+        self.assertEqual(ids(QWEN36, [RTX3060]), ["route_tail_skip"], "Qwen3.6-35B-A3B: the routing needs 512 experts")
+        self.assertEqual(ids(QWEN, [{"name": "GeForce RTX 3060", "vram_gb": 12.0}]), ["faster_long_prompts", "faster_12gb_nvidia", "route_tail_skip"], "no vendor reported: the name decides")
+        self.assertEqual(ids(QWEN, [{"name": "Mystery card", "vram_gb": 12.0}]), ["faster_long_prompts", "route_tail_skip"])
 
     def test_the_12gb_switch_is_off_by_default_and_on_writes_route_prior_1_5(self):
         # 0.2.8 (owner, 2026-10-29, #4402): off by default; a default launch carries nothing, so the engine runs as 0.2.6 did
@@ -121,19 +119,19 @@ class Contract(unittest.TestCase):
         self.assertNotIn("qwen_defaults_026", [s.id for s in W.app_switches()])
         for cfg, gpus in ((QWEN, [RTX]), (QWEN36, [RTX]), ({**QWEN, "backend": "sycl"}, []), ({**QWEN, "backend": "cpu"}, [])):
             self.assertIn("qwen_defaults_026", [s.id for s in W.applicable(cfg, gpus)])
-        self.assertNotIn("qwen_defaults_026", [s.id for s in W.applicable(DEEPSEEK, [RTX])], "a DeepSeek config gets no switch")
+        self.assertNotIn("qwen_defaults_026", [s.id for s in W.applicable(DEEPSEEK, [RTX])], "DeepSeek has its own defaults")
         self.assertEqual(W.set_switch({"PATH": "/bin"}, sw, True), {"PATH": "/bin", "STRATA_DEFAULTS": "026"})
         self.assertFalse(W.is_on({}, sw))
         self.assertEqual(W.set_switch({"STRATA_DEFAULTS": "026"}, sw, False), {})
 
     def test_faster_long_prompts_is_for_qwen38_flash_next_only(self):
         """KVA was measured on the 48-layer / 512-expert Flash-Next shape and the engine declines other shapes: no row for Qwen3.6-35B-A3B (arch qwen35moe) or DeepSeek."""
-        self.assertEqual(ids(QWEN36, [RTX]), [], "Qwen3.6-35B-A3B on CUDA: no KVA row")
+        self.assertEqual(ids(QWEN36, [RTX]), ["route_tail_skip"], "Qwen3.6-35B-A3B on CUDA: no KVA row")
         self.assertEqual(ids({**QWEN36, "backend": "hip"}, [RX7900]), [], "on HIP too")
-        self.assertEqual(ids({**QWEN36, "backend": "hip"}, [R9700]), ["faster_radeon_9000"], "the Radeon switch is not tied to the model's shape")
+        self.assertEqual(ids({**QWEN36, "backend": "hip"}, [R9700]), ["faster_radeon_9000", "route_tail_skip"], "the Radeon switch is not tied to the model's shape")
         for family in ("qwen3.8-flash-next-iq3_s", "swift-1.5-iq3_s", "qwen3.8-flash-next-coder-iq3_s", "qwen3.8-flash-next-unsloth-ud-q4_k_xl",
                        "qwen3.8-flash-next-gyro-gyro-s", "qwen3.8-flash-next-nvfp4-nvfp4"):
-            self.assertEqual(ids({**QWEN, "model_name": family}, [RTX]), ["faster_long_prompts"], family)
+            self.assertEqual(ids({**QWEN, "model_name": family}, [RTX]), ["faster_long_prompts", "route_tail_skip"], family)
         self.assertEqual(ids(DEEPSEEK, [RTX]), ["deepseek_speedups"])
 
     def test_deepseek_legacy_off_entries_reset_without_changing_other_environment(self):
@@ -182,7 +180,7 @@ class Terminal(unittest.TestCase):
             base = QWEN
             cfg = self.config(base, S.settings_from_pairs([f"{k}={v}" for k, v in entries.items()]))
             self.assertEqual(cfg["env"], {**base["env"], **entries}, sid)
-            self.assertEqual(cfg["args"], base["args"], "no engine flag changes")
+            self.assertEqual(cfg["args"], self.config(base)["args"], "changing a switch leaves the launch arguments alone")
 
     def test_off_again_puts_the_default_back(self):
         cfg = self.config(QWEN, S.settings_from_pairs(["STRATA_KVA=off"]))
@@ -197,11 +195,11 @@ class Terminal(unittest.TestCase):
             rows = P.build_rows(None, cfg["args"], None, cfg["env"], None, extra or {}, P.switch_params(W.applicable(cfg, gpus)))
             return [r.name for r in rows if r.name in W.env_names()]
         # (STRATA_DEFAULTS, the Qwen "0.2.6 behaviour" row, closes every Qwen table)
-        self.assertEqual(names(QWEN, [RTX]), ["STRATA_KVA", "STRATA_DEFAULTS"])
-        self.assertEqual(names(QWEN, [RTX3060]), ["STRATA_KVA", "STRATA_ROUTE_PRIOR", "STRATA_DEFAULTS"])
-        self.assertEqual(names({**QWEN, "backend": "hip"}, [R9700]), ["STRATA_KVA", "STRATA_PCIE_FRAC_DEFAULT", "STRATA_DEFAULTS"])
+        self.assertEqual(names(QWEN, [RTX]), ["STRATA_KVA", "STRATA_ROUTE_TAIL_SKIP", "STRATA_DEFAULTS"])
+        self.assertEqual(names(QWEN, [RTX3060]), ["STRATA_KVA", "STRATA_ROUTE_PRIOR", "STRATA_ROUTE_TAIL_SKIP", "STRATA_DEFAULTS"])
+        self.assertEqual(names({**QWEN, "backend": "hip"}, [R9700]), ["STRATA_KVA", "STRATA_PCIE_FRAC_DEFAULT", "STRATA_ROUTE_TAIL_SKIP", "STRATA_DEFAULTS"])
         self.assertEqual(names({**QWEN, "backend": "sycl"}, [R9700]), ["STRATA_DEFAULTS"])
-        self.assertEqual(names(QWEN36, [RTX]), ["STRATA_DEFAULTS"])
+        self.assertEqual(names(QWEN36, [RTX]), ["STRATA_ROUTE_TAIL_SKIP", "STRATA_DEFAULTS"])
 
     def test_the_qwen_0_2_6_row_in_the_advanced_table(self):
         rows = P.build_rows(None, QWEN["args"], None, QWEN["env"], None, {}, P.switch_params(W.applicable(QWEN, [RTX])))
@@ -228,48 +226,39 @@ class Terminal(unittest.TestCase):
         self.assertIn("on by default; set old to turn off", radeon.description)
 
 
-class PictureReader(unittest.TestCase):
-    """The picture reader (owner 11-11: "Our tower, the other selectable"): Strata's own by default, llama.cpp's chosen in the settings.  The choice is the run
-    config's env entry STRATA_VISION_TOWER=mtmd, which the server hands to strata-vision (an older reader ignores it); a default file carries nothing."""
-    PICS = {**QWEN, "vision": {"exe": "strata-vision", "mmproj": "mm.gguf", "model": "m.gguf", "gpu": True}}
+class NativePictureReader(unittest.TestCase):
+    """Keep vision active while the removed alternate reader stays out of both interfaces."""
+    PICS = {"exe": "strata-vision", "mmproj": "mm.gguf", "model": "m.gguf", "gpu": True}
 
-    def test_it_is_offered_for_every_qwen_model_that_reads_pictures_and_only_there(self):
+    def test_native_reader_is_used_on_all_backends(self):
         for backend, gpus in (("cuda", [RTX]), ("hip", [R9700]), ("hip", [STRIX]), ("sycl", []), ("metal", []), ("cpu", []), (None, [])):
-            self.assertIn("picture_reader", ids({**self.PICS, "backend": backend}, gpus), backend)
-        self.assertIn("picture_reader", ids({**QWEN36, "vision": self.PICS["vision"]}, [RTX]), "Qwen3.6 reads pictures with the same reader")
-        self.assertNotIn("picture_reader", ids(QWEN, [RTX]), "pictures off: no reader to choose")
-        self.assertNotIn("picture_reader", ids({**DEEPSEEK, "vision": self.PICS["vision"]}, [RTX]), "a DeepSeek config gets no switch")
+            for base in (QWEN, QWEN36, DEEPSEEK):
+                cfg = {**base, "vision": self.PICS, "backend": backend}
+                self.assertNotIn("picture_reader", ids(cfg, gpus))
+                self.assertEqual(derive_config(cfg, S.LaunchSettings(), bool_flags=frozenset())["vision"], self.PICS)
 
-    def test_the_app_shows_it_in_image_reading_with_two_named_options(self):
-        sw = W.BY_ID["picture_reader"]
-        self.assertEqual((sw.label, sw.group, sw.default, dict(sw.words)), ("Picture reader", "Image reading", "on",
-                                                                            {"on": "Strata's own (recommended)", "off": "llama.cpp's"}))
-        self.assertTrue(all(s.group == "Speed" for s in W.SWITCHES if s.id != "picture_reader"))
-        self.assertLess(len(sw.effect), 300)   # the owner's approved help line (11-11) is 275 characters; the other switches keep 260
+    def test_app_does_not_offer_a_removed_alternative(self):
+        self.assertNotIn("picture_reader", [sw.id for sw in W.app_switches()])
+        self.assertNotIn("STRATA_VISION_TOWER", W.env_names())
 
-    def test_llama_cpps_reader_writes_one_entry_and_the_default_writes_none(self):
-        self.assertEqual(W.set_switch({"PATH": "/bin"}, "picture_reader", False), {"PATH": "/bin", "STRATA_VISION_TOWER": "mtmd"})
-        self.assertEqual(W.set_switch({"PATH": "/bin", "STRATA_VISION_TOWER": "mtmd"}, "picture_reader", True), {"PATH": "/bin"})
-        self.assertTrue(W.is_on({}, "picture_reader"))
-        self.assertFalse(W.is_on({"STRATA_VISION_TOWER": "mtmd"}, "picture_reader"))
-        cfg = derive_config(self.PICS, S.LaunchSettings(extra=S.settings_from_pairs(["STRATA_VISION_TOWER=mtmd"])), bool_flags=frozenset())
-        self.assertEqual(cfg["env"], {**QWEN["env"], "STRATA_VISION_TOWER": "mtmd"})
-        back = derive_config(cfg, S.LaunchSettings(extra=S.settings_from_pairs(["STRATA_VISION_TOWER=off"])), bool_flags=frozenset())
-        self.assertEqual(back["env"], QWEN["env"], "off puts the default back")
-        self.assertEqual(derive_config(self.PICS, S.LaunchSettings(), bool_flags=frozenset())["env"], QWEN["env"], "a default launch carries nothing")
+    def test_vision_preserves_a_legacy_preference_without_inventing_it(self):
+        for extra in ({}, {"STRATA_VISION_TOWER": "mtmd"}):
+            cfg = {**QWEN, "vision": self.PICS, "env": {**QWEN["env"], **extra}}
+            result = derive_config(cfg, S.LaunchSettings(), bool_flags=frozenset())
+            self.assertEqual(result["env"], cfg["env"])
+            self.assertEqual(result["vision"], self.PICS)
 
-    def test_the_terminal_row_names_both_readers_and_its_default(self):
-        rows = P.build_rows(None, self.PICS["args"], None, self.PICS["env"], None, {}, P.switch_params(W.applicable(self.PICS, [RTX])))
-        row = next(r for r in rows if r.name == "STRATA_VISION_TOWER")
-        self.assertEqual((row.default, row.yours, row.known), ("auto", "", True))
-        self.assertIn("Picture reader (Strata's own by default; set mtmd to use llama.cpp's).", row.description)
-        self.assertIn("Choose llama.cpp's if pictures look misread.", row.description)
+    def test_no_terminal_switch_selects_an_alternate_reader(self):
+        cfg = {**QWEN, "vision": self.PICS}
+        rows = P.build_rows(None, cfg["args"], None, cfg["env"], None, {}, P.switch_params(W.applicable(cfg, [RTX])))
+        self.assertNotIn("STRATA_VISION_TOWER", [r.name for r in rows])
+        self.assertIn("STRATA_KVA", [r.name for r in rows])
 
 
 class SameAsTheApp(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_the_apps_table_has_the_same_names_and_words(self):
-        script = ("import {SPEED_SWITCHES} from './apps/host/server/native-settings.mjs';"
+        script = ("import {SPEED_SWITCHES} from './app/host/server/native-settings.mjs';"
                   "console.log(JSON.stringify(SPEED_SWITCHES.map(s=>({id:s.id,label:s.label,hint:s.hint,default:s.default,env:s.env,legacy:s.legacy??{},group:s.group,words:s.words??{}}))))")
         out = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, text=True, timeout=60, check=True).stdout
         app = json.loads(out)

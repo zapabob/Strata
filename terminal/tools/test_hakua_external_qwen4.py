@@ -79,13 +79,39 @@ def test_missing_ple_fails_before_writing(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("ambient,saved,expected", [(None, None, "1"), ("0", None, "0"), ("1", "0", "0"), ("0", "1", "1")])
-def test_lightcone_on_unless_overridden(ambient, saved, expected, monkeypatch):
-    key = "STRATA_HP_LIGHTCONE"
+@pytest.mark.parametrize("key", ["STRATA_HP_LIGHTCONE", "STRATA_HP_RESIDUAL"])
+def test_research_on_unless_overridden(key, ambient, saved, expected, monkeypatch):
+    monkeypatch.delenv("STRATA_HAKUA_EVOLVE", raising=False)
     monkeypatch.delenv(key, raising=False)
     if ambient is not None:
         monkeypatch.setenv(key, ambient)
     cfg = {"arch": family.ARCH, "backend": "cuda", "args": [], "env": {} if saved is None else {key: saved}}
     assert server.child_env(cfg)[key] == expected
+
+
+@pytest.mark.parametrize("mode,expected", [("on", "1"), ("off", "0"), ("auto", "0")])
+def test_research_options_independent(mode, expected):
+    from strata_cli.launch import runner, settings
+    base = {"arch": family.ARCH, "backend": "cuda", "args": [], "env": {"STRATA_HP_RESIDUAL": "0"}}
+    s = settings.LaunchSettings(hp_lightcone="on", hp_residual=mode)
+    cfg = runner.derive_config(base, s, bool_flags=frozenset())
+    env = server.child_env(cfg)
+    assert env["STRATA_HP_RESIDUAL"] == expected
+    assert env["STRATA_HP_LIGHTCONE"] == "1"
+    assert base["env"] == {"STRATA_HP_RESIDUAL": "0"}
+
+
+def test_calibration_and_launch_share_guard_defaults(monkeypatch):
+    from strata_control import speed_switches
+    for key in ("STRATA_HP_LIGHTCONE", "STRATA_HP_RESIDUAL", "STRATA_HAKUA_EVOLVE"):
+        monkeypatch.delenv(key, raising=False)
+    env = speed_switches.engine_env_defaults({})
+    for key in ("STRATA_HP_LIGHTCONE", "STRATA_HP_RESIDUAL"):
+        assert env[key] == "1"
+        assert speed_switches.engine_env_defaults({key: "0"})[key] == "0"
+    master_off = speed_switches.engine_env_defaults({"STRATA_HAKUA_EVOLVE": "0"})
+    assert master_off.get("STRATA_HP_RESIDUAL") != "1"
+    assert master_off.get("STRATA_HP_LIGHTCONE") != "1"
 
 
 @pytest.mark.parametrize("mode,expected", [("on", "1"), ("off", "0"), ("auto", "0")])
@@ -106,3 +132,24 @@ def test_startup_respects_squeeze_opt_out(ambient, profile, monkeypatch):
     monkeypatch.setenv("STRATA_FAKE_SQUEEZE", "5,18")
     cfg = {"env": {"STRATA_RAM_SQUEEZE": profile}}
     assert not server.startup_squeeze(cfg, 4.5)["ran"]
+
+
+@pytest.mark.parametrize("cone,residual", [("on", "off"), ("off", "on"), ("auto", "auto")])
+def test_parse_independent_research_choices(cone, residual):
+    import argparse
+
+    from strata_cli.launch import cmd, runner
+    from strata_control import speed_switches
+
+    cli = argparse.ArgumentParser()
+    cmd.add_parsers(cli.add_subparsers())
+    args = cli.parse_args(["launch", "--hp-lightcone", cone, "--hp-residual", residual])
+    prefs, _ = cmd.settings_from_args(args)
+    assert (prefs.hp_lightcone, prefs.hp_residual) == (cone, residual)
+    config = {"arch": family.ARCH, "backend": "cuda", "args": [], "env": {}}
+    selected = runner.derive_config(config, prefs, bool_flags=frozenset())
+    env = speed_switches.engine_env_defaults(dict(selected.get("env") or {}))
+    assert env["STRATA_HP_LIGHTCONE"] == ("0" if cone == "off" else "1")
+    assert env["STRATA_HP_RESIDUAL"] == ("0" if residual == "off" else "1")
+    for key in ("STRATA_MUSE_QSA_INDEX", "STRATA_MUSE_ENGRAM_CORR", "STRATA_MUSE_Q4D4_MAP"):
+        assert key not in env
