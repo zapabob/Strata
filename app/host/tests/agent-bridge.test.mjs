@@ -102,7 +102,9 @@ test('closing during cold startup ends the owned process and cannot revive the b
   assert.equal(r.bridge._debug().rt,null);
   assert.equal(r.bridge._debug().closed,true);
   assert.throws(()=>process.kill(pid,0),error=>error.code==='ESRCH','the owned startup process exited');
-  await assert.rejects(r.bridge.runTurn({chatId:'after-close',message:'SCRIPT:hello',workspacePath:r.ws,onFrame:()=>{}}),/closing/);
+  await assert.rejects(r.bridge.runTurn({chatId:'after-close',message:'SCRIPT:hello',workspacePath:r.ws,onFrame:()=>{}}),
+    { name:'AgentUnavailable', code:'bridge-closed', message:/closing/ });
+  assert.equal(r.bridge._debug().rt,null);
 });
 
 test('A01/A02 a turn streams reasoning and text, then finishes with usage', { skip }, async t => {

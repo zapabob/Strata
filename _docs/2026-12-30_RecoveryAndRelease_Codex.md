@@ -41,3 +41,17 @@ R1 は配布用コードと記録の復旧、R2 は既存設定・音声・画�
 - tools/packaging/package_terminal.py で実際に削除する Windows 用の実行ファイルに対応する行だけを管理対象から除外。異なるパス、未削除の項目、引用符を含む CSV を維持。terminal/tests/test_hakua_package.py で検証。先行試験は clean checkout に wheel のバイナリがある前提で失敗し、固定済みの実ファイルと RECEIPT.md、lock の SHA-256 が合うことを確認した。テストは一時領域にある vendor の有無を両方検査する形に更新。実配布では引き続きオフラインの wheelhouse と --require-hashes を使用する。
 - pytest terminal/tests/test_hakua_package.py tools/test_app_mode_install_gate.py terminal/tests/terminal/test_ctrl_0242_fixes.py は 18 件合格（upstream52/pr70b.log）。変更箇所の Ruff と git diff --check 合格。再構築の独立した期待値は検査済み Python の既知 7 行のみを除き、他のファイルは Git オブジェクトと比較する。ハッシュ比較自体は省略しない。
 - 進捗を残し、Flash Next の Ninja 1 と Q4 Lite の Ninja 4 を別ディレクトリで実行中。2026-12-30 01:02 JST に 2 プロセス直下で 1 本と 4 本を確認。いずれも同一のエンジンコミットを入力とする。Engram はユーザー指定により既存の推論設定を維持したまま、検証用アダプターで別途動作確認する。
+
+## R2・CLI、GUI、Engram の照合と終了時の訂正
+
+- 3f02c633 の Control を `python -B tools/packaging/package_terminal.py --keep-staging` と `app/desktop/scripts/stage-control.py --check` で再構築。配布前 3,726 ファイル、26 wheel、動作確認 29 モデル・7 系統。独立に生成した期待一覧の SHA-256 は `91da02495ed6f76d48b344e74eeff5d03a3a0d5afbde14df5d60f379f974d616`。アーカイブ・抽出物・再配置後を照合。圧縮ファイル、modelstate.py、libcrypto-3-x64.pdb の通常・非キャッシュ読取で差分 0。証跡は検証領域 vfc19 の cli70a-verified.json、cli70a-plans.json、cli70a{zip,state,pdb}.json、swap71-result.json。旧ステージは保持した。
+- `cargo test --locked --offline --release --features native-only,tauri/custom-protocol --jobs 1` で 100 件合格。通常除外の `tests::host_profile_real_process` も別実行し、環境変数を変更した子プロセスを含め合格。upstream52/rt66a.log を参照。
+- GUI と CLI の検証でステージ済みの 20 ファイルの一致、9 設定、27 通りの経路、古い引数 18 通り、意図した拒否 Python 87 件、Host 8 件を確認（pack73/cm73a/report.json）。Node の制限付き実行が fsync を拒否するため、拒否で旧設定と一時ファイルの扱いを検査し、別の隔離した標準起動で実際の書込み確定を 11 回確認した。既知フォルダーはテスト環境内の固定値を返し、外部実行と外部通信は拒否した。製品のファイル保全機能は変えていない。単に存在しない strata.exe を指定するだけで画像選択を期待した試験は誤り。能力のない場合と応答を模擬した場合を分離し、実バイナリでも確認予定。
+- ユーザーの指定で学習済みではない試験用アダプターを隔離検証にだけ使用する。通常の設定を変更しない。実ファイル全体の SHA-256 は別途取得時の記録（d84dcdef7b153330554f89c54070152486b12b8f の Q8_0、208,902,215,392 バイト）に依拠。今回はヘッダーと端の 3 行を確認し、`cl /std:c++20 /O2` でビルドした同一ソースの RankedMap と NvmeQ8RowCache で 1024,8134 の 48 行を読み取った。独立に fp16 尺度と int8 値から復号した 12,288 要素とビット一致、最大誤差と RMSE は 0。初回 13,056 バイト、再参照 48 ヒット、追加 0 バイト。範囲外 4 件を拒否。論理読出し量であり物理ディスクの転送量ではない。job-er71a/report.json に記録。
+- 同じ PC の試験用 Muse GGUF の通常読取と非キャッシュ読取に 6 箇所で各 1 bit 差。過去の差分を含めた 7 ブロックを 2 コピーで再読すると基準値に一致。その後メモリマップ全体が一致した後で 5 ブロックに差を検出した（md72a.json、job-dg72a/report.json、job-mm72a/report.json）。ユーザー原本に書込みを行っていない。原因が RAM、ドライバー、記憶装置のいずれかは確定できない。
+
+### 終了時の再要求と受入試験
+
+- `app/host/server/agent/agent-bridge.mjs` の close はセッション所有者の保管先を閉じる。直後の runTurn で所有確認を先に呼ぶと、閉じた保管先を復元すべき破損として扱っていた。allowWork の入口で checkOpen を先に実行し、終了時には bridge-closed で拒否。稼働時の所有確認、更新停止、非アクティブ会話の拒否は保持した。
+- `app/host/tests/agent-bridge.test.mjs` は拒否の型、コード、メッセージ、再起動されないことを確認する。実 Harness を指定し `node scripts/test.mjs --test-reporter=tap --test-name-pattern="closing during cold startup" tests/agent-bridge.test.mjs` を実行。修正前は誤った復旧要求を再現、修正後は 1 件合格（hh73a、hh74a）。同時負荷時に時間切れ等になったフォルダー試験とモデル交代の試験は条件、制限時間を変えず単独で合格（hh73a の最初の試験、hh74b）。全件合格とは区別する。
+- 自己レビューではセッション障害を一律に無視する案、通常設定への試験アダプター登録、書込み確定を省略する案を不採用。今回の診断用手順を有効な配布設定にしない。

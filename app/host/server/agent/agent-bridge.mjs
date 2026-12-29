@@ -231,9 +231,10 @@ export function createAgentBridge({ dataDir, lifecycle = () => null, componentsD
   }
   let maintenance = null;
   function allowWork(chatId, sessions = true) {
+    // close() releases the session store. A late request must not treat it as damaged.
+    checkOpen();
     if (chatId && lifecycle()?.block(chatId)) throw new AgentUnavailable('Restore this conversation before continuing.', 'chat-inactive');
     if (sessions) ownership.ready();
-    checkOpen();
     if (updatePaused) throw new AgentUnavailable('Agent work is paused for a Strata update. If no update is running, choose Resume agents in the sidebar, or restart Strata.', 'update-paused');
   }
   mkdirSync(root, { recursive: true, mode: 0o700 });
