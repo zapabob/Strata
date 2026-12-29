@@ -61,6 +61,46 @@ function rig(t, { instances, hold = null, holdPrompt = null, ...options } = {}) 
 }
 const untilEnded = async (turn, ms) => { const t0 = Date.now(); while (!turn.ended() && Date.now() - t0 < ms) await sleep(50); return turn.ended(); };
 
+test('close owns even a runtime returned after shutdown starts', { timeout: 10_000 }, async t => {
+  const entered = deferred(), release = deferred(), stopped = [];
+  let requests = 0;
+  const r = rig(t, { startRuntimeImpl: async profile => {
+    entered.resolve();
+    await release.promise;
+    return {
+      profile,
+      hp: { running: true, stop: async () => { stopped.push('process'); } },
+      gw: { close: () => stopped.push('gateway'), async rpc() { ++requests; throw new Error('late request'); } },
+      events: { close: () => stopped.push('events') },
+    };
+  } });
+  const first = r.turn('first');
+  await entered.promise;
+  const second = r.turn('second');
+  const closing = [r.bridge.close(), r.bridge.close()];
+  release.resolve();
+  await Promise.all(closing);
+  assert.deepEqual([...stopped], ['events', 'gateway', 'process']);
+  await Promise.all([first.done, second.done]);
+  assert.equal(requests, 0);
+  assert.equal(r.bridge._debug().rt, null);
+  assert.equal(r.bridge._debug().closed, true);
+  assert.equal((await r.turn('new').done).thrown?.code, 'bridge-closed');
+  await r.bridge.close();
+  assert.equal(stopped.length, 3);
+});
+
+test('pausing for an update leaves the bridge reusable after resume', async t => {
+  let launches = 0;
+  const r = rig(t, { startRuntimeImpl: async () => { ++launches; throw new Error('fixture launch'); } });
+  await r.bridge.prepareForUpdate();
+  assert.equal((await r.turn('paused').done).thrown?.code, 'update-paused');
+  assert.equal(launches, 0);
+  assert.equal((await r.bridge.resumeAfterUpdate()).resumed, true);
+  assert.equal((await r.turn('resumed').done).thrown?.code, 'agent-start-failed');
+  assert.equal(launches, 1);
+});
+
 test('(b) a turn whose own message never shows up in the session events ends with a plain message, also while the engine works for other chats', async t => {
   // the engine's progress changes all the time (it serves other chats), so neither the stall limit nor the engine grace may be what ends it
   let ticks = 0;

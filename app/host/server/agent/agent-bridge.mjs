@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { saveCheckpoint, workspaceState } from './update-checkpoint.mjs';
 import { GatewayClient } from './gateway-client.mjs';
-import { HarnessProcess, resolveHarness, redact, stopStaleAgent, settleStaleAgent } from './harness-runtime.mjs';
+import { HARNESS_START_TIMEOUT_MS, HarnessProcess, resolveHarness, redact, stopStaleAgent, settleStaleAgent } from './harness-runtime.mjs';
 import { StatusReporter } from './status.mjs';
 import { buildProfile, routeFor, MODE_PRESETS, modeOf, effortOf, localOutputBudget, compactionThreshold } from './profile.mjs';
 import { TurnProjector, parseArguments as parseArgs, baselineItems } from './events.mjs';
@@ -173,7 +173,7 @@ export function turnStallLimit({ local, inklingOs, toolRunning, stallMs, localSt
  * @param {string} [options.nodePath]                   the Node runtime that runs the Harness
  * @param {(line:string)=>void} [options.log]
  */
-export function createAgentBridge({ dataDir, componentsDir = null, bundledDir = null, gate = true, localInstances, connections, tools = () => undefined, defaultLocalId = () => null, skillsDir = () => null, onGoal = () => {}, onPlan = () => {}, onQueue = () => {}, onWake = () => {}, proxyBase = null, searchMock = null, visualBrowser = null, cognitiveMemory = null, expertSampling = () => null, engineProgress = () => null, engineGraceMs = 2 * 60 * 60_000, helperLimitMs = () => 0, contextOptimizer = () => null, stallMs = 4 * 60_000, localStallMs = 30 * 60_000, stallToolMs = 20 * 60_000, env = process.env, nodePath = process.execPath, log = () => {}, liveMs = 90_000, idleMs = undefined, startRuntimeImpl = null, startTimeoutMs = 120_000, sessionReadyMs = 60_000, sessionRetryMs = 1_500, restartWaitMs = 120_000, controlRpcMs = 15_000, helperStopMs = 10_000 }) {
+export function createAgentBridge({ dataDir, componentsDir = null, bundledDir = null, gate = true, localInstances, connections, tools = () => undefined, defaultLocalId = () => null, skillsDir = () => null, onGoal = () => {}, onPlan = () => {}, onQueue = () => {}, onWake = () => {}, proxyBase = null, searchMock = null, visualBrowser = null, cognitiveMemory = null, expertSampling = () => null, engineProgress = () => null, engineGraceMs = 2 * 60 * 60_000, helperLimitMs = () => 0, contextOptimizer = () => null, stallMs = 4 * 60_000, localStallMs = 30 * 60_000, stallToolMs = 20 * 60_000, env = process.env, nodePath = process.execPath, log = () => {}, liveMs = 90_000, idleMs = undefined, startRuntimeImpl = null, startTimeoutMs = HARNESS_START_TIMEOUT_MS, sessionReadyMs = 60_000, sessionRetryMs = 1_500, restartWaitMs = 120_000, controlRpcMs = 15_000, helperStopMs = 10_000 }) {
   localStallMs = localSilenceLimit(env.STRATA_LOCAL_STALL_MS, localStallMs);
   const boundedRpc = (runtime, method, args, signal = null) => {
     const deadline = AbortSignal.timeout(controlRpcMs);
@@ -186,7 +186,12 @@ export function createAgentBridge({ dataDir, componentsDir = null, bundledDir = 
   const pauseMarker = join(checkpointDir, 'paused');
   let updatePaused = false;
   let preparation;
+  let closed = false, closing = null;
+  function checkOpen() {
+    if (closed) throw new AgentUnavailable('The coding assistant is closing.', 'bridge-closed');
+  }
   function allowWork() {
+    checkOpen();
     if (updatePaused) throw new AgentUnavailable('Agent work is paused for a Strata update. If no update is running, choose Resume agents in the chat toolbar, or restart Strata.', 'update-paused');
   }
   const sessionsFile = join(root, 'sessions.json');
@@ -222,6 +227,7 @@ export function createAgentBridge({ dataDir, componentsDir = null, bundledDir = 
   let generation = 0;
   let lastError = null;
   let starting = null;
+  let pendingRuntime = null;
   const chats = new Map();         // chatId -> { turn, route, routeGeneration }
   const plans = new PlanStore(join(root, 'plans.json'));
   /** chatId -> messages the person typed while a goal ran: [{ id, text, at, deliverAt }]; delivered between steps or when the goal ends */
@@ -393,20 +399,36 @@ export function createAgentBridge({ dataDir, componentsDir = null, bundledDir = 
         for (const c of chats.values()) if (c.turn?.runtime.hp === hp) c.turn.abortFromRuntime('The agent process stopped before this turn finished.');
       },
     });
-    const info = await hp.start({ timeoutMs: startTimeoutMs });
-    const gw = new GatewayClient({ baseUrl: info.baseUrl, token: info.token });
-    try { await gw.connect({ signal: AbortSignal.timeout(controlRpcMs) }); }
-    catch (e) { gw.close(); await hp.stop(); throw e; }
-    const next = { hp, gw, profile, clientId: null, generation: ++generation, events: null };
-    next.events = gw.openStream('$events', {}, {
-      onItem: value => onHostEvent(next, value),
-      onError: e => log(`agent · event stream: ${redact(e.message, Object.values(profile.env))}`),
-    });
-    rt = next;
-    lastError = null;
-    scheduleIdleReap();
-    log(`agent · Harness ${h.version ?? ''} ready (pid ${hp.pid}, ${profile.routes.length} route(s))`);
-    return next;
+    // The child is owned before a launch URL or a connected gateway exists.
+    // Hand off ownership only after both awaits have finished.
+    const pending = { hp, gw: null };
+    pendingRuntime = pending;
+    try {
+      const info = await hp.start({ timeoutMs: startTimeoutMs });
+      checkOpen();
+      const gw = new GatewayClient({ baseUrl: info.baseUrl, token: info.token });
+      pending.gw = gw;
+      await gw.connect({ signal: AbortSignal.timeout(controlRpcMs) });
+      checkOpen();
+      const next = { hp, gw, profile, clientId: null, generation: ++generation, events: null };
+      next.events = gw.openStream('$events', {}, {
+        onItem: value => onHostEvent(next, value),
+        onError: e => log(`agent · event stream: ${redact(e.message, Object.values(profile.env))}`),
+      });
+      rt = next;
+      pendingRuntime = null;
+      lastError = null;
+      scheduleIdleReap();
+      log(`agent · Harness ${h.version ?? ''} ready (pid ${hp.pid}, ${profile.routes.length} route(s))`);
+      return next;
+    } catch (error) {
+      // A concurrent shutdown takes the pending child and owns its stop.
+      if (pendingRuntime === pending) {
+        pendingRuntime = null;
+        await disposeRuntime(pending);
+      }
+      throw error;
+    }
   }
 
   /** The local engine's own speed for this turn's requests (null when it cannot be read: the stream's estimate stays). */
@@ -435,13 +457,19 @@ export function createAgentBridge({ dataDir, componentsDir = null, bundledDir = 
         if (rt?.hp.running) {
           const why = rt.profile.optimizerKey !== profile.optimizerKey ? 'optimizer' : rt.profile.toolsKey !== profile.toolsKey ? 'tools' : 'models';
           await waitIdle(signal, restartWaitMs, why);
+          checkOpen();
           const old = rt; rt = null;
           old.events?.close(); old.gw.close(); await old.hp.stop();
         }
         try {
+          checkOpen();
           if (!startRuntimeImpl) return await startRuntime(profile);
           // (tests) a runtime made by the caller, installed the way startRuntime installs its own
           const made = await startRuntimeImpl(profile);
+          if (closed) {
+            await disposeRuntime(made);
+            checkOpen();
+          }
           made.generation ??= ++generation; rt = made; lastError = null;
           scheduleIdleReap();
           return made;
@@ -577,7 +605,7 @@ export function createAgentBridge({ dataDir, componentsDir = null, bundledDir = 
    * a completion notice that carries no request id of ours). It is taken over like any turn, with nothing to send: the page is told (`onWake`) and attaches to it, or reads it when it ends.
    */
   async function startWakeTurn(c, seq) {
-    if (updatePaused || c.turn || c.starting || !c.wakeOptions) return;
+    if (closed || updatePaused || c.turn || c.starting || !c.wakeOptions) return;
     clearIdleReap();
     c.starting = true; c.startAbort = new AbortController(); c.startFinished = deferred();
     try { await runTurnInner(c, { ...c.wakeOptions, chatId: c.id, message: '', onFrame: () => {}, requestId: `wake-${randomUUID()}`, adopt: { seq } }); }
@@ -591,7 +619,7 @@ export function createAgentBridge({ dataDir, componentsDir = null, bundledDir = 
   }
   function armWake(c, runtime, sessionId, after) {
     c.wake?.close();
-    if (updatePaused) return;
+    if (closed || updatePaused) return;
     // `after`: the last event our turn saw, so a turn that began before the watch's first snapshot still wakes the chat (#6070 review)
     const watch = watchForWake({ gw: runtime.gw, sessionId, after, onWake: seq => { c.wake = null; void startWakeTurn(c, seq); }, onClose: () => { if (c.wake === watch) { c.wake = null; scheduleIdleReap(); } } });
     c.wake = watch;
@@ -2350,7 +2378,8 @@ ${note.text}
         if (turn && [...turn.children.values()].some(child => !acknowledged.has(child) || !child.confirmedEnd)) throw new Error('A helper has no confirmed end event.');
       }
       const harness = rt?.hp;
-      await close();
+      // A cancelled update may resume work on this same bridge.
+      await stopRuntime();
       // A record left by an app that was killed has no running Harness of this host behind it: it is cleared as the next start would clear it, and only a Harness of ours that is really still there refuses the update.
       const stale = harness?.running ? { live: true } : await settleStaleAgent(join(root, 'harness.pid'));
       if (stale.live || existsSync(join(root, 'harness.pid'))) throw new Error('The Harness process has no confirmed exit.');
@@ -2363,11 +2392,30 @@ ${note.text}
     }
   }
 
-  async function close() {
+  async function disposeRuntime(runtime) {
+    if (!runtime) return;
+    runtime.events?.close();
+    runtime.gw?.close();
+    await runtime.hp.stop();
+  }
+
+  async function stopRuntime() {
     clearIdleReap();
+    const live = rt, pending = pendingRuntime;
+    rt = pendingRuntime = null;
     for (const c of chats.values()) { c.wake?.close(); c.wake = null; }
-    const r = rt; rt = null;
-    if (r) { r.events?.close(); r.gw.close(); await r.hp.stop(); }
+    await Promise.all([disposeRuntime(live), disposeRuntime(pending)]);
+  }
+
+  function close() {
+    if (closing) return closing;
+    closed = true;
+    const boot = starting;
+    for (const c of chats.values()) if (c.starting && !c.turn) c.startAbort?.abort();
+    // The caller of ensureRuntime reports launch errors. Wait for the handoff
+    // even when shutdown interrupted that launch, and propagate any stop error.
+    closing = Promise.all([stopRuntime(), boot?.catch(() => {})]).then(() => {});
+    return closing;
   }
 
   function removeHarnessSessionDir(sessionId) {
@@ -2408,7 +2456,7 @@ ${note.text}
       ?? null;
   }
 
-  return { prepareForUpdate, resumeAfterUpdate, btw, compactCommand, messageHelper, stopHelper, helperState, answerQuestion, goalState, goalControl, harnessDir, status, turnOf, runningTurns, wokenTurns, attach, runTurn, goalCommand, planCommand, researchCommand, llmTarget, noteToolMarker, setPlanBriefing, resetSession, reopenPlan, skipStep, planGoal, planControl, planState, steerMessage, queueMessage, cancelQueued, takeQueue, forget, approve, setMode, stop, pendingFor, pendingAll, close, sessionOf: chatId => sessionMap[chatId]?.sessionId ?? null, workingFolder: chatId => sessionMap[chatId]?.cwd ?? null, isRunning: chatId => !!chats.get(chatId)?.turn, _debug: () => ({ rt, sessionMap, chats }) };
+  return { prepareForUpdate, resumeAfterUpdate, btw, compactCommand, messageHelper, stopHelper, helperState, answerQuestion, goalState, goalControl, harnessDir, status, turnOf, runningTurns, wokenTurns, attach, runTurn, goalCommand, planCommand, researchCommand, llmTarget, noteToolMarker, setPlanBriefing, resetSession, reopenPlan, skipStep, planGoal, planControl, planState, steerMessage, queueMessage, cancelQueued, takeQueue, forget, approve, setMode, stop, pendingFor, pendingAll, close, sessionOf: chatId => sessionMap[chatId]?.sessionId ?? null, workingFolder: chatId => sessionMap[chatId]?.cwd ?? null, isRunning: chatId => !!chats.get(chatId)?.turn, _debug: () => ({ rt, sessionMap, chats, closed, startingPid: pendingRuntime?.hp.pid ?? null }) };
 }
 
 /** A goal that stopped by itself, in words. */

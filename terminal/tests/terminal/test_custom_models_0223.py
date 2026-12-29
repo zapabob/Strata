@@ -344,11 +344,21 @@ class GgufImportPlan(Base):
         self.assertIn("hy4.gguf: unsupported_architecture", plan["issues"])
         self.assertTrue(any("Custom model API" in m for m in plan["messages"]))
 
-    def test_an_unrelated_architecture_keeps_the_custom_model_api_guidance(self):
+    def test_llama_uses_the_universal_gguf_runner(self):
         f = self.folder("llama")
         (f / "x.gguf").write_bytes(gguf_fixture(architecture="llama"))
         plan = models.plan_import(str(f / "x.gguf"))
+        self.assertEqual(plan["file_set_status"], "plausible")
+        self.assertEqual(plan["candidate_selection"]["basis"], "universal_gguf")
+        self.assertEqual(plan["candidate_selection"]["architecture"], "llama")
+        self.assertNotIn(models.UNSUPPORTED_MODEL_TYPE, plan["messages"])
+
+    def test_an_unrelated_architecture_keeps_the_custom_model_api_guidance(self):
+        f = self.folder("unknown")
+        (f / "x.gguf").write_bytes(gguf_fixture(architecture="fixture_unknown"))
+        plan = models.plan_import(str(f / "x.gguf"))
         self.assertEqual(plan["file_set_status"], "invalid_or_incomplete")
+        self.assertIsNone(plan["candidate_selection"])
         self.assertIn("llama-server", models.UNSUPPORTED_MODEL_TYPE)
         self.assertIn(models.UNSUPPORTED_MODEL_TYPE, plan["messages"])
 

@@ -37,7 +37,7 @@ class BundleImports(unittest.TestCase):
         cls.root.mkdir()
         ignore = shutil.ignore_patterns("__pycache__", "*.pyc")
         for item in pt.PAYLOAD:
-            src, dst = pt.source_of(item), cls.root / item
+            src, dst = pt.app_path(item), cls.root / item
             dst.parent.mkdir(parents=True, exist_ok=True)
             if src.is_dir():
                 shutil.copytree(src, dst, ignore=ignore)
@@ -45,7 +45,7 @@ class BundleImports(unittest.TestCase):
                 shutil.copy2(src, dst)
         (cls.root / "tools").mkdir(exist_ok=True)
         for item in pt.TOOLS_SUBSET:
-            shutil.copy2(ROOT / "tools" / item, cls.root / "tools" / item)
+            shutil.copy2(pt.app_path("tools", item), cls.root / "tools" / item)
         cls.installer = pt.add_installer(cls.root, ROOT)
 
     @classmethod
@@ -64,6 +64,19 @@ class BundleImports(unittest.TestCase):
                                capture_output=True, text=True, timeout=60, env={k: v for k, v in os.environ.items() if k != "STRATA_GGUF_PY"})
         self.assertEqual(probe.returncode, 0, probe.stderr[-500:])
         self.assertEqual(Path(probe.stdout.strip()).resolve(), here.resolve(), "a bundled tool finds the bundled copy")
+
+    def test_tool_payload_uses_the_first_available_source_in_the_split_checkout(self):
+        # Use the independent file locations here, so a bad app_path fallback
+        # can't make the test and the staged package agree on the wrong copy.
+        shared = {"hakua_hermes_memory_stack.py", "strata_memory_mcp.py"}
+        self.assertTrue(shared.issubset(pt.TOOLS_SUBSET))
+        for name in pt.TOOLS_SUBSET:
+            with self.subTest(name=name):
+                sources = (ROOT, ROOT.parent / "engine", ROOT.parent)
+                src = next((base / "tools" / name for base in sources if (base / "tools" / name).is_file()), None)
+                self.assertIsNotNone(src)
+                self.assertEqual(pt.app_path("tools", name), src)
+                self.assertEqual((self.root / "tools" / name).read_bytes(), src.read_bytes())
 
     def test_calibrate_is_in_the_bundle(self):
         # the exact file #3613 and #3467 lacked

@@ -25,7 +25,8 @@ from strata_control import updater  # noqa: E402
 
 COMMON = "strata-feed.json"
 ARM = "strata-feed-linux-aarch64.json"
-RELEASE = "https://github.com/Niko1221/Strata/releases/latest/download"
+RELEASE = "https://github.com/zapabob/Strata/releases/latest/download"
+LEGACY_RELEASE = "https://github.com/Niko1221/Strata/releases/latest/download"
 
 
 def host(platform):
@@ -51,6 +52,7 @@ class FeedFileName(unittest.TestCase):
     def test_the_common_name_and_default_are_unchanged(self):
         self.assertEqual(feedmod.FEED_NAME, COMMON)
         self.assertEqual(update_cmd.DEFAULT_FEED, RELEASE + "/" + COMMON)
+        self.assertEqual(update_cmd.LEGACY_DEFAULT_FEED, LEGACY_RELEASE + "/" + COMMON)
 
 
 class DefaultSource(unittest.TestCase):
@@ -76,6 +78,14 @@ class DefaultSource(unittest.TestCase):
     def test_the_common_feed_remembered_from_before_does_not_stick_on_arm64(self):
         with host("linux-aarch64"):
             self.assertEqual(self.source(remembered=update_cmd.DEFAULT_FEED), RELEASE + "/" + ARM)
+
+    def test_only_remembered_legacy_defaults_migrate_to_the_platform_feed(self):
+        for plat, name in (("linux-aarch64", ARM), ("windows-x86_64", COMMON)):
+            for legacy in (LEGACY_RELEASE + "/" + COMMON, LEGACY_RELEASE + "/" + ARM):
+                with self.subTest(platform=plat, legacy=legacy), host(plat):
+                    self.assertEqual(self.source(remembered=legacy), RELEASE + "/" + name)
+                    self.assertEqual(self.source(feed=legacy), legacy)
+                    self.assertEqual(self.source(env=legacy), legacy)
 
     def test_other_machines_are_unchanged(self):
         for plat in ("windows-x86_64", "linux-x86_64", "macos-arm64"):

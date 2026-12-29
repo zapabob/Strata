@@ -56,15 +56,18 @@ test('the bridge hands the watch the last event its turn saw, and keeps every un
     'the page takes several woken replies of one chat one after the other');
 });
 
-function fakeHarnessDir(root) {
+function fakeHarnessDir(root, holdStartup) {
   const dir = join(root, 'harness');
   mkdirSync(join(dir, 'lib'), { recursive: true });
   mkdirSync(join(dir, 'node_modules'), { recursive: true });
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'fake-harness', version: '0.0.0-test', type: 'module' }));
-  copyFileSync(new URL('./helpers/fake-harness.mjs', import.meta.url), join(dir, 'lib', 'bin.js'));
+  // Exercise shutdown before readiness without relying on a slow machine.
+  const bin = join(dir, 'lib', 'bin.js');
+  if (holdStartup) writeFileSync(bin, 'setTimeout(() => process.exit(1), 30_000);');
+  else copyFileSync(new URL('./helpers/fake-harness.mjs', import.meta.url), bin);
   return dir;
 }
-async function rig(t, wakeMs) {
+async function rig(t, wakeMs, { holdStartup = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'strata-wake-gap-'));
   const ws = join(root, 'ws'); mkdirSync(ws, { recursive: true });
   const wakes = [];
@@ -72,7 +75,7 @@ async function rig(t, wakeMs) {
     dataDir: join(root, 'data'),
     localInstances: () => [{ id: 'inst', label: 'Fake', baseUrl: 'http://127.0.0.1:9', modelId: 'fake-model', context: 32768 }],
     connections: () => [],
-    env: { ...process.env, STRATA_HARNESS_DIR: fakeHarnessDir(root), FAKE_HARNESS_WAKE_MS: String(wakeMs) },
+    env: { ...process.env, STRATA_HARNESS_DIR: fakeHarnessDir(root, holdStartup), FAKE_HARNESS_WAKE_MS: String(wakeMs) },
     startTimeoutMs: 20_000,
     onWake: (chatId, requestId) => wakes.push({ chatId, requestId }),
   });
@@ -81,6 +84,20 @@ async function rig(t, wakeMs) {
 }
 const until = async (check, ms) => { const end = Date.now() + ms; while (!check()) { if (Date.now() > end) return false; await new Promise(r => setTimeout(r, 25)); } return true; };
 function shown(frames) { let text = ''; for (const f of frames) { if (f.type === 'resync') text = f.content; if (f.type === 'delta') text += f.text; } return text; }
+
+test('closing a cold fake Harness waits for the child to exit', { timeout: 60_000 }, async t => {
+  const { bridge, ws } = await rig(t, 0, { holdStartup: true });
+  const turn = bridge.runTurn({ chatId: 'cold', message: 'hello', workspacePath: ws, onFrame: () => {} });
+  const settled = Promise.allSettled([turn]);
+  assert.ok(await until(() => bridge._debug().startingPid > 0, 10_000));
+  const pid = bridge._debug().startingPid;
+  await bridge.close();
+  await settled;
+  assert.throws(() => process.kill(pid, 0), e => e.code === 'ESRCH');
+  assert.equal(bridge._debug().rt, null);
+  assert.equal(bridge._debug().startingPid, null);
+  await assert.rejects(bridge.runTurn({ chatId: 'new' }), { code: 'bridge-closed' });
+});
 
 test('bridge: a background command that finishes at once after the turn still reaches the chat', { timeout: 60_000 }, async t => {
   const r = await rig(t, 0);

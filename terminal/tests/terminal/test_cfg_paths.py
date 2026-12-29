@@ -274,10 +274,34 @@ class StaleConfigPaths(UpdaterCase):
         """Since 0.2.39 un-retired DeepSeek-V4.1-Flash-1214, stale versioned paths in a DeepSeek config are repaired cleanly."""
         path = self.deepseek_config("ds")
         self.two_updates()
+        # Control and the default engine update independently of the DeepSeek engine.
+        current = self.root / "data" / "engine-dsv41" / f"0.1.50-{self.engine_kind}"
+        current.mkdir(parents=True)
+        (current / "strata-dsv41").write_bytes(b"DeepSeek engine")
         fixed, missing = cfg_paths.repair([path])
         self.assertEqual(missing, [])
         self.assertEqual(len(fixed), 1)
+        repaired = self.cfg_of(path)
+        self.assertEqual(repaired["exe"], str(current / "strata-dsv41"))
+        self.assertEqual(repaired["lib_dirs"], [str(current)])
         self.assertNotIn("0.1.44", Path(path).read_text(encoding="utf-8"))
+
+    def test_a_deepseek_config_does_not_switch_backends_when_no_replacement_exists(self):
+        path = self.deepseek_config("ds")
+        before = self.cfg_of(path)
+        self.two_updates()
+        other = self.root / "data" / "engine-dsv41" / f"0.1.50-{PLATFORM}-hip"
+        other.mkdir(parents=True)
+        (other / "strata-dsv41").write_bytes(b"other backend")
+        fixed, missing = cfg_paths.repair([path])
+        self.assertEqual(len(fixed), 1)  # the Control path still needs repair
+        repaired = self.cfg_of(path)
+        self.assertNotEqual(repaired["cwd"], before["cwd"])
+        self.assertEqual(repaired["exe"], before["exe"])
+        self.assertEqual(repaired["lib_dirs"], before["lib_dirs"])
+        self.assertEqual(len(missing), 2)
+        for old in [before["exe"], *before["lib_dirs"]]:
+            self.assertTrue(any(f": {old} was removed" in message for message in missing), missing)
 
     # ------------------------------------------------------------------ a file that is nowhere
 

@@ -22,9 +22,6 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT.parent / "tools" / "packaging"))
 import package_terminal as pt  # noqa: E402
 
-#: by-path references that are NOT part of the packaged Terminal on purpose (engine build and install code the bundle never runs). None today.
-NOT_BUNDLED: set[str] = set()
-
 
 def _flatten(node):
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
@@ -38,6 +35,17 @@ def referenced_tools(root: Path = ROOT) -> dict[str, set[str]]:
     found: dict[str, set[str]] = {}
     for f in files:
         tree = ast.parse(f.read_text(encoding="utf-8-sig"))
+        # _pack_tool checks for a source checkout before looking outside terminal/.
+        # Exclude only that existence probe, never other uses of the same path.
+        probes = set()
+        if f == root / "strata_control" / "backends" / "dsv41.py":
+            for call in ast.walk(tree):
+                match call:
+                    case ast.Call(func=ast.Attribute(value=ast.BinOp(
+                        left=ast.Name(id="repo"), op=ast.Div(),
+                        right=ast.Constant(value="tools/packaging/package_terminal.py") as marker,
+                    ), attr="is_file"), args=[], keywords=[]):
+                        probes.add(marker)
         for node in ast.walk(tree):
             if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
                 vals = [p.value if isinstance(p, ast.Constant) and isinstance(p.value, str) else None for p in _flatten(node)]
@@ -49,7 +57,7 @@ def referenced_tools(root: Path = ROOT) -> dict[str, set[str]]:
                         rest.append(v)
                     if rest and rest[-1].endswith(".py"):
                         found.setdefault("tools/" + "/".join(rest), set()).add(f.relative_to(root).as_posix())
-            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node not in probes:
                 m = re.fullmatch(r"tools[/\\]((?:\w+[/\\])*\w+\.py)", node.value)
                 if m:
                     found.setdefault("tools/" + m.group(1).replace("\\", "/"), set()).add(f.relative_to(root).as_posix())
@@ -64,7 +72,7 @@ class ByPathToolsAreBundled(unittest.TestCase):
         cls.root.mkdir()
         (cls.root / "tools").mkdir()
         for item in pt.TOOLS_SUBSET:
-            shutil.copy2(ROOT / "tools" / item, cls.root / "tools" / item)
+            shutil.copy2(pt.app_path("tools", item), cls.root / "tools" / item)
         pt.add_installer(cls.root, ROOT)
 
     @classmethod
@@ -74,12 +82,25 @@ class ByPathToolsAreBundled(unittest.TestCase):
     def test_the_scan_finds_the_by_path_tools(self):
         # (a scan that finds nothing would make the next test pass for the wrong reason)
         refs = referenced_tools()
-        for name in ("tools/iq_pack.py", "tools/mtp_fetch.py"):
+        for name in ("tools/iq_pack.py", "tools/mtp_fetch.py", "tools/dsv41/pack_gguf.py"):
             self.assertIn(name, refs)
         self.assertGreaterEqual(len(refs), 12)
 
+    def test_a_checkout_probe_does_not_hide_a_runtime_reference_to_the_same_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "setup.py").touch()
+            module = root / "strata_control" / "backends" / "dsv41.py"
+            module.parent.mkdir(parents=True)
+            tool = "tools/packaging/package_terminal.py"
+            probe = f'(repo / "{tool}").is_file()\n'
+            module.write_text(probe, encoding="utf-8")
+            self.assertEqual(referenced_tools(root), {})
+            module.write_text(probe + f'run(repo / "{tool}")\n', encoding="utf-8")
+            self.assertEqual(referenced_tools(root), {tool: {"strata_control/backends/dsv41.py"}})
+
     def test_every_file_run_by_path_is_in_the_bundle(self):
-        missing = {p: sorted(by) for p, by in referenced_tools().items() if p not in NOT_BUNDLED and not (self.root / p).is_file()}
+        missing = {p: sorted(by) for p, by in referenced_tools().items() if not (self.root / p).is_file()}
         self.assertEqual(missing, {}, f"run by path, absent from the packaged Terminal: {missing}")
 
 if __name__ == "__main__":
