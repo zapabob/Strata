@@ -70,7 +70,9 @@ def probe(env: dict, timeout: float = 5) -> list[Card]:
                 check=True, timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     try:
         smi = subprocess.run(["nvidia-smi", "--query-gpu=index,pci.bus_id", "--format=csv,noheader,nounits"], **opts)
-        cuda = subprocess.run([sys.executable, "-I", os.path.abspath(__file__)], env=child, **opts)
+        # Isolated mode ignores PYTHONDONTWRITEBYTECODE. A read-only launch
+        # plan must not leave bytecode in the packaged interpreter.
+        cuda = subprocess.run([sys.executable, "-I", "-B", os.path.abspath(__file__)], env=child, **opts)
         return join_cards(smi.stdout, cuda.stdout)
     except (OSError, ValueError, subprocess.SubprocessError):
         return []

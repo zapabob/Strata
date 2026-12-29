@@ -1,5 +1,6 @@
 """No GPUs needed. CUDA order, NVML order and the requested stage order can all differ."""
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from serve import server
@@ -7,6 +8,17 @@ from strata_control import nvidia_pci as pci
 
 
 class NvidiaPci(unittest.TestCase):
+    def test_isolated_probe_preserves_the_bundled_runtime(self):
+        responses = [SimpleNamespace(stdout="0, 00000000:01:00.0"),
+                     SimpleNamespace(stdout="0000:01:00.0 10 100")]
+        with patch.object(pci.subprocess, "run", side_effect=responses) as run:
+            self.assertEqual(pci.probe({"CUDA_VISIBLE_DEVICES": "0"}), [pci.Card(0, "0000:01:00.0", 1000)])
+        command = run.call_args.args[0]
+        self.assertEqual(command[0], pci.sys.executable)
+        self.assertEqual(set(command[1:-1]), {"-I", "-B"})
+        self.assertEqual(command[-1], pci.os.path.abspath(pci.__file__))
+        self.assertEqual(run.call_args.kwargs["env"]["CUDA_VISIBLE_DEVICES"], "0")
+
     def test_reverse_and_mask(self):
         smi = "0, 00000000:01:00.0\n1, 00000000:04:00.0"
         cards = pci.join_cards(smi, "0000:04:00.0 10 100\n0000:01:00.0 20 200")
