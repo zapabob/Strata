@@ -42,6 +42,9 @@ void test_header() {
     reject([&]{read(file(14,256,1,32,"f"));},"duplicate");
     reject([&]{read(file(14,256,1,UINT64_MAX-31));},"overflow");
     reject([&]{read(file(14,256,INT64_MAX));},"overflow");
+    // The compressed payload fits in uint64_t while the logical size does not.
+    reject([&]{read(file(41,128,u64(1)<<57));},"overflow");
+    reject([&]{read(file(41,128,u64(1)<<55));},"overflow");
     reject([&]{read(file(14,256,2));},"truncated");
     reject([&]{read(s.substr(0,s.size()-1));},"truncated");
     reject([&]{read(s.substr(0,52));},"truncated");
@@ -142,6 +145,11 @@ void test_extra_formats() {
     b[0]=255; reject([&]{at(format(39),b,0);},"non-finite");
     unit(); b[0]=1; b[4]=1; b[3]=56; b[35]=0xf7;
     expect(40,0,0x1p-10); expect(40,55,6); expect(40,63,-6);
+    b[0]=126; b[4]=2; expect(40,0,448);
+    for (unsigned x : {127u,128u,184u,255u}) {
+        b[0]=static_cast<byte>(x);
+        reject([&]{at(format(40),b,0);},"non-finite");
+    }
     unit(); b[17]=0xe4; expect(42,60,-1); expect(42,63,2);
     b[0]=126; b[1]=254; b[2]=129; b[3]=127; b[4]=255;
     expect(43,0,448); expect(43,1,-448); expect(43,2,-0x1p-9);

@@ -68,6 +68,11 @@ as a single synthetic row, even when it spans rows. The selected stored
 coordinates do not include model-specific activation transforms. A model
 may still need a dedicated architecture, tokenizer or transform.
 
+The audit rejects invalid scales before launching a kernel. The NVFP4
+scale must be an unsigned finite E4M3 code in 0..126. MXFP4 code 255 is
+reserved. Signed F8_E4M3 coordinates are checked separately. These tests
+do not scan the unsampled values of the entire model for invalid scales.
+
 Require finite CPU and CUDA results and equality to the correctly rounded
 binary32 reference for every storage type. Retain all unrounded residuals.
 The half path must match round-to-nearest-even after binary32 conversion.

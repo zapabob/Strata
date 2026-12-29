@@ -202,6 +202,7 @@ public:
                 }
                 a.kind = format(get<u32>());
                 check(a.cols() % a.kind.width == 0, "row not block-aligned");
+                check(mul(a.rows, a.cols()) <= SIZE_MAX / sizeof(float), "tensor element count overflow");
                 a.row_bytes = mul(a.cols()/a.kind.width, a.kind.bytes);
                 a.blocks = mul(a.rows, a.cols()/a.kind.width);
                 a.bytes = mul(a.rows, a.row_bytes);

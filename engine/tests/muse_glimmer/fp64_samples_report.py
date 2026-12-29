@@ -101,6 +101,9 @@ def report(root):
                                     for suffix in ("_unequal", "_outside", "_nonfinite")]]
             if "cpu_dot_error" in d:
                 counts.extend(("extra_outside", "half_outside"))
+                code = r["code"]
+                host = "glimmer" if code <= 30 or code in (39, 40, 42) else "hy4" if code == 43 else "none"
+                require(d["host_extra"] == host, "incomplete host coverage")
             require(all(0 <= int(d[key]) <= r["elements"] for key in counts), "invalid element count")
             for k in ("cpu", "cuda"):
                 require(0 <= int(d[k+"_worst"]) < r["elements"] and

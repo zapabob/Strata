@@ -213,6 +213,9 @@ AUDIT_HD double scalar(u32 id, const byte* b, int i) {
         return power2(int(b[0])-127)*e2m1(four(b[1+j%16],j/16));
     case 40: {
         const int s=i/16;
+        // NVFP4 carries a non-negative UE4M3 scale. A signed E4M3
+        // payload is meaningful only for standalone FP8 coordinates.
+        if (b[s]>=127) return binary64(0x7ff8000000000000ull);
         return e4m3(b[s])*e2m1(four(b[4+8*s+i%8],i/8));
     }
     case 42: return half_scale(b)*(two(b[2+i/4],i)-1);
