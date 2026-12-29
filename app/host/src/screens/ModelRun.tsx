@@ -1,14 +1,19 @@
+import { DEFAULT_CONTEXT } from '../lib/default-context';
 import { ServedModels } from '../components/ServedModels';
 import '../styles/model-run.css';
+import '../styles/legacy-library.css';
 import { tr } from '../lib/i18n';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ActionError, Btn, Dialog, ErrorNotice, Icon, Select } from '../components/ui';
+import { Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { ActionError, Btn, Dialog, ErrorNotice, Icon, IconBtn, Select } from '../components/ui';
 import { Screen } from '../components/layout';
 import { DemoTest } from '../components/EngineExperience';
 import { RunExpertEditor } from '../components/RunExpertEditor';
 import { RunPreview } from '../components/RunPreview';
 import { api } from '../lib/client';
 import { RunningModels } from '../components/RunningModels';
+import { ModelConnections, ModelEngines, ModelTabs, type ModelView } from '../components/ModelTabs';
+import { ModelsLoading } from '../components/ModelFeedback';
+import { ModelLogo } from '../components/ModelLogo';
 import { LocalModelImport } from '../components/LocalModelImport';
 import { gpuId } from '../lib/monitor-hardware';
 import { GpuRoles } from '../components/GpuRoles';
@@ -21,28 +26,32 @@ import { configDocument, configPatch, readConfig, type ConfigDocument } from '..
 import { offersExternalBackends, pinStrataEngineBackend } from '../lib/strata-engine-backend';
 import { useRequestOwner } from '../lib/use-request-owner';
 import { RUN_VARIANT_KEY, readLastLocalModel, rememberRunSelection, resolveLocalRunSelection, runModelSettings, type RunModelDraft } from '../lib/run-selection';
-import { contextTokens, estimate, execution } from '../lib/experience';
+import { contextTokens, estimate, execution, recommend } from '../lib/experience';
 import { demoRunExperience, planMemory } from '../lib/run-memory';
 import { profileComputerIdentity, configIdentity, defaultProfileKey, emptyProfiles, readProfiles, recommendedConfig, resourceConfig, RUN_PROFILES_KEY, saveProfile, type ComputerUse, type RunProfiles } from '../lib/run-profiles';
 import { modelFamilyIcon } from '../lib/model-icons';
-import { familyVersion, modelFamilies } from '../lib/model-versions';
+import { familyVersion, modelFamilies, modelVersions } from '../lib/model-versions';
 import { sizeGb } from '../lib/format';
-import { applyImageModel, getState, imageSelectionReady, useLifecycle, loadRuntimeModel, loadVariant, pushToast, refreshHardware, restartEngine, saveEngine, selectImageModel, setConfigDraft, useStore, validateEngine } from '../lib/store';
-import type { ImageModelChoice, RuntimeModels, RuntimeModel } from '../lib/types';
+import { applyImageModel, cancelInstall, getState, go, imageSelectionReady, loadVariant, refreshHardware, installVariant, useLifecycle, loadRuntimeModel, pushToast, restartEngine, saveEngine, selectImageModel, setConfigDraft, setSettingsSection, useStore, validateEngine } from '../lib/store';
+import type { ImageModelChoice, ModelVariant, RuntimeModels, RuntimeModel } from '../lib/types';
 import { useNative, nativeSettled, subscribeNative } from '../lib/native';
-import { NativeModels } from '../components/NativeModels';
-import { NativeLocalModel } from '../components/NativeLocalModel';
+import { NativeModels, RunningContext } from '../components/NativeModels';
+import { lazyScreen } from '../lib/lazy-screen';
 import { navigate, replaceRoute, useLocation } from '../lib/router';
+const NativeLocalModel = lazyScreen(() => import('../components/NativeLocalModel'), module => module.NativeLocalModel);
 type Issue = {
     level: 'error' | 'warn';
     message: string;
 };
 type RunStage = 'idle' | 'checking' | 'loading' | 'ready';
+const downloaded = (v: ModelVariant) => ['loaded', 'installed', 'loading', 'unloading'].includes(v.state) || !!v.installedAt;
+const variantLabel = (v: ModelVariant) => v.local ? v.name : [v.family, tr(v.name), v.quant].join(' · ');
 export function ModelRunScreen() {
     const native = useNative();
     const library = useStore(s => s.library);
     const settled = useSyncExternalStore(subscribeNative, nativeSettled);
-    const location = useLocation(), entry = location.param;
+    const location = useLocation(), entry = location.route === 'models' ? location.param : null;
+    const importFirst = entry === 'local-import', other = entry === 'local' || importFirst || entry === 'local-builds';
     const explicitVariant = location.query.get('variant');
     let lastLocal: string | null = null;
     try { lastLocal = readLastLocalModel(localStorage, sessionStorage); }
@@ -51,37 +60,31 @@ export function ModelRunScreen() {
     const localId = entry === 'local' && localSelection.status === 'selected' ? localSelection.id : null;
     const savedLocal = !!localId;
     const explicitSelection = explicitVariant !== null;
-    const [other, setOther] = useState(entry === 'local' || entry === 'local-import'), [importFirst, setImportFirst] = useState(entry === 'local-import');
-    const [llamaPath, setLlamaPath] = useState<string | null>(null);
-    const [llamaBackend, setLlamaBackend] = useState<string | undefined>(undefined);
-    const importFile = entry === 'local-import' ? location.query.get('path') : null;
-    useEffect(() => {
-        if (importFile) {
-            setOther(true);
-            setImportFirst(true);
-            setLlamaPath(null);
-        }
-    }, [importFile]);
+    const [alternative, setAlternative] = useState<{ path: string; backend?: string } | null>(null);
+    const importFile = location.query.get('path');
+    useEffect(() => { setAlternative(null); }, [entry, importFile]);
     useEffect(() => {
         if (entry === 'local' && explicitVariant === null && localId)
             replaceRoute('models', 'local', { ...Object.fromEntries(location.query), variant: localId });
     }, [entry, explicitVariant, localId]);
-    // Wait before choosing an automatic model (#3740). An explicitly selected, registered
-    // local GGUF already has an identity and can open while native discovery continues.
+    // Before the engine's answer arrives the page would show the bundled Starter and then jump to the installed model (#3740): show a neutral placeholder instead.
     if ((!savedLocal && !explicitSelection && !native && !settled) || (entry === 'local' && !library))
-        return <div className="main__body"><div className="wrap stack" role="status" aria-label={tr("Loading…")}><div className="skel" style={{ height: 20, width: '60%' }}/><div className="skel" style={{ height: 20, width: '80%' }}/><div className="skel" style={{ height: 20, width: '70%' }}/></div></div>;
-    // Fork: keep llama.cpp alternative path picker (F11 / local GGUF).
-    if (native && other && llamaPath === null && !savedLocal && !explicitSelection)
-        return <NativeLocalModel key={importFile} onBack={() => {
-            setOther(false);
-            setImportFirst(false);
-            if (importFile) navigate('models');
-        }} onAlternative={(path, backend) => { setLlamaPath(path); setLlamaBackend(backend); }}/>;
-    if (native && !other && !savedLocal && !explicitSelection)
-        return <NativeModels onOtherModels={() => setOther(true)} onImport={() => { setImportFirst(true); setOther(true); }}/>;
-    return <><LegacyModelRunScreen importFirst={!savedLocal && (importFirst || llamaPath !== null)} importPath={llamaPath ?? undefined} preferredBackend={llamaBackend} requestedVariant={localId ?? explicitVariant ?? undefined} selectionMissing={entry === 'local' && localSelection.status === 'missing'}/>{tr(other || savedLocal || explicitSelection ? <button className="st-btn native-return" onClick={() => { setLlamaPath(null); setLlamaBackend(undefined); setOther(false); navigate('models'); }}>{tr("Back")}</button> : null)}</>;
+        return <Screen plainHeader title={tr(location.route === 'tuning' ? 'Expert settings' : 'Models')}><ModelsLoading/></Screen>;
+    if (native && other && !alternative && !savedLocal && !explicitSelection) {
+        const path = location.query.get('path') ?? '', relink = location.query.get('relink') ?? '';
+        return <Suspense fallback={<p role="status">{tr('Loading…')}</p>}>
+            <NativeLocalModel key={entry + ':' + path + ':' + relink} relink={relink} manage={entry === 'local-builds'} initialPath={path} onAlternative={(path, backend) => setAlternative({ path, backend })} onBack={() => go('models')}/>
+        </Suspense>;
+    }
+    if (native && !alternative && !savedLocal && !explicitSelection)
+        return <NativeModels onOtherModels={() => go('models', 'local-builds')} onImport={() => go('models', 'local-import')}/>;
+    return <><LegacyModelRunScreen tuning={location.route === 'tuning'} importFirst={!savedLocal && (importFirst || !!alternative)}
+        importPath={alternative?.path} preferredBackend={alternative?.backend} requestedVariant={localId ?? explicitVariant ?? undefined}
+        selectionMissing={entry === 'local' && localSelection.status === 'missing'}/>
+        {other && !savedLocal && !explicitSelection && <button className="st-btn native-return" onClick={() => { setAlternative(null); go('models'); }}>{tr("Back")}</button>}</>;
 }
-function LegacyModelRunScreen({ importFirst = false, importPath, preferredBackend, requestedVariant, selectionMissing = false }: {
+function LegacyModelRunScreen({ tuning, importFirst = false, importPath, preferredBackend, requestedVariant, selectionMissing = false }: {
+    tuning: boolean;
     importFirst?: boolean;
     importPath?: string;
     preferredBackend?: string;
@@ -119,7 +122,14 @@ function LegacyModelRunScreen({ importFirst = false, importPath, preferredBacken
     const imageVersion = imageModels?.variants.find(v => v.id === imageChoice);
     const imageNeedsDownload = imageChoice !== 'off' && imageVersion?.state !== 'installed';
     const imageUnavailable = imageChoice !== 'off' && !imageModels?.generationAvailable;
-    const [expert, setExpert] = useState(false);
+    const legacyLocation = useLocation();
+    const [view, setView] = useState<ModelView>(legacyLocation.query.get('view') === 'engines' ? 'engines' : 'library');
+    const [versionsByFamily, setVersionsByFamily] = useState<Record<string, string>>({});
+    const operations = useStore(s => s.busy);
+    const [configuring, setConfiguring] = useState(tuning || !!requestedVariant);
+    const [requestedLoad, setRequestedLoad] = useState('');
+    const [expert, setExpert] = useState(tuning);
+    useEffect(() => { if (tuning) { setExpert(true); setConfiguring(true); } }, [tuning]);
     const [allowMultiple, setAllowMultiple] = useState(false);
     const executionMode = expert && allowMultiple ? 'multiple' : 'single';
     const [basicsOpen, setBasicsOpen] = useState(false);
@@ -143,6 +153,8 @@ function LegacyModelRunScreen({ importFirst = false, importPath, preferredBacken
     const [issues, setIssues] = useState<Issue[]>([]);
     const [operationPending, setPending] = useState(false);
     const [profileSaveOwner, setProfileSaveOwner] = useState<object | null>(null);
+    const [checkedDraft, setCheckedDraft] = useState<{ text: string; id: string } | null>(null);
+    const [runError, setRunError] = useState('');
     const [placementError, setPlacementError] = useState('');
     const [placementPlan, setPlacementPlan] = useState<{
         memory: RuntimeModel['memory'];
@@ -196,6 +208,11 @@ function LegacyModelRunScreen({ importFirst = false, importPath, preferredBacken
     const experience = demoRunExperience(baseExperience, memory, use);
     const contextMax = Math.floor((model?.contextMax ?? 1048576) / 1024);
     const unsupportedContext = !!model && ctx > model.contextMax;
+    const instance = runtime?.instances.find(i => i.variantId === model?.id && i.id === runtime.defaultId)
+        ?? runtime?.instances.find(i => i.variantId === model?.id);
+    const replacingAll = executionMode === 'single' || library?.mode === 'real';
+    const affected = (runtime?.instances ?? []).filter(i => replacingAll || (placementPlan?.reloads && i.id === instance?.id));
+    const loadBusy = affected.some(i => i.active > 0 || i.queued > 0);
     const invalid = expert && deviceChoice === 'custom' && !gpuIds.length || !!parsed.error || issues.some(i => i.level === 'error') || unsupportedContext;
     useEffect(() => {
         if (!hardware || !model || !engine || initialized.current || missingVariant)
@@ -276,15 +293,18 @@ function LegacyModelRunScreen({ importFirst = false, importPath, preferredBacken
             update(pinned, false);
     }, [allowExternal, preferredBackend, model?.id, model?.local, model?.quant, config?.expert?.['runtime.backend'], selectionPending, missingVariant]);
     useEffect(() => {
+        setCheckedDraft(null);
+        setRunError('');
         if (!config || !model || !connected || selectionPending || missingVariant)
             return;
         let active = true;
         const timer = setTimeout(() => void validateEngine({ ...configPatch(config), variantId: model.id }).then(result => {
-            if (active)
+            if (active) {
+                setCheckedDraft(result.ok ? { text, id: model.id } : null);
                 setIssues(result.issues.filter(i => !i.message.startsWith('Estimated working memory (') && !i.message.includes('is fast memory. Actual fit')));
+            }
         }).catch(error => {
-            if (active)
-                setIssues([{ level: 'error', message: error.message }]);
+            if (active) setRunError(error.message);
         }), 180);
         return () => { active = false; clearTimeout(timer); };
     }, [text, model?.id, connected, selectionPending, missingVariant]);
@@ -461,6 +481,7 @@ function LegacyModelRunScreen({ importFirst = false, importPath, preferredBacken
             return;
         setPending(true);
         setStage('checking');
+        setRunError('');
         setIssues([]);
         try {
             const tuned = recommendedConfig(engine, executionHardware ?? hardware, config.beginner.contextLength, use);
@@ -475,18 +496,42 @@ function LegacyModelRunScreen({ importFirst = false, importPath, preferredBacken
         }
         catch (error) {
             setStage('idle');
-            setIssues([{ level: 'error', message: error instanceof Error ? error.message : String(error) }]);
+            setRunError(error instanceof Error ? error.message : String(error));
         }
         finally {
             setPending(false);
         }
     }
+    const installed = !!model && downloaded(model);
+    const working = !!model && ['downloading', 'loading', 'unloading'].includes(model.state);
+    // A registered GGUF can load via the host adapter. Native builds still use the native library.
+    const canRun = library?.mode === 'simulated' || !!model?.local || (!!model && library?.loaded === model.id);
+    const loadDisabled = !canRun || !imageConfirmed || missingVariant || selectionPending || !installed || loadBusy || invalid || !!placementError || placementPlan?.allowed === false ||
+        pending || imagePending || imageNeedsDownload || imageUnavailable || !connected || (replacingAll && !lifecycle.allowed) || working;
+    // A different row first restores its own settings, including any saved profile.
+    // Only the fresh validation and placement results may start that load.
+    useEffect(() => {
+        if (!requestedLoad || imagePending) return;
+        if (requestedLoad !== model?.id || view === 'api' || view === 'engines' || configuring) {
+            setRequestedLoad('');
+            return;
+        }
+        if (loadDisabled || !hardware || profileError || runError) {
+            setRequestedLoad('');
+            setConfiguring(true);
+            return;
+        }
+        if (checkedDraft?.id !== requestedLoad || checkedDraft.text !== text || (!placementPlan && library?.mode === 'simulated')) return;
+        setRequestedLoad('');
+        void run();
+    }, [requestedLoad, imagePending, model?.id, view, configuring, loadDisabled, hardware, profileError, runError, checkedDraft, text, placementPlan]);
     async function run() {
-        if (!config || !model || pending || imagePending || imageNeedsDownload || imageUnavailable || !imageSelectionReady(imageChoice))
+        if (!config || !model || loadDisabled)
             return;
         markEdited();
         setPending(true);
         setStage('loading');
+        setRunError('');
         setIssues([]);
         try {
             const patch = loadPatch(config);
@@ -504,7 +549,10 @@ function LegacyModelRunScreen({ importFirst = false, importPath, preferredBacken
                     throw new Error(lifecycle.reason);
                 if (expert && (rolesMode ? !!runRoles : deviceChoice !== 'auto'))
                     throw new Error('GPU assignment requires a native engine adapter. Use Automatic with this host.');
+                if (!model.local && getState().library?.loaded !== model.id)
+                    throw new Error('No model loaded — nothing to restart');
                 await saveEngine(patch, true, true);
+                if (selectionOwner.current !== model.id) throw new Error('Choose an installed model.');
                 const ok = getState().library?.loaded === model.id ? await restartEngine() : await loadVariant(model.id);
                 if (!ok)
                     throw new Error(getState().actionError?.message ?? 'The model could not be loaded.');
@@ -513,11 +561,11 @@ function LegacyModelRunScreen({ importFirst = false, importPath, preferredBacken
                 throw getState().imageSelection.error ?? new Error('Confirm the image model selection before applying it.');
             await applyImageModel(imageChoice);
             setStage('ready');
-            pushToast('success', 'Model loaded', executionMode === 'multiple' ? 'Other loaded models stay available.' : 'Ready for requests.');
+            pushToast('success', library?.mode === 'simulated' ? 'Example model ready' : 'Model loaded', executionMode === 'multiple' ? 'Other loaded models stay available.' : 'Ready for requests.');
         }
         catch (error) {
             setStage('idle');
-            setIssues([{ level: 'error', message: error instanceof Error ? error.message : String(error) }]);
+            setRunError(error instanceof Error ? error.message : String(error));
         }
         finally {
             setPending(false);
@@ -525,22 +573,138 @@ function LegacyModelRunScreen({ importFirst = false, importPath, preferredBacken
     }
     if (missingVariant)
         return <Screen title={tr("Model")}><ErrorNotice message={tr("Choose an installed model.")}/><code>{requestedVariant}</code><Btn onClick={() => navigate('models')}>{tr("Back")}</Btn></Screen>;
-    const localImport = library && engine && hardware
-        ? <LocalModelImport open={localModelOpen} directory={library.disk.modelsDir} initialPath={importPath} onClose={() => setLocalModelOpen(false)} onChoose={id => chooseModel(id, preferredBackend)}/>
-        : null;
-    if (!engine || !library || !model || !saved || selectionPending)
-        return <Screen title={tr("Model")}><p className="small muted">{tr(connected ? 'Loading your models and settings…' : 'Connect the engine to configure a model.')}</p>{localImport}</Screen>;
+    function configure(id: string) {
+        chooseModel(id);
+        setConfiguring(true);
+    }
+    function backToLibrary() {
+        setConfiguring(false);
+        if (tuning || requestedVariant || importFirst) go('models');
+    }
+    const tabs = <ModelTabs view={view} onChange={next => { if (next !== view) setRequestedLoad(''); setView(next); }}/>;
+    if (!configuring && view === 'engines')
+        return <Screen plainHeader title={tr('Models')}>{tabs}<ModelEngines/></Screen>;
+    if ((!configuring || !model || !engine) && view === 'api')
+        return <Screen plainHeader title={tr('Models')}>{tabs}<ModelConnections/></Screen>;
+    if (!engine || !library || !saved)
+        return <Screen plainHeader title={tr("Models")}>{tabs}<p className="small muted">{tr(connected ? 'Loading your models and settings…' : 'Connect the engine to configure a model.')}</p></Screen>;
+    const localImport = <LocalModelImport open={localModelOpen} directory={library.disk.modelsDir} initialPath={importPath} onClose={() => setLocalModelOpen(false)} onChoose={id => { chooseModel(id, preferredBackend); setConfiguring(true); }}/>;
+    const replaced = affected.map(i => i.name);
+    if (!replaced.length && replacingAll && running) replaced.push(running.name);
+    const nextContext = !invalid && checkedDraft?.text === text && checkedDraft.id === model?.id ? ctx : undefined;
+    if (configuring && model && selectionPending)
+        return <Screen title={tr("Model")}><ModelsLoading/>{localImport}</Screen>;
+    if (!configuring || !model) {
+        const simulated = library.mode === 'simulated';
+        const discover = view === 'discover';
+        const rows: { variant: ModelVariant; versions?: ModelVariant[]; pick?: ModelVariant }[] = discover ?
+            modelFamilies(library).flatMap(family => {
+                const versions = modelVersions(library, family).filter(v => !v.local && simulated);
+                if (!versions.length) return [];
+                const candidates = versions.filter(v => downloaded(v) || v.downloadGb <= library.disk.freeGb);
+                const pick = recommend(candidates, hardware, execution(undefined, ctx), 'short', false).find(r => r.profile === 'balanced')?.variant;
+                const variant = versions.find(v => v.id === versionsByFamily[family]) ?? versions.find(v => v.state === 'downloading')
+                    ?? pick ?? versions.find(downloaded) ?? versions[0];
+                return [{ variant, versions, pick }];
+            }) : library.variants.filter(v => downloaded(v) || v.local || v.state === 'downloading').map(variant => ({ variant }));
+        const busy = pending || !!requestedLoad || imagePending;
+        return <Screen plainHeader title={tr("Models")} actions={<Btn icon="folder-plus" disabled={busy || !connected} onClick={() => setLocalModelOpen(true)}>{tr("Import model")}</Btn>}>
+          {tabs}
+          <div className="models-content model-library legacy-models">
+            {simulated ? <span className="small muted">{tr("Example model · sample answers.")}</span> :
+              <div className="section-toolbar">
+                <span className="small muted">{tr("Connect your local installation to choose an optimized model.")}</span>
+                <Btn size="sm" onClick={() => { setSettingsSection('About'); go('settings'); }}>{tr("Connect engine")}</Btn>
+              </div>}
+            {(!discover || simulated) && <>
+              <ActionError/>
+              <section>
+                <div className="library-heading">
+                  <h2>{tr(discover ? "Available models" : "On this computer")} <span>{rows.length}</span></h2>
+                  {discover && <span className="library-detail">{tr("Context")} · {ctx / 1024}K</span>}
+                  {Number.isFinite(library.disk.freeGb) && <span className="library-detail">{tr("{0} free", [sizeGb(library.disk.freeGb)])}</span>}
+                </div>
+                {!rows.length ? <div className="library-empty st-card">
+                    <p>{tr(discover ? "No model versions are available." : "No local models downloaded yet.")}</p>
+                    {!discover && simulated && <Btn variant="primary" icon="search" onClick={() => setView('discover')}>{tr("Discover")}</Btn>}
+                  </div> : <ul className="library-rows st-card" aria-label={tr(discover ? "Available models" : "Downloaded models")}>
+                  {rows.map(({ variant: v, versions, pick }) => {
+                      const active = runtime?.instances.find(i => i.variantId === v.id);
+                      const loaded = !!active || library.loaded === v.id || v.state === 'loaded';
+                      const loading = requestedLoad === v.id || (v.id === model?.id && pending && stage === 'loading');
+                      const restart = !simulated && library.loaded === v.id;
+                      const current = v.id === model?.id;
+                      const label = variantLabel(v);
+                      const noSpace = v.downloadGb > library.disk.freeGb;
+                      const installing = !!operations[`install:${v.id}`];
+                      const preview = discover ? estimate(v, hardware, execution(undefined, ctx), 'short') : null;
+                      const selectVersion = (id: string) => setVersionsByFamily(previous => ({ ...previous, [v.family]: id }));
+                      return <li className="library-row" data-model={v.id} key={versions ? v.family : v.id}>
+                        <ModelLogo family={v.family} title={v.name} size={36}/>
+                        <div className="library-row__info">
+                          <div className="library-row__title"><strong>{v.local ? v.name : v.family}</strong>
+                            {!versions && <span className="library-quant">{v.quant}</span>}
+                            {pick?.id === v.id && <span className="library-pick"><Icon name="check" size={13}/>{tr("Recommended for this computer")}</span>}
+                          </div>
+                          {versions ? <div className="legacy-version">
+                            <Select ariaLabel={tr("Model version") + ' · ' + v.family} value={v.id} disabled={busy || installing}
+                              options={versions.map(option => ({ value: option.id, label: [tr(option.name), option.quant, downloaded(option) && tr("Downloaded"), pick?.id === option.id && tr("Recommended")].filter(Boolean).join(' · ') }))}
+                              onChange={selectVersion}/>
+                            <span className="library-detail">{preview?.memory ? tr("Estimated memory") + ' ' + sizeGb(preview.memory.total) : tr("Fit unknown")}</span>
+                          </div> : <span className="library-detail">{v.local ? tr("Local model files") : tr(v.name)} · {sizeGb(v.diskGb)}</span>}
+                          {v.state === 'downloading' && <span role="status">{tr("Downloading {0}%", [Math.round(v.progress?.pct ?? 0)])}</span>}
+                          {loaded && <RunningContext version={active?.quant || v.quant || v.name} current={active?.context?.maxTokens} next={current ? nextContext : undefined}/>}
+                          {current && unsupportedContext && <span className="small inline-error">{tr("Context not supported")}</span>}
+                          {current && placementPlan?.allowed === false && <span className="small muted">{tr("Reduce context or choose a smaller version to fit this model.")}</span>}
+                          {current && placementError && <span className="small inline-error">{tr(placementError)}</span>}
+                          {v.error && <span className="small inline-error">{tr(v.error)}</span>}
+                        </div>
+                        <div className="library-row__buttons">
+                          <IconBtn name="sliders" title={tr("Configure {0}", [label])} disabled={busy || installing} onClick={() => configure(v.id)}/>
+                          {v.state === 'downloading' ? <Btn size="sm" disabled={!connected} onClick={() => void cancelInstall(v.id)}>{tr("Cancel download")}</Btn> :
+                            v.local && !downloaded(v) ? <Btn size="sm" disabled={busy || !connected} icon="folder" aria-label={tr("Reconnect file") + ' · ' + label} onClick={() => {
+                                if (discover) selectVersion(v.id);
+                                setLocalModelOpen(true);
+                              }}>{tr("Reconnect file")}</Btn> :
+                            v.state === 'loading' || v.state === 'unloading' ? <span role="status">{tr(v.state === 'loading' ? 'Loading…' : 'Unloading…')}</span> :
+                            simulated && !loaded && !downloaded(v) ? <Btn variant="primary" size="sm" icon="download" disabled={busy || installing || !connected || noSpace}
+                              aria-label={tr("Download {0}", [label + ' · ' + sizeGb(v.downloadGb)])}
+                              onClick={() => { selectVersion(v.id); void installVariant(v.id); }}>{noSpace ? tr("Not enough storage") : installing ? tr("Starting…") : tr("Download · {0}", [sizeGb(v.downloadGb)])}</Btn> :
+                            ((simulated || v.local) && !loaded || restart) && <Btn variant="primary" size="sm" icon={restart ? 'refresh' : 'play'} aria-label={restart ? tr('Restart engine') : tr('Load {0}', [label])}
+                              disabled={busy || !connected || (replacingAll && (loadBusy || !lifecycle.allowed)) || (current && loadDisabled)}
+                              onClick={() => {
+                                  if (discover) selectVersion(v.id);
+                                  if (current) return void run();
+                                  setRunError('');
+                                  setPlacementError('');
+                                  setPlacementPlan(null);
+                                  chooseModel(v.id);
+                                  setRequestedLoad(v.id);
+                              }}>{tr(loading ? 'Loading…' : restart ? 'Restart engine' : 'Load')}</Btn>}
+                        </div>
+                      </li>;
+                  })}
+                </ul>}
+              </section>
+              {loadBusy ? <p className="small muted" role="status">{tr('Finish or cancel this model’s requests first.')}</p> :
+                replacingAll && !lifecycle.allowed ? <p className="small muted" role="status">{tr(lifecycle.reason)}</p> :
+                replacingAll && replaced.length > 0 && rows.some(({ variant }) => variant.state === 'installed') && simulated && <p className="small muted">{tr('Loading will replace {0}.', [replaced.join(', ')])}</p>}
+              {runError && <ErrorNotice message={runError} onDismiss={() => setRunError('')}/>}
+            </>}
+          </div>
+          {localImport}
+        </Screen>;
+    }
     const versions = library.variants.filter(v => v.family === model.family || !!v.local);
-    const installed = ['loaded', 'installed', 'loading', 'unloading'].includes(model.state) || !!model.installedAt;
-    const working = ['downloading', 'loading', 'unloading'].includes(model.state);
-    const modelSummary = <><Icon name={model.local ? 'model-file' : modelFamilyIcon(model.family)} size={21}/><span><strong>{tr(model.local ? model.name : model.family)}</strong><small>{tr(model.local ? model.quant : model.name)} · {tr(ctx / 1024)}{tr("K \u00B7 ")}{tr(use === 'full' ? 'Maximum performance' : 'Room for other apps')}{tr(imageChoice !== 'off' ? ` · Image ${imageChoice.toUpperCase()}` : '')}</small></span></>;
-    return <Screen plainHeader title={tr("Model")} titleDetail={<span className="run-family-switcher"><Select ariaLabel={tr("Model family")} value={model.family} disabled={pending || imagePending} menuWidth={340} menuClassName="model-family-menu" optionIcon={modelFamilyIcon} options={modelFamilies(library).map(family => ({ value: family, label: family }))} onChange={chooseFamily}/></span>} actions={<>{tr(expert ? <><Btn size="sm" disabled={!config || invalid || pending} onClick={() => setTestOpen(true)}><span className="run-header-full">{tr("Benchmark")}</span><span className="run-header-short">{tr("Benchmark")}</span></Btn><Btn size="sm" disabled={!hardware || pending} onClick={() => {
+    const modelSummary = <><ModelLogo family={model.family} title={model.name} size={30}/><span><strong>{tr(model.local ? model.name : model.family)}</strong><small>{tr(model.local ? model.quant : model.name)} · {tr(ctx / 1024)}{tr("K \u00B7 ")}{tr(use === 'full' ? 'Maximum performance' : 'Room for other apps')}{tr(imageChoice !== 'off' ? ` · Image ${imageChoice.toUpperCase()}` : '')}</small></span></>;
+    return <Screen key="configuration" plainHeader back={{ label: tr("Models"), onClick: backToLibrary }} title={tr(tuning ? "Expert settings" : "Model")} titleDetail={<span className="run-family-switcher"><Select ariaLabel={tr("Model family")} value={model.family} disabled={pending || imagePending} menuWidth={340} menuClassName="model-family-menu" optionIcon={modelFamilyIcon} options={modelFamilies(library).map(family => ({ value: family, label: family }))} onChange={chooseFamily}/></span>} actions={<>{tr(expert ? <><Btn size="sm" disabled={!config || invalid || pending} onClick={() => setTestOpen(true)}><span className="run-header-full">{tr("Benchmark")}</span><span className="run-header-short">{tr("Benchmark")}</span></Btn><Btn size="sm" disabled={!hardware || pending} onClick={() => {
                     if (hardware) {
                         setActiveProfile('recommended');
-                        update(recommendedConfig(engine, hardware));
+                        const context = Math.min(DEFAULT_CONTEXT / 1024, contextMax);
+                        update(recommendedConfig(engine, hardware, String(context) + 'k'));
                         void chooseImage('off');
                     }
-                }}><span className="run-header-full">{tr("Reset to recommended")}</span><span className="run-header-short">{tr("Reset defaults")}</span></Btn></> : null)}<button className="st-btn st-btn--secondary" aria-pressed={expert} disabled={pending} onClick={() => setExpert(!expert)}><Icon name="sliders" size={16}/>{tr(expert ? <><span className="run-header-full">{tr("Close expert mode")}</span><span className="run-header-short">{tr("Easy mode")}</span></> : 'Expert mode')}</button></>}>
+                }}><span className="run-header-full">{tr("Reset to recommended")}</span><span className="run-header-short">{tr("Reset defaults")}</span></Btn></> : null)}<button className="st-btn st-btn--secondary" aria-pressed={expert} disabled={pending} onClick={() => { setExpert(!expert); if (expert && tuning) go('models'); }}><Icon name="sliders" size={16}/>{tr(expert ? <><span className="run-header-full">{tr("Close expert mode")}</span><span className="run-header-short">{tr("Easy mode")}</span></> : 'Expert mode')}</button></>}>
     <div className="model-run">
       <ServedModels/>
       <ActionError />
@@ -561,12 +725,13 @@ function LegacyModelRunScreen({ importFirst = false, importPath, preferredBacken
             {tr(model.local ? <div className="run-local-model-note"><Icon name="model-file" size={15}/><span>{tr("Local model \u00B7 ")}{tr(model.local.architecture)}{tr(" \u00B7 Compatibility checked on load.")}</span><button className="text-btn" onClick={() => setLocalModelOpen(true)}>{tr("Change file")}</button></div> : null)}
             {IMAGE_GENERATION_VISIBLE ? <RunImageModel library={imageModels ? { ...imageModels, selected: imageChoice } : null} disabled={pending || imagePending || !connected} onChange={() => setStage('idle')} onSelect={choice => { markEdited(); return chooseImage(choice); }}/> : null}
           </section>
-          <section className="run-card run-context"><div className="run-card__head"><span><Icon name="chat" size={19}/><h2>{tr("Conversation context")}</h2></span><strong>{tr(ctx / 1024)}{tr("K ")}<small>{tr("tokens")}</small></strong></div><p>{tr("How much your model can keep in mind.")}</p>
+          <section className="run-card run-context"><div className="run-card__head"><span><Icon name="chat" size={19}/><h2>{tr("Conversation context")}</h2></span><strong>{tr(ctx / 1024)}{tr("K ")}<small>{tr("tokens")}</small></strong></div><p>{tr("How much your model can keep in mind.")} {tr("A larger context uses more memory.")}</p>
             <div className="run-context-presets" role="group" aria-label={tr("Context presets")}>{tr([32, 64, 96, 128, 256].map(k => <button key={k} disabled={k > contextMax} aria-pressed={ctx === k * 1024} onClick={() => setContext(k)}><span>{tr(k)}{tr("K")}</span></button>))}</div>
             <div className="run-context-bottom"><label className="run-context-exact">{tr("Custom ")}<input className="st-input" aria-label={tr("Custom context in K tokens")} type="number" min="1" max={contextMax} step="1" value={Number.isFinite(ctx) ? ctx / 1024 : ''} onChange={e => {
             if (e.target.value)
                 setContext(Number(e.target.value));
         }}/><span>{tr("K")}</span></label></div>
+            {expert && deviceChoice === 'custom' && !gpuIds.length && <p className="inline-error xs" role="status">{tr('Select a compatible GPU to load this model.')}</p>}
             {tr(unsupportedContext ? <p className="inline-error xs">{tr("This model supports up to ")}{tr(contextMax)}{tr("K. Choose a supported context to run it.")}</p> : null)}
           </section>
           <section className="run-card run-resources"><div className="run-card__head"><span><Icon name="computer" size={19}/><h2>{tr("Computer use")}</h2></span></div>
@@ -586,17 +751,23 @@ function LegacyModelRunScreen({ importFirst = false, importPath, preferredBacken
             {tr(runtime?.instances.length ? <div className="run-memory-reservations"><span>{tr(placementPlan && !placementPlan.alreadyLoaded ? 'Shared RAM after load' : 'Shared RAM reserved')} <strong>{tr((placementPlan?.budget.ramGb ?? runtime.memory.ramGb).toFixed(1))} / {tr((placementPlan?.budget.budgetGb ?? runtime.memory.budgetGb).toFixed(1))}{tr(" GB")}</strong></span><small>{tr(runtime.memory.reserveGb.toFixed(0))}{tr(" GB RAM headroom \u00B7 estimates include all loaded models")}</small>{tr((placementPlan?.budget.devices ?? runtime.memory.devices).map(d => <span key={d.id}>{tr(d.name)}<strong>{tr(d.usedGb.toFixed(1))} / {tr(d.budgetGb.toFixed(1))}{tr(" GB")}</strong></span>))}</div> : null)}
           </section> : null)}
           {tr(expert ? <RunExpertEditor engine={engine} config={config} text={text} onChange={update} onText={value => { markEdited(); setStage('idle'); setConfigDraft(value); }} onRestore={() => setDiscardOpen(true)} onError={message => setIssues([{ level: 'error', message }])}/> : null)}
+          {runError && <ErrorNotice message={runError} onDismiss={() => setRunError('')}/>}
           {tr(parsed.error ? <ErrorNotice message={parsed.error}/> : null)}
           {tr(issues.length ? <div className="run-issues" role="status">{tr(issues.map((issue, i) => <p key={i} data-tone={issue.level}><Icon name={issue.level === 'error' ? 'error' : 'info'} size={16}/>{tr(issue.message)}</p>))}</div> : null)}
           {tr((executionMode === 'single' || library.mode === 'real') && !lifecycle.allowed ? <p className="small muted">{tr(lifecycle.reason)}</p> : null)}
           {tr(placementError ? <p className="small inline-error" role="status">{tr(placementError)}</p> : null)}
           {tr(placementPlan && !placementPlan.allowed ? <p className="small inline-error" role="status">{tr(executionMode === 'multiple' ? 'Other loaded models have reserved this memory. Choose another GPU, reduce context, or unload a model.' : 'Reduce context or choose a smaller version to fit this model.')}</p> : null)}
           <section className="run-actions" aria-label={tr("Run model")}>
+            {(instance || running?.id === model.id || !!replaced.length) && <div className="run-load-impact">
+              {(instance || running?.id === model.id) && <RunningContext version={instance?.quant || model.quant || model.name} current={instance?.context?.maxTokens} next={nextContext}/>}
+              {!!replaced.length && <span className="muted">{tr('Loading will replace {0}.', [replaced.join(', ')])}</span>}
+              {loadBusy && <span>{tr('Finish or cancel this model’s requests first.')}</span>}
+            </div>}
             <Btn icon="sliders" disabled={invalid || pending || !connected} onClick={() => void tune()}>{tr(pending && stage === 'checking' ? 'Tuning…' : 'Tune model')}</Btn>
-            <Btn variant="primary" icon="models" disabled={!installed || invalid || !!placementError || placementPlan?.allowed === false || pending || imagePending || !imageConfirmed || imageNeedsDownload || imageUnavailable || !connected || ((executionMode === 'single' || library.mode === 'real') && !lifecycle.allowed) || working} onClick={() => void run()}>{tr(pending && stage === 'loading' ? 'Loading…' : 'Load model')}</Btn>
+            {canRun ? <Btn variant="primary" icon="models" disabled={loadDisabled} onClick={() => void run()}>{tr(pending && stage === 'loading' ? 'Loading…' : library.mode === 'real' && library.loaded === model.id ? 'Restart engine' : 'Load model')}</Btn> : <span className="small muted">{tr('Connect the engine to configure a model.')}</span>}
           </section>
           {tr(imageUnavailable ? <p className="small muted">{tr("This engine cannot run image models yet. Choose Off to run the chat model.")}</p> : null)}
-          {tr(!installed ? <Btn icon={model.local ? 'folder' : 'download'} onClick={() => model.local ? setLocalModelOpen(true) : setLibraryOpen(true)}>{tr(model.local ? 'Reconnect local file' : 'Download model version')}</Btn> : null)}
+          {tr(!installed && (model.local || library.mode === 'simulated') ? <Btn icon={model.local ? 'folder' : 'download'} onClick={() => model.local ? setLocalModelOpen(true) : setLibraryOpen(true)}>{tr(model.local ? 'Reconnect local file' : 'Download model version')}</Btn> : null)}
         </div>
         <RunPreview experience={experience} memory={memory} hardware={hardware} imageEnabled={imageChoice !== 'off'}/>
       </div>

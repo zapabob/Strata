@@ -3,13 +3,19 @@
 // Uses raw GPU addresses (resident in strata::gpu's MTLResidencySet) over mtl::Context.
 // Zero ggml / zero llama.cpp / zero MMQ / zero MITNC-1.0.
 
+#include "ds4_msl.h"
 #include "ds4_vision_metal.h"
 #include "mtl_rt.h"
 
 #include <strata/gpu/runtime.hpp>
 
 #include <algorithm>
+#include <bit>
+#include <cmath>
 #include <cstdint>
+#include <cstdlib>
+#include <limits>
+#include <memory>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -30,7 +36,7 @@ bool ensure_vis(mtl::Context& cx, std::string& err) {
         return false;
     }
     std::string why;
-    g_vis_lib = cx.compile_try({"../src/engine/msl/ds4_vision.metal"}, "#define NO_QUANT_COMMON 1\n", false, &why);
+    g_vis_lib = cx.compile_try({strata::dsv41::metal_host::engine_msl("ds4_vision.metal")}, "#define NO_QUANT_COMMON 1\n", false, &why);
     if (g_vis_lib < 0) {
         err = "vision metal: compiling ds4_vision.metal failed: " + why;
         return false;
@@ -109,10 +115,125 @@ struct DvGemmArgsH {
     int M, N, K, ldc;
 };
 
+// Both implementations consume packed BF16 A[M,K] and B[N,K] and produce
+// FP32 C[M,ldc]. The cleanroom tower does not use the old transposed V path.
+struct MppArgs {
+    uint64_t A, B, C;
+    int M, N, K, ldx, ldw, ldy;
+};
+static_assert(sizeof(MppArgs) == 48);
+
+struct MppChoice {
+    mtl::Pipeline small, large;
+    bool enabled = false;
+};
+
+void dispatch_mpp(mtl::Context& cx, const mtl::Pipeline& pipeline, int tile, const DvGemmArgsH& a) {
+    const MppArgs args{a.A, a.B, a.C, a.M, a.N, a.K, a.K, a.K, a.ldc};
+    mtl::Dispatch d;
+    d.p = &pipeline;
+    d.args = {mtl::Arg::V(args)};
+    d.grid[0] = (static_cast<uint32_t>(a.N) + 63u) / 64u;
+    d.grid[1] = (static_cast<uint32_t>(a.M) + tile - 1u) / tile;
+    d.tg[0] = 128;
+    cx.run({d});
+}
+
+// Include partial tiles and padding in the comparison. A missing write must
+// fail even if both kernels failed to touch the same output element.
+bool mpp_selftest(mtl::Context& cx, const MppChoice& choice, std::string& why) {
+    constexpr int m = 135, n = 90, k = 100, ldc = 96;
+    using Allocation = std::unique_ptr<void, decltype(&strata::gpu::free_device)>;
+    const auto allocate = [](size_t bytes) {
+        void* p = nullptr;
+        if (strata::gpu::malloc_device_raw(&p, bytes) != strata::gpu::kSuccess) p = nullptr;
+        return Allocation(p, &strata::gpu::free_device);
+    };
+    const auto a = allocate(m * k * sizeof(uint16_t)), b = allocate(n * k * sizeof(uint16_t));
+    const auto ref = allocate(m * ldc * sizeof(float)), out = allocate(m * ldc * sizeof(float));
+    if (!a || !b || !ref || !out) {
+        why = "no memory for vision self-test";
+        return false;
+    }
+    auto* x = static_cast<uint16_t*>(strata::gpu::host_view(a.get()));
+    auto* w = static_cast<uint16_t*>(strata::gpu::host_view(b.get()));
+    auto* expected = static_cast<float*>(strata::gpu::host_view(ref.get()));
+    auto* actual = static_cast<float*>(strata::gpu::host_view(out.get()));
+    if (!x || !w || !expected || !actual) {
+        why = "no host view for vision self-test";
+        return false;
+    }
+    uint32_t seed = 12345;
+    const auto next = [&seed]() {
+        seed = seed * 1664525u + 1013904223u;
+        const float v = static_cast<float>((seed >> 8) & 0xffffu) / 32768.0f - 1.0f;
+        return static_cast<uint16_t>(std::bit_cast<uint32_t>(v) >> 16);
+    };
+    std::generate_n(x, m * k, next);
+    std::generate_n(w, n * k, next);
+    constexpr float sentinel = std::numeric_limits<float>::infinity();
+    std::fill_n(expected, m * ldc, sentinel);
+    DvGemmArgsH args{reinterpret_cast<uintptr_t>(a.get()), reinterpret_cast<uintptr_t>(b.get()),
+                     reinterpret_cast<uintptr_t>(ref.get()), m, n, k, ldc};
+    if (!run_1d(cx, "dv_bf16_gemm", args, (n + 31) / 32, (m + 31) / 32, 16, 16, why)) return false;
+    args.C = reinterpret_cast<uintptr_t>(out.get());
+    for (int tile : {64, 128}) {
+        std::fill_n(actual, m * ldc, sentinel);
+        dispatch_mpp(cx, tile == 64 ? choice.small : choice.large, tile, args);
+        cx.flush_runs();
+        for (int i = 0; i < m * ldc; ++i) {
+            // Preserve the fork's FP32 tolerances for BF16 tensor operations.
+            if (i % ldc >= n) {
+                if (actual[i] == sentinel && expected[i] == sentinel) continue;
+            } else if (std::isfinite(actual[i]) && std::isfinite(expected[i]) &&
+                       std::abs(actual[i] - expected[i]) <= 1e-3 + 1e-4 * std::abs(expected[i])) {
+                continue;
+            }
+            why = "vision self-test mismatch at tile " + std::to_string(tile) + " index " + std::to_string(i);
+            return false;
+        }
+    }
+    return true;
+}
+
+MppChoice choose_mpp(mtl::Context& cx) {
+    if (std::getenv("DS4_VISION_NO_MPP") || std::getenv("DS4_VISION_REF_GEMM") || !cx.supports_metal4()) return {};
+    std::string why;
+    MppChoice choice;
+    if (std::getenv("DS4_VISION_FORCE_MPP_FAIL")) {
+        why = "DS4_VISION_FORCE_MPP_FAIL";
+    } else {
+        const auto file = strata::dsv41::metal_host::engine_msl("ds4_vision_mpp.metal");
+        const int lib = cx.compile_try({file}, "#define NO_QUANT_COMMON 1\n", false, &why);
+        if (lib >= 0) {
+            choice.small = cx.try_pipeline(lib, "vis_mpp_k_f32_64_64", {}, &why);
+            choice.large = cx.try_pipeline(lib, "vis_mpp_k_f32_128_64", {}, &why);
+            if (choice.small.handle && choice.large.handle) {
+                if (choice.small.max_threads < 128 || choice.large.max_threads < 128)
+                    why = "vision tensor threadgroup too large";
+                else
+                    choice.enabled = mpp_selftest(cx, choice, why);
+            }
+        }
+    }
+    if (choice.enabled)
+        std::fprintf(stderr, "ds4: vision tower GEMM: Metal 4 tensor ops (self-test passed)\n");
+    else
+        std::fprintf(stderr, "ds4: vision tower GEMM: plain kernel (%.180s)\n", why.c_str());
+    return choice;
+}
+
 bool launch_gemm(mtl::Context& cx, uint64_t A, uint64_t B, uint64_t C, int M, int N, int K, int ldc,
                  std::string& err) {
     if (M <= 0 || N <= 0 || K <= 0) return true;
     DvGemmArgsH ga{A, B, C, M, N, K, ldc};
+    // finish_cx and the shader libraries live for the engine process.
+    static const MppChoice mpp = choose_mpp(cx);
+    if (mpp.enabled) {
+        const bool large = M >= 128;
+        dispatch_mpp(cx, large ? mpp.large : mpp.small, large ? 128 : 64, ga);
+        return true;
+    }
     const uint32_t gx = (uint32_t) ((N + 31) / 32);
     const uint32_t gy = (uint32_t) ((M + 31) / 32);
     return run_1d(cx, "dv_bf16_gemm", ga, gx, gy, 16, 16, err);

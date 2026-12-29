@@ -42,8 +42,11 @@ test('memory request and transcript stay scoped to one key and one consent', () 
 });
 
 test('Chat page keeps a streaming turn on its original key and resets consent', async t => {
-  const chrome = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-  if (!existsSync(chrome)) return t.skip('Chrome is unavailable');
+  const chrome = [
+    'C:/Program Files/Google/Chrome/Application/chrome.exe',
+    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  ].find(existsSync);
+  if (!chrome) return t.skip('Chrome and Edge unavailable');
   const web = resolve(__dirname, '..');
   const requests = [];
   let releaseFirst;
@@ -73,6 +76,8 @@ test('Chat page keeps a streaming turn on its original key and resets consent', 
   const origin = `http://127.0.0.1:${server.address().port}`;
   const profile = mkdtempSync(join(tmpdir(), 'strata-memory-browser-'));
   const child = spawn(chrome, ['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check',
+    '--disable-background-networking','--disable-sync',
+    '--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE localhost,EXCLUDE 127.0.0.1',
     '--remote-debugging-port=0',`--user-data-dir=${profile}`,origin], {stdio:'ignore', windowsHide:true});
   t.after(async () => {
     if (child.exitCode === null) {
@@ -84,7 +89,7 @@ test('Chat page keeps a streaming turn on its original key and resets consent', 
       catch (error) { if (error.code !== 'EPERM') throw error; }
     }
   });
-  async function until(fn) { for (let i=0;i<120;i++) { const value = await fn(); if (value) return value; await pause(50); } throw new Error('browser wait timed out'); }
+  async function until(fn) { for (let i=0;i<120;i++) { const value = await fn(); if (value) return value; await pause(50); } throw new Error('browser wait timed out at ' + String(fn)); }
   const portFile = join(profile, 'DevToolsActivePort');
   const debugPort = await until(() => existsSync(portFile) && Number(readFileSync(portFile,'utf8').split('\n')[0]));
   const target = await until(async () => (await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()).find(x => x.type === 'page' && x.url.startsWith(origin)));
@@ -102,15 +107,24 @@ test('Chat page keeps a streaming turn on its original key and resets consent', 
     if (result.error || result.result?.exceptionDetails) throw new Error(JSON.stringify(result.error || result.result.exceptionDetails));
     return result.result.result.value;
   }
-  await until(() => evaluate('typeof send === "function"'));
+  async function checkConsentLayout(width, height, mobile) {
+    const id = ++serial;
+    const response = new Promise(resolve => pending.set(id, resolve));
+    ws.send(JSON.stringify({id, method:'Emulation.setDeviceMetricsOverride',
+      params:{width,height,mobile,deviceScaleFactor:1}}));
+    assert.equal((await response).error, undefined);
+    const fits = await evaluate('new Promise(done => requestAnimationFrame(() => done([".memory-consent","#memory-read","#memory-store","#memory-exit","#input","#send-btn"].every(selector => { const r=document.querySelector(selector).getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth+1 && r.top >= 0 && r.bottom <= innerHeight+1; }))))');
+    assert.ok(fits, 'consent controls and composer must fit the viewport at ' + width);
+  }
+  await until(() => evaluate('typeof send === "function" && !chatsLoading && draftReady'));
   await evaluate('localStorage.setItem("strata.apikey", JSON.stringify("ordinary-key")); localStorage.setItem("strata.chat", JSON.stringify([{role:"user",text:"ordinary private history",time:1}])); location.reload()');
   await until(() => evaluate('document.querySelector("#chat .st-msg")?.textContent.includes("ordinary private history")'));
   assert.equal(await evaluate('document.querySelector("#memory-read").checked || document.querySelector("#memory-store").checked'), false);
-  await evaluate('window.pendingFileReads=[]; window.FileReader=class {readAsText(){window.pendingFileReads.push(this)} readAsDataURL(){window.pendingFileReads.push(this)}}; health.images=true; addFiles([{name:"synthetic.txt",type:"text/plain",size:4},{name:"synthetic.png",type:"image/png",size:4}])');
+  await evaluate('window.pendingFileReads=[]; window.FileReader=class {readAsArrayBuffer(){window.pendingFileReads.push(this)} readAsDataURL(){window.pendingFileReads.push(this)}}; health.images=true; addFiles([new File(["text"],"synthetic.txt",{type:"text/plain"}),new File(["test"],"synthetic.png",{type:"image/png"})])');
   assert.equal(await evaluate('window.pendingFileReads.length'), 2);
   await evaluate('document.querySelector("#input").value="ordinary unsent draft"');
   await evaluate('document.querySelector("#memory-read").click()');
-  await evaluate('window.pendingFileReads[0].result="stale ordinary attachment"; window.pendingFileReads[0].onload()');
+  await evaluate('window.pendingFileReads[0].result=new TextEncoder().encode("stale ordinary attachment").buffer; window.pendingFileReads[0].onload()');
   await evaluate('window.pendingFileReads[1].result="data:image/png;base64,c3ludGhldGlj"; window.pendingFileReads[1].onload(); addFiles([{name:"memory-drop.txt",type:"text/plain",size:4}])');
   assert.equal(await evaluate('window.pendingFileReads.length'), 2, 'memory mode never starts file reads');
   assert.equal(await evaluate('document.querySelector("#attachments").children.length'), 0, 'late FileReader callback cannot cross into memory chat');
@@ -120,8 +134,13 @@ test('Chat page keeps a streaming turn on its original key and resets consent', 
   assert.equal(await evaluate('document.querySelector("#api-key").value'), '');
   await evaluate('document.querySelector("#api-key").value="profile-a"; document.querySelector("#api-key").dispatchEvent(new Event("input"))');
   assert.equal(await evaluate('document.querySelector("#memory-read").checked'), false, 'key change removes old consent');
+  assert.equal(await evaluate('document.querySelector("#attach-btn").disabled'), true, 'profile refresh keeps attachments disabled');
+  await checkConsentLayout(390, 844, true);
+  await checkConsentLayout(1366, 864, false);
   await evaluate('document.querySelector("#memory-read").click()');
-  await evaluate('document.querySelector("#input").value="synthetic first"; document.querySelector("#composer").requestSubmit()');
+  // R4 journals input and pending turns independently of the transcript.
+  await evaluate('window.privateWrites = 0; window.actualWrite = StrataDrafts.write; StrataDrafts.write = (...args) => { if (memoryMode) window.privateWrites++; return window.actualWrite(...args); }');
+  await evaluate('document.querySelector("#input").value="synthetic first"; document.querySelector("#input").dispatchEvent(new Event("input")); document.querySelector("#composer").requestSubmit()');
   await until(() => requests.length === 1);
   assert.equal(requests[0].key, 'Bearer profile-a');
   assert.deepEqual(requests[0].body.messages.map(m => m.content), ['synthetic first']);
@@ -143,7 +162,7 @@ test('Chat page keeps a streaming turn on its original key and resets consent', 
   assert.deepEqual(requests[1].body.messages.filter(m => m.role==='user').map(m => m.content), ['synthetic first','synthetic second']);
   assert.deepEqual([requests[1].body.strata_memory.read, requests[1].body.strata_memory.store_summary], [false,true]);
   assert.notEqual(requests[0].body.strata_memory.turn_id, requests[1].body.strata_memory.turn_id);
-  await until(() => evaluate('!document.querySelector("#send-btn").disabled'));
+  await until(() => evaluate('!busy && !chatsLoading && !document.querySelector("#api-key").disabled'));
   await evaluate('document.querySelector("#new-btn").click(); document.querySelector("#input").value="principal A unsent draft"; document.querySelector("#api-key").value="profile-b"; document.querySelector("#api-key").dispatchEvent(new Event("input")); document.querySelector(".st-toast:last-child button")?.click()');
   assert.equal(await evaluate('document.querySelectorAll("#chat .st-msg").length'), 0);
   assert.equal(await evaluate('document.querySelector("#input").value'), '', 'principal change discards prior draft');
@@ -151,7 +170,7 @@ test('Chat page keeps a streaming turn on its original key and resets consent', 
   await until(() => requests.length === 3);
   assert.equal(requests[2].key, 'Bearer profile-b');
   assert.deepEqual(requests[2].body.messages.map(m => m.content), ['synthetic other principal']);
-  await until(() => evaluate('!document.querySelector("#send-btn").disabled'));
+  await until(() => evaluate('!busy && !chatsLoading && !document.querySelector("#api-key").disabled'));
   await evaluate('document.querySelector("#input").value="principal B unsent draft"; document.querySelector("#memory-exit").click()');
   assert.equal(await evaluate('document.querySelector("#input").value'), '', 'leaving memory chat discards its draft');
   assert.equal(await evaluate('document.querySelector("#chat .st-msg")?.textContent.includes("ordinary private history")'), true);
@@ -162,7 +181,7 @@ test('Chat page keeps a streaming turn on its original key and resets consent', 
   await until(() => requests.length === 4);
   assert.equal(requests[3].key, 'Bearer ordinary-key');
   assert.equal(requests[3].body.strata_memory, undefined);
-  await until(() => evaluate('!document.querySelector("#send-btn").disabled'));
+  await until(() => evaluate('!busy && !chatsLoading && !document.querySelector("#api-key").disabled'));
   await evaluate('document.querySelector("#new-btn").click(); document.querySelector("#memory-read").click(); document.querySelector(".st-toast:last-child button")?.click()');
   assert.equal(await evaluate('document.querySelectorAll("#chat .st-msg").length'), 0);
   await evaluate('document.querySelector("#memory-exit").click()');
@@ -171,16 +190,17 @@ test('Chat page keeps a streaming turn on its original key and resets consent', 
   await evaluate('settings.chatList=true; setChatList(true,true)');
   await evaluate('document.querySelector("#input").value="ordinary listed history"; document.querySelector("#composer").requestSubmit()');
   await until(() => requests.length === 5);
-  await until(() => evaluate('!document.querySelector("#send-btn").disabled'));
+  await until(() => evaluate('!busy && !chatsLoading && !document.querySelector("#api-key").disabled'));
   await evaluate('document.querySelector("#memory-read").click(); document.querySelector("#api-key").value="profile-c"; document.querySelector("#api-key").dispatchEvent(new Event("input")); document.querySelector("#memory-read").click(); document.querySelector("#input").value="listed memory turn"; document.querySelector("#composer").requestSubmit()');
   await until(() => requests.length === 6);
-  await until(() => evaluate('!document.querySelector("#send-btn").disabled'));
+  await until(() => evaluate('!busy && !chatsLoading && !document.querySelector("#api-key").disabled'));
   assert.equal(await evaluate('document.querySelector("#sidebar").hidden && !document.querySelector("#new-btn").hidden'), true);
   assert.equal(await evaluate('(async()=>JSON.stringify(await chatStore.all()).includes("listed memory turn"))()'), false, 'memory transcript is never written to IndexedDB');
   await evaluate('setMessages([{role:"user",text:"late ordinary list load",time:1}])');
   assert.equal(await evaluate('document.querySelector("#chat").textContent.includes("listed memory turn")'), true, 'late ordinary history load cannot replace memory transcript');
   await evaluate('document.querySelector("#memory-exit").click()');
   assert.equal(await evaluate('document.querySelector("#chat").textContent.includes("ordinary listed history")'), true);
+  assert.equal(await evaluate('window.privateWrites'), 0, 'memory drafts must never reach the ordinary draft journal');
   await evaluate('settings.chatList=false; setChatList(false,true)');
   await evaluate('location.reload()');
   await until(() => evaluate('document.querySelector("#chat .st-msg")?.textContent.includes("ordinary listed history")'));

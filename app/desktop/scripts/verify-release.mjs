@@ -1,4 +1,6 @@
+import {verifyStage} from './stage-strata-harness.mjs';
 import {qualifyPackagedHost} from './host-qualification.mjs';
+import {verifyWindowsCards,verifyCardNotices} from './cards-integrity.mjs';
 import {nativeProfile,auditNative} from './native-only.mjs';
 /** Refuse to package a current shell around stale GUI, Control or engine payloads. */
 import {createHash} from 'node:crypto';
@@ -67,7 +69,7 @@ function verifySeparateWindowsRuntimes(release){
   throw new Error('Unexpected Windows release assets');
  const mappings={'../../host/dist':'host/dist','../../host/server':'host/server',
   '../../host/package.json':'host/package.json','../../host/hakua-chatbot.enabled':'host/hakua-chatbot.enabled',
-  'resources/node':'node','resources/control':'control','resources/harness':'harness','resources/notices':'notices'};
+  'resources/node':'node','resources/control':'control','resources/harness':'harness','resources/notices':'notices','resources/cards':'cards'};
  const bundled=shellConfig.bundle.resources;
  if(shellConfig.bundle.externalBin?.length||Object.keys(bundled).length!==Object.keys(mappings).length)
   throw new Error('Unexpected Windows payload or sidecar');
@@ -80,6 +82,8 @@ function verifySeparateWindowsRuntimes(release){
    if(!entry.isFile())throw new Error('Missing Windows resource file: '+src);
    continue;
   }
+  // Keep the 194-member runtime digest and verify the renderer separately.
+  if(src==='resources/cards'){verifyWindowsCards(dir);continue;}
   for(const file of files(dir,()=>false)){
    const name=dst+'/'+relative(dir,file).replaceAll('\\','/');
    if(/(^|\/)(engine-bundle|local-backends)(\/|$)/i.test(name))throw new Error('Embedded Windows runtime: '+name);
@@ -119,6 +123,7 @@ if(JSON.stringify(noticeNames)!==JSON.stringify(Object.keys(noticeRecord.files).
 for(const name of noticeNames)if(sha256(join(notices,name))!==noticeRecord.files[name])throw new Error('Third-party notice changed: '+name);
 const libstrixNotice=join(root,'engine/third_party/libstrix/NOTICE.md');
 if(existsSync(libstrixNotice)&&noticeRecord.files['libstrix-NOTICE.md']!==sha256(libstrixNotice))throw new Error('Missing or stale upstream libstrix attribution');
+verifyCardNotices(join(root,'app/cards/licenses'),noticeRecord);
 if(JSON.stringify(noticeRecord.microsoftSources)!==JSON.stringify(json(join(root,'tools/packaging/microsoft-2022-notice-sources.json'))))throw new Error('Pinned Microsoft notice provenance changed');
 if(JSON.stringify(noticeRecord.qwenSource)!==JSON.stringify(vectorProvenance.license)||sha256(join(notices,'Qwen-Community-License-1.0.txt'))!==qwenLicenseHash)throw new Error('Missing or changed Qwen notice');
 if(sha256(join(notices,'README.md'))!==sha256(join(root,'tools/packaging/hakua-third-party-notices.md')))throw new Error('Stale third-party notice index');
@@ -140,6 +145,7 @@ if(!existsSync(join(root,'app/host/hakua-chatbot.enabled'))) throw new Error('Mi
 const harness=join(resources,'harness'),harnessBundle=json(join(harness,'BUNDLE.json'));
 // Reviewed integration revision, documented in docs/work/IMPLEMENTATION_STATUS.md.
 if(harnessBundle.commit!=='571902028a75c64c1d767f4ae5fd099485f0ddf0')throw new Error('Stage the reviewed Harness source revision');
+verifyStage(harness,json(join(root,'app/desktop/harness-pin.json')));
 const patch=harnessBundle.patches?.find(item=>item.id===HARNESS_BUDGET_PATCH.id);
 if(!patch || patch.beforeSha256!==HARNESS_BUDGET_PATCH.beforeSha256 || patch.afterSha256!==sha256(join(harness,HARNESS_BUDGET_PATCH.file)))throw new Error('Stale Harness output-budget patch');
 for(const specification of [HARNESS_SEARCH_PATCH,HARNESS_MCP_SESSION_PATCH]) {

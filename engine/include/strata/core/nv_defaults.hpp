@@ -64,10 +64,16 @@ std::vector<std::pair<std::string, std::string>> nv_default_env(int major, int m
 /// sm75_tensor_cores: whether the main sm_75 card has FP16 tensor cores (sm75_tensor_core_card); false keeps the sm_75 table off.
 std::vector<std::string> apply_nv_defaults(int major, int minor, uint64_t main_vram_bytes = 0, int cudart_version = 0, bool sm75_tensor_cores = false, int main_sm_count = 0);
 
-// Mixed compute-capability multi-GPU rigs (e.g. RTX 5060 Ti sm_120 + RTX 3080 sm_86):
-// computes the safe intersection of bit-exact defaults across all visible cards (excluding
-// card-divergent switches like STRATA_QFUSE and STRATA_PREFILL_NVFP4), and enables
-// STRATA_VERIFY_DEVICE_HITS=1 / STRATA_ADAPT_LAG=2 when aggregate VRAM exceeds 16 GiB.
+// Use each device's actual tier before intersecting safe switches. The
+// aggregate device-hit exception needs >=24 GiB and compatible kernels.
+struct NvMixedCard {
+    int major, minor;
+    uint64_t bytes;
+    bool tensor_cores;
+    int sms;
+};
+std::vector<std::pair<std::string, std::string>> nv_mixed_card_env(
+    const std::vector<NvMixedCard>& cards, bool defaults026, int cudart_version);
 std::vector<std::pair<std::string, std::string>> nv_mixed_default_env(
     const std::vector<std::pair<int, int>>& ccs, bool defaults026, uint64_t total_vram_bytes = 0);
 std::vector<std::string> apply_nv_mixed_defaults(

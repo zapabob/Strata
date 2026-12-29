@@ -5,6 +5,7 @@
 // and Hybrid Mamba-2+Attention models. ZERO llama.cpp dependencies.
 
 #include "universal_gpu.hpp"
+#include "hakua_matrix.hpp"
 #include "universal_cpu_isa.h"
 #include "universal_quant_cuda.cuh"
 #include "universal_mla_cuda.cuh"
@@ -588,21 +589,14 @@ struct GpuUniversalRunner::Impl {
         const TensorInfo* t = model_.find(name, &shard);
         if (!t || t->shape.empty()) return {};
         DevTensor dt;
-        dt.qtype = static_cast<int32_t>(t->type);
-        dt.cols = static_cast<int64_t>(t->shape[0]);
-        if (t->shape.size() >= 3) {
-            // GGUF writes trailing 1s (e.g. [192, 512, 64, 1]): rows = ne1, slices = the rest.
-            dt.rows = static_cast<int64_t>(t->shape[1]);
-            dt.n_slices = 1;
-            for (size_t i = 2; i < t->shape.size(); ++i) dt.n_slices *= static_cast<int64_t>(t->shape[i]);
-        } else {
-            dt.rows = 1;
-            for (size_t i = 1; i < t->shape.size(); ++i) dt.rows *= static_cast<int64_t>(t->shape[i]);
-            dt.n_slices = 1;
-        }
-        dt.row_bytes = strata_cpu_quant_row_bytes(dt.qtype, dt.cols);
-        dt.slice_bytes = static_cast<size_t>(dt.rows) * dt.row_bytes;
-        dt.bytes = dt.slice_bytes * static_cast<size_t>(dt.n_slices);
+        const auto layout = hakua::MatrixLayout::checked(t->type, t->shape);
+        dt.qtype = layout.type;
+        dt.cols = layout.columns;
+        dt.rows = layout.rows;
+        dt.n_slices = layout.slices;
+        dt.row_bytes = layout.row_bytes;
+        dt.slice_bytes = layout.slice_bytes;
+        dt.bytes = layout.bytes;
         dt.h_ptr = model_.shard(shard).tensor_data(*t);
         dt.gpu_id = gpus_[gpu_idx].gpu_id;
 
@@ -841,6 +835,8 @@ struct GpuUniversalRunner::Impl {
 
     void run_gemv(size_t gpu_idx, const DevTensor& W, int64_t slice, const float* x, float* y, const float* bias) {
         auto& g = gpus_[gpu_idx];
+        if (slice < 0 || slice >= W.n_slices || !W.slice_bytes || !W.h_ptr)
+            throw std::runtime_error("universal_gguf: invalid CUDA matrix slice");
         const void* wptr = nullptr;
         if (W.d_ptr != nullptr) {
             wptr = static_cast<const uint8_t*>(W.d_ptr) + static_cast<size_t>(slice) * W.slice_bytes;
@@ -868,7 +864,7 @@ struct GpuUniversalRunner::Impl {
             weights_streamed += W.slice_bytes;
             wptr = g.stream_buf;
         }
-        if (!cuda::gemv_f32(W.qtype, wptr, x, y, W.rows, W.cols, bias, g.stream)) {
+        if (!cuda::gemv_checked_f32(W.qtype, wptr, W.slice_bytes, x, y, W.rows, W.cols, bias, g.stream)) {
             throw std::runtime_error("universal_gguf CUDA: unsupported quant type " + std::to_string(W.qtype));
         }
     }

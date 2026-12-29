@@ -12,7 +12,7 @@ const answers = {
   '/api/engine': {beginner: {contextLength: '4k'}, expert: []}, '/api/serving': {revision: 1},
   '/api/workspaces': {workspaces: []}, '/api/hardware': {gpus: [], revision: 1},
   '/api/monitor': {phase: 'idle', revision: 1}, '/api/skills': [],
-  '/api/model-providers': {connections: []}, '/api/image-models': {variants: []}, '/api/runtime': {instances: []},
+  '/api/model-providers': {connections: [], catalog: []}, '/api/image-models': {variants: []}, '/api/runtime': {instances: []},
   '/api/chat/active': {turns: []},
 };
 let sequence = 0;
@@ -69,7 +69,7 @@ test('late bootstrap failure after newer success cannot change connection or add
   assert.equal(f.store.getState().configDraft, 'fictional unsaved setting');
   assert.strictEqual(f.store.getState().sessions, sessions);
   assert.equal(f.drafts.get('strata.chat-draft.fictional'),'A fictional unsent note');
-  assert.deepEqual(f.writes,['/api/shell/prefs'],'bootstrap must not start a model or cancel an ongoing goal');
+  assert.deepEqual(f.writes,['/api/file-notices','/api/shell/prefs'],'bootstrap must not start a model or cancel an ongoing goal');
 });
 
 test('late bootstrap success cannot replace the current stream or model snapshot', async t => {

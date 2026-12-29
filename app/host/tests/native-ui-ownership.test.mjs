@@ -16,31 +16,40 @@ export const Select=({ariaLabel,value,options,onChange,disabled})=>React.createE
 export const UseModelFiles=({onCustom})=>React.createElement('button',{onClick:()=>onCustom('')},'Use as my own build…');
 export const Screen=({children,actions})=>React.createElement('main',null,actions,children);
 export const ErrorNotice=({message,onRetry})=>React.createElement('div',{role:'alert'},message,onRetry?React.createElement('button',{onClick:onRetry},'Try again'):null);
-export const Dialog=()=>null,Icon=()=>null,IconBtn=()=>null,VersionPicker=()=>null,versionName=v=>v?.displayName||v?.model||'',FamilySwitch=()=>null,PcComputer=()=>null,GpuRoles=()=>null,DownloadParts=()=>null,EngineWarning=()=>null,engineMissing=()=>false,EngineUpdateCard=()=>null,EngineUpdateDialog=()=>null,NativeDeleteDialog=()=>null,NativeSettingsFile=()=>null,NativeTune=()=>null,NativeTuneBadge=()=>null,NativePresets=()=>null,NativeMcpEditor=()=>null,RunImageModel=()=>null;`;
+export const StateMark=()=>null,versionMemoryGb=()=>null,versionSummaryText=()=>'',Field=({children})=><div>{children}</div>,Seg=()=>null,Bar=()=>null;
+export const Dialog=({open,children,actions,headerActions})=>open?<div role="dialog">{headerActions}{children}{actions}</div>:null,Icon=()=>null,IconBtn=()=>null,VersionPicker=()=>null,versionName=v=>v?.displayName||v?.model||'',FamilySwitch=()=>null,PcComputer=()=>null,GpuRoles=()=>null,DownloadParts=()=>null,EngineWarning=()=>null,engineMissing=()=>false,EngineUpdateCard=()=>null,EngineUpdateDialog=()=>null,NativeDeleteDialog=()=>null,NativeSettingsFile=()=>null,NativeTune=()=>null,NativeTuneBadge=()=>null,NativePresets=()=>null,NativeMcpEditor=()=>null,RunImageModel=()=>null;`;
 const boundaries = {
     ui: controls,
     native: `import {useSyncExternalStore} from 'react';export * from './src/lib/native.ts';
-const listeners=new Set();export const useNative=()=>useSyncExternalStore(f=>{listeners.add(f);return()=>listeners.delete(f)},()=>window.__native);
-window.__putNative=value=>{window.__native=value;listeners.forEach(f=>f())};export const refreshNative=async()=>{};
+const listeners=new Set();export const nativeState=()=>window.__native;export const useNative=()=>useSyncExternalStore(f=>{listeners.add(f);return()=>listeners.delete(f)},()=>window.__native);
+window.__putNative=value=>{window.__native=value;listeners.forEach(f=>f());if(window.__kind==='models'&&value.installed?.models[0]&&!window.location.hash)window.location.hash='#/models/'+value.installed.models[0].model;};export const refreshNative=async()=>{};
 export const nativeAction=async(path,body)=>{window.__actions.push({path,body});if(path==='operations')return {id:'job-A'};};`,
-    client: `const request=(method,path,body)=>new Promise((resolve,reject)=>window.__requests.push({method,path,body,resolve,reject}));export const api={get:path=>request('get',path),post:(path,body)=>request('post',path,body),patch:(path,body)=>request('patch',path,body)};export const synthesizeSpeech=async()=>new Uint8Array();`,
-    store: `export const newSession=()=>{const s={id:'muse-session'};window.__actions.push({path:'newSession',body:s});return s;},setChatPreferences=(id,prefs)=>{window.__actions.push({path:'setChatPreferences',body:{id,prefs}})};
+    client: `export class ApiError extends Error{}; const request=(method,path,body)=>{
+  if(path==='/api/native/local/preview'&&window.__checked?.path===body.path)return Promise.resolve(window.__checked);
+  if(path==='/api/native/plan'&&window.__kind==='local'){
+    window.__reviewed.push(body);
+    return Promise.resolve({plan:{family:body.family,model:body.model,model_folder:'test',files_complete:true,download_left_gb:0,disk_required_gb:0},
+      review:{key:'confirmed',ownFiles:body.ownFiles,freeBytes:1e12,directory:'test'}});
+  }
+  return new Promise((resolve,reject)=>window.__requests.push({method,path,body,resolve,reject}));
+};export const api={get:path=>request('get',path),post:(path,body)=>request('post',path,body),patch:(path,body)=>request('patch',path,body)};export const synthesizeSpeech=async()=>new Uint8Array();`,
+    store: `export const getState=()=>({imageModels:null,hardware:null}),refreshModelProviders=async()=>{},removeModelConnection=async()=>{},saveModelConnection=async()=>{}; export const newSession=()=>{const s={id:'muse-session'};window.__actions.push({path:'newSession',body:s});return s;},setChatPreferences=(id,prefs)=>{window.__actions.push({path:'setChatPreferences',body:{id,prefs}})};
 export const go=()=>{},setSettingsSection=()=>{},selectRemoteModel=()=>{},pushToast=()=>{},forgetServedModel=async()=>{},loadVariant=async()=>true,unloadModel=async()=>true,useLifecycle=()=>({allowed:true,reason:''}),useStore=select=>select({imageModels:null,hardware:null});`,
-    i18n: "export const tr=value=>value,currentLanguage=()=>'en';",
+    i18n: "export const tr=value=>value,currentLanguage=()=>'en',localeTag=()=>'en-US';",
     features: 'export const IMAGE_GENERATION_VISIBLE=false;',
 };
 const bundle = await build({
-    stdin: { contents: `import React from 'react';import {createRoot} from 'react-dom/client';import {NativeSettings} from './src/components/NativeSettings';import {NativeLocalModel} from './src/components/NativeLocalModel';import {NativeModels,NativeProgress} from './src/components/NativeModels';import {nativePollDelay} from './src/lib/native.ts';
+    stdin: { contents: `import React from 'react';import {createRoot} from 'react-dom/client';import {NativeSettings} from './src/components/NativeSettings';import {NativeLocalModel} from './src/components/NativeLocalModel';import {NativeModels} from './src/components/NativeModels';import {NativeProgress} from './src/components/NativeProgress';import {nativePollDelay} from './src/lib/native.ts';
 window.__root=createRoot(document.getElementById('root'));window.__pollDelay=nativePollDelay;window.__render=(kind,model='A')=>window.__root.render(kind==='settings'?<NativeSettings model={model}/>:kind==='local'?<NativeLocalModel onBack={()=>{}} onAlternative={()=>{}}/>:kind==='models'?<NativeModels onOtherModels={()=>{}}/>:<NativeProgress job={window.__native.jobs[0]}/>);`, resolveDir: root, loader: 'tsx' },
-    bundle:true,write:false,format:'iife',platform:'browser',jsx:'automatic',define:{'process.env.NODE_ENV':'"test"'},
+    bundle:true,write:false,format:'iife',platform:'browser',jsx:'automatic',loader:{'.css':'empty'},define:{'process.env.NODE_ENV':'"test"'},
     plugins:[{name:'controlled-boundaries',setup(b){
         b.onResolve({filter:/\/lib\/(native|client|store|i18n|features)$/},a=>({path:a.path.split('/').at(-1),namespace:'boundary'}));
-        b.onResolve({filter:/\/components\/|^\.\/(ui|layout|UseModelFiles|VersionPicker|FamilySwitch|PcComputer|GpuRoles|DownloadParts|EngineWarning|EngineUpdateCard|EngineUpdateDialog|NativeDelete|NativeSettingsFile|NativeTune|NativeTuneBadge|NativePresets|NativeMcpEditor|RunImageModel)$/},a=> /\/(NativeSettings|NativeLocalModel|NativeModels|DecimalInput)$/.test(a.path)?undefined:({path:'ui',namespace:'boundary'}));
+        b.onResolve({filter:/\/components\/|^\.\/(ui|layout|UseModelFiles|VersionPicker|FamilySwitch|PcComputer|GpuRoles|DownloadParts|EngineWarning|EngineUpdateCard|EngineUpdateDialog|NativeDelete|NativeSettingsFile|NativeTune|NativeTuneBadge|NativePresets|NativeMcpEditor|RunImageModel)$/},a=> /\/(NativeSettings|NativeLocalModel|NativeModels|NativeProgress|DecimalInput)$/.test(a.path)?undefined:({path:'ui',namespace:'boundary'}));
         b.onLoad({filter:/.*/,namespace:'boundary'},a=>({contents:boundaries[a.path],loader:'jsx',resolveDir:root}));
     }}],
 });
 const job = (state,summary='Operation A')=>({id:'job-A',kind:'load',model:'A',state,summary,error:state==='error'?'A failed':null,result:null,startedAt:'2026-11-06T00:00:00Z'});
-const state = jobs=>({available:true,jobs,instances:[],fields:[],catalog:{families:[],contexts:[32768]},installed:{models:[]},hardware:{ram_gb:32,gpus:[]}});
+const state = jobs=>({available:true,jobs,instances:[],fields:[],catalog:{families:[],contexts:[32768]},installed:{models:[]},hardware:{ram_gb:32,engine_vendor:'nvidia',gpus:[{index:0,vram_gb:12,vendor:'nvidia',usable:true,name:'Synthetic GPU'}]}});
 let browserPromise;
 after(async()=>{if(browserPromise)await browserPromise.then(browser=>browser.close(),()=>{});});
 async function fixture(t,kind='settings',jobs=[]) {
@@ -58,7 +67,7 @@ async function fixture(t,kind='settings',jobs=[]) {
     await page.route('http://127.0.0.1/',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><div id="root"></div>'}));
     await page.goto('http://127.0.0.1/',{waitUntil:'domcontentloaded',timeout:TEST_BROWSER_LAUNCH_TIMEOUT_MS});
     assert.equal(await page.evaluate(()=>window.isSecureContext),true);
-    await page.evaluate(s=>{window.__native=s;window.__requests=[];window.__actions=[]},state(jobs));await page.addScriptTag({content:bundle.outputFiles[0].text});await page.evaluate(k=>window.__render(k),kind);
+    await page.evaluate(s=>{window.__native=s;window.__requests=[];window.__actions=[];window.__reviewed=[]},state(jobs));await page.addScriptTag({content:bundle.outputFiles[0].text});await page.evaluate(k=>{window.__kind=k;window.__render(k)},kind);
     return page;
 }
 const values = n=>({values:{sampling:{temperature:n}},mcp:{},fields:[]});
@@ -104,7 +113,7 @@ test('service-ready UI requires a current admitted child and hides stale or prem
     await put({...info,native_child:{...child,generation:'child-b'},q36_memory_generation:'child-b',q36_memory_cpu_stage_bytes:400});
     assert.equal(await p.locator('[data-q36-memory-observed]').count(),1,'a newly admitted matching child becomes observable');
 });
-async function settle(page,index,value,error=false){await page.evaluate(({index,value,error})=>{const r=window.__requests[index];error?r.reject(Error(value)):r.resolve(value)}, {index,value,error});await page.evaluate(()=>new Promise(r=>setTimeout(r,0)));}
+async function settle(page,index,value,error=false){await page.evaluate(({index,value,error})=>{const r=window.__requests[index];if(!error && r.path==='/api/native/local/preview')window.__checked=value;error?r.reject(Error(value)):r.resolve(value)}, {index,value,error});await page.evaluate(()=>new Promise(r=>setTimeout(r,0)));}
 async function settingsReady(page,index,n){await page.waitForFunction(i=>window.__requests.length>i,index);await settle(page,index,values(n));await page.locator('details.native-settings').evaluate(el=>el.open=true);await page.getByRole('tab',{name:'JSON',exact:true}).click();}
 
 test('settings expansion during a pending GET survives successful settlement',async t=>{
@@ -169,6 +178,20 @@ for(const fail of [false,true]) test(`settings model B ignores model A PATCH ${f
     await settle(p,3,values(0.8));assert.equal(await p.getByRole('button',{name:'Save settings',exact:true}).isDisabled(),true);
 });
 
+async function confirmLocal(page){
+  const before=await page.evaluate(()=>window.__actions.length);
+  await page.getByRole('button',{name:'Review files', exact:true}).click();
+  const approve=page.getByRole('button',{name:'Prepare locally',exact:true});
+  await approve.waitFor();
+  assert.equal(await page.evaluate(()=>window.__actions.length),before,'a preview cannot install the model');
+  await approve.click();
+  await page.waitForFunction(n=>window.__actions.length>n,before);
+  const confirmed=await page.evaluate(()=>({args:window.__actions.at(-1).body.args, plans:window.__reviewed.slice(-2)}));
+  assert.equal(confirmed.args.reviewKey,'confirmed');
+  assert.equal(confirmed.args.reviewDownload,true);
+  assert.deepEqual(confirmed.plans[0],confirmed.plans[1]);
+}
+
 const preview=path=>({path,preview:{file_count:1,total_bytes:1,file_set_status:'plausible',issues:[],candidate_selection:{family:'qwen',model:'B'}}});
 test('dense local controls preserve saved choices and submit explicit long context and language',async t=>{
     const p=await fixture(t,'local');await p.getByRole('button',{name:'Use as my own build…'}).click();
@@ -176,7 +199,7 @@ test('dense local controls preserve saved choices and submit explicit long conte
     await p.getByRole('button',{name:'Check files',exact:true}).click();
     const got=preview('original.gguf');got.preview.candidate_selection={family:'qwen38_dense',model:'local'};
     await settle(p,0,got);
-    await p.getByRole('button',{name:'Prepare and load',exact:true}).click();
+    await confirmLocal(p);
     await p.waitForFunction(()=>window.__actions.length===1);
     const first=await p.evaluate(()=>window.__actions[0].body.args);
     assert.equal(first.family,'qwen38_dense');assert.equal(first.gguf_dir,'original.gguf');
@@ -184,21 +207,25 @@ test('dense local controls preserve saved choices and submit explicit long conte
     await p.getByLabel('Context',{exact:true}).selectOption('131072');
     await p.getByLabel('Output language',{exact:true}).selectOption('model-default');
     await p.getByLabel('Conversation memory',{exact:true}).selectOption('f16_turbo4');
-    await p.getByRole('button',{name:'Prepare and load',exact:true}).click();
+    await confirmLocal(p);
     await p.waitForFunction(()=>window.__actions.length===2);
     const second=await p.evaluate(()=>window.__actions[1].body.args);
     assert.equal(second.context,131072);assert.equal(second.kv,'f16_turbo4');assert.equal(second.values.output_language,'model-default');
     assert.match(await p.locator('main').textContent(),/remain unqualified/);
 });
 for(const terminal of ['error','done']) test(`new file check detaches A ${terminal} result while keeping diagnostics`,async t=>{
-    const p=await fixture(t,'local');await p.getByRole('button',{name:'Use as my own build…'}).click();const input=p.getByPlaceholder('Full path to the folder or the file');await input.fill('A.gguf');await p.getByRole('button',{name:'Check files',exact:true}).click();await settle(p,0,preview('A.gguf'));await p.getByRole('button',{name:'Prepare and load',exact:true}).click();await p.waitForFunction(()=>window.__actions.length===1);
+    const p=await fixture(t,'local');await p.getByRole('button',{name:'Use as my own build…'}).click();const input=p.getByPlaceholder('Full path to the folder or the file');await input.fill('A.gguf');await p.getByRole('button',{name:'Check files',exact:true}).click();await settle(p,0,preview('A.gguf'));await confirmLocal(p);await p.waitForFunction(()=>window.__actions.length===1);
     await p.evaluate(s=>window.__putNative(s),state([job(terminal)]));await p.getByText(terminal==='error'?'A failed':'Operation A',{exact:true}).waitFor();
     await input.fill('B.gguf');await p.getByRole('button',{name:'Check files',exact:true}).click();await settle(p,1,preview('B.gguf'));
-    assert.equal(await p.getByText(terminal==='error'?'A failed':'Operation A',{exact:true}).count(),0);assert.equal(await p.evaluate(()=>window.__native.jobs[0].state),terminal);assert.equal(await p.getByRole('button',{name:'Prepare and load',exact:true}).isEnabled(),true);
+    assert.equal(await p.getByText(terminal==='error'?'A failed':'Operation A',{exact:true}).count(),0);assert.equal(await p.evaluate(()=>window.__native.jobs[0].state),terminal);assert.equal(await p.getByRole('button',{name:'Review files',exact:true}).isEnabled(),true);
 });
 test('running and cancelling remain visible and busy through another file preview until a terminal state',async t=>{
-    const p=await fixture(t,'local',[job('running')]);await p.getByRole('button',{name:'Use as my own build…'}).click();const input=p.getByPlaceholder('Full path to the folder or the file');await input.fill('B.gguf');await p.getByRole('button',{name:'Check files',exact:true}).click();await settle(p,0,preview('B.gguf'));
-    const prepare=p.getByRole('button',{name:'Prepare and load',exact:true});assert.equal(await prepare.isDisabled(),true);
+    const p=await fixture(t,'local');await p.getByRole('button',{name:'Use as my own build…'}).click();const input=p.getByPlaceholder('Full path to the folder or the file');await input.fill('B.gguf');await p.getByRole('button',{name:'Check files',exact:true}).click();await settle(p,0,preview('B.gguf'));
+    const prepare=p.getByRole('button',{name:'Review files',exact:true});
+    assert.equal(await prepare.isEnabled(),true);
+    await p.evaluate(s=>window.__putNative(s),state([job('running')]));
+    assert.equal(await prepare.isDisabled(),true);
+    assert.equal(await p.getByRole('button',{name:'Check files',exact:true}).isDisabled(),true);
     await p.evaluate(s=>window.__putNative(s),state([job('cancelling')]));
     assert.equal(await prepare.isDisabled(),true);assert.equal(await p.locator('.native-progress[data-state="cancelling"]').count(),1);assert.match(await p.locator('.native-progress').textContent(),/Stopping…/);assert.equal(await p.getByRole('button',{name:'Stopping…',exact:true}).isDisabled(),true);
     assert.equal(await p.evaluate(()=>window.__pollDelay(window.__native)),1000);
@@ -208,7 +235,7 @@ test('NativeModels keeps Load disabled and progress visible while cancellation i
     const p=await fixture(t,'models');
     const ready=state([]);ready.catalog.families=[{family:'qwen',title:'Qwen',images:false,sizes:[{id:'B',model:'B',download_gb:1,ram_needed_gb:1,experts_gb:1}]}];ready.installed.models=[{model:'B',ready:true,context:32768,contextChosen:true,kv:'int8'}];
     await p.evaluate(s=>window.__putNative(s),ready);
-    const load=p.getByRole('button',{name:'Load model',exact:true});await load.waitFor();assert.equal(await load.isEnabled(),true);
+    const load=p.getByRole('dialog').getByRole('button',{name:'Load',exact:true});await load.waitFor();assert.equal(await load.isEnabled(),true);
     await p.evaluate(s=>window.__putNative(s),{...ready,jobs:[job('cancelling')]});
     assert.equal(await p.locator('.native-progress[data-state="cancelling"]').count(),1);assert.equal(await load.isDisabled(),true);
     await p.evaluate(s=>window.__putNative(s),{...ready,jobs:[job('cancelled')]});assert.equal(await load.isEnabled(),true);
@@ -238,6 +265,27 @@ function installedChips(source) {
     return s;
 }
 
+async function acceptPreparation(page,index,plan) {
+    const result={plan:{files_complete:true,download_left_gb:0,disk_required_gb:0,model_folder:'test'},
+        review:{key:'approved',directory:'test',freeBytes:1e12}};
+    const started=await page.evaluate(()=>window.__actions.length);
+    await settle(page,index,result);
+    const approve=page.getByRole('dialog').getByRole('button',{name:'Prepare locally',exact:true});
+    await approve.waitFor();
+    assert.equal(await page.evaluate(()=>window.__actions.length),started);
+    await approve.click();
+    const latest=await page.evaluate(()=>window.__requests.findLastIndex(r=>r.path==='/api/native/plan'));
+    assert.ok(latest>index);
+    assert.deepEqual(await page.evaluate(i=>window.__requests[i].body,latest),plan);
+    await settle(page,latest,result);
+    await page.waitForFunction(n=>window.__actions.length>n,started);
+    const action=await page.evaluate(()=>window.__actions.at(-1));
+    assert.equal(action.body.kind,'install');
+    for(const [key,value] of Object.entries(plan))assert.deepEqual(action.body.args[key],value,key);
+    assert.equal(action.body.args.reviewKey,'approved');
+    assert.equal(action.body.args.loadAfter,false);
+}
+
 test('changing the CHiPS context plans and prepares the same local build through 1M',async t=>{
     const p=await fixture(t,'models');
     const source='C:/models/Inkling/CHiPS.strata';
@@ -246,16 +294,13 @@ test('changing the CHiPS context plans and prepares the same local build through
     for(const context of [131072,262144,524288,1048576]){
         assert.equal(await select.locator(`option[value="${context}"]`).count(),1);
         await select.selectOption(String(context));
-        await p.getByRole('button',{name:'Load model',exact:true}).click();
+        await p.getByRole('dialog').getByRole('button',{name:'Review files',exact:true}).click();
         const index=await p.evaluate(()=>window.__requests.findLastIndex(r=>r.path==='/api/native/plan'));
         const plan=await p.evaluate(i=>window.__requests[i].body,index);
         assert.equal(plan.customModelId,'inkling-2-mini-custom-chips');
         assert.deepEqual([plan.context,plan.family,plan.model,plan.custom_label,plan.gguf_dir,plan.vision],
             [context,'inkling-2-mini','SQ-20','CHiPS',source,'yes']);
-        await settle(p,index,{plan:{disk_short:null}});
-        const action=await p.evaluate(()=>window.__actions.at(-1));
-        assert.equal(action.body.kind,'install');
-        assert.deepEqual(action.body.args,plan);
+        await acceptPreparation(p,index,plan);
     }
 });
 
@@ -265,23 +310,20 @@ test('a custom row that keeps only its own folder prepares from that folder with
     s.installed.models[0].ownGgufDir = folder;
     await p.evaluate(state => window.__putNative(state), s);
     await p.getByRole('combobox', {name:'Conversation context'}).selectOption('131072');
-    await p.getByRole('button', {name:'Load model', exact:true}).click();
+    await p.getByRole('dialog').getByRole('button', {name:'Review files', exact:true}).click();
     const index = await p.evaluate(() => window.__requests.findLastIndex(r => r.path === '/api/native/plan'));
     const plan = await p.evaluate(i => window.__requests[i].body, index);
     assert.equal(plan.customModelId, s.installed.models[0].model);
     assert.equal(plan.gguf_dir, folder);
     assert.equal(plan.custom_label, 'CHiPS');
-    await settle(p, index, {plan:{disk_short:null}});
-    const action = await p.evaluate(() => window.__actions.at(-1));
-    assert.equal(action.body.kind, 'install');
-    assert.deepEqual(action.body.args, plan);
+    await acceptPreparation(p,index,plan);
 });
 
 test('an older custom row without its source prompts for the local files before preparation',async t=>{
     const p=await fixture(t,'models');
     await p.evaluate(s=>window.__putNative(s),installedChips(undefined));
     await p.getByRole('combobox',{name:'Conversation context'}).selectOption('131072');
-    await p.getByRole('button',{name:'Load model',exact:true}).click();
+    await p.getByRole('dialog').getByRole('button',{name:'Review files',exact:true}).click();
     assert.match(await p.getByRole('alert').textContent(),/Other local models.*choose.*model file/i);
     assert.equal(await p.evaluate(()=>window.__requests.some(r=>r.path==='/api/native/plan') || window.__actions.length>0),false);
 });
@@ -292,20 +334,21 @@ test('DeepSeek remains selected with an unavailable-runtime reason and cannot lo
     s.catalog.families[0].family='deepseek41';s.catalog.families[0].title='DeepSeek';
     s.installed.models[0].runtime={available:false,reason:'Dedicated DeepSeek engine is missing.',executionCompatibility:'unverified'};
     await p.evaluate(s=>window.__putNative(s),s);
-    assert.equal(await p.getByRole('button',{name:'Load model',exact:true}).isDisabled(),true);
-    assert.equal(await p.getByRole('button',{name:'Tune model',exact:true}).isDisabled(),true);
+    assert.equal(await p.getByRole('dialog').getByRole('button',{name:'Load',exact:true}).isDisabled(),true);
+    assert.equal(await p.getByRole('dialog').locator('button:enabled').filter({hasText:'Tune model'}).count(),0);
     assert.equal(await p.getByRole('status').filter({hasText:'Dedicated DeepSeek engine is missing.'}).count(),1);
     assert.equal(await p.evaluate(()=>window.__actions.length),0);
     s.installed.models[0].runtime={available:true,reason:null,executionCompatibility:'unverified'};
     await p.evaluate(s=>window.__putNative(s),s);
-    assert.equal(await p.getByRole('button',{name:'Load model',exact:true}).isEnabled(),true);
+    assert.equal(await p.getByRole('dialog').getByRole('button',{name:'Load',exact:true}).isEnabled(),true);
 });
 test('NativeModels applies changed ordinary KV directly without preparation and shows FP16',async t=>{
     const p=await fixture(t,'models');await p.evaluate(s=>window.__putNative(s),preparedModel());
     await p.getByRole('button',{name:'Expert mode',exact:true}).click();
+    await p.getByRole('button',{name:'Run settings',exact:true}).click();
     const selector=p.getByRole('combobox',{name:'Native KV format'});
     assert.equal(await selector.locator('option[value="fp16"]').count(),1);
-    await selector.selectOption('q4_0');await p.getByRole('button',{name:'Load model',exact:true}).click();
+    await selector.selectOption('q4_0');await p.getByRole('dialog').getByRole('button',{name:'Load',exact:true}).click();
     await p.waitForFunction(()=>window.__actions.length>0||window.__requests.some(r=>r.path==='/api/native/plan'));
     const actions=await p.evaluate(()=>window.__actions);
     assert.equal(actions[0]?.body.kind,'load');assert.equal(actions[0]?.body.args.kv,'q4_0');
@@ -313,7 +356,7 @@ test('NativeModels applies changed ordinary KV directly without preparation and 
 });
 test('unknown saved ordinary KV needs an explicit choice, not the unchanged-load shortcut',async t=>{
     const p=await fixture(t,'models');await p.evaluate(s=>window.__putNative(s),preparedModel(ordinaryPolicy,null));
-    await p.getByRole('button',{name:'Load model',exact:true}).click();
+    await p.getByRole('dialog').getByRole('button',{name:'Load',exact:true}).click();
     await p.evaluate(()=>new Promise(r=>setTimeout(r,0)));
     assert.equal(await p.evaluate(()=>window.__actions.length),0);
     assert.match(await p.getByRole('alert').textContent(),/KV|context memory/i);
@@ -321,6 +364,7 @@ test('unknown saved ordinary KV needs an explicit choice, not the unchanged-load
 for(const id of ['q36','deepseek41','unknown'])test(`NativeModels does not offer ordinary Q38 KV for ${id}`,async t=>{
     const p=await fixture(t,'models');await p.evaluate(s=>window.__putNative(s),preparedModel({id,ordinaryKv:[],note:'Adapter-specific cache'}));
     await p.getByRole('button',{name:'Expert mode',exact:true}).click();
+    await p.getByRole('button',{name:'Run settings',exact:true}).click();
     assert.equal(await p.getByRole('combobox',{name:'Native KV format'}).count(),0);
 });
 test('incompatible stored native field stays visible with an actionable clear operation',async t=>{
@@ -339,6 +383,6 @@ test('local Q36 preparation does not inject the automatic ordinary Q38 KV choice
     await p.getByPlaceholder('Full path to the folder or the file').fill('owned-fixture.gguf');
     await p.getByRole('button',{name:'Check files',exact:true}).click();
     const found=preview('owned-fixture.gguf');found.preview.candidate_selection={family:'qwen36',model:'B'};await settle(p,0,found);
-    await p.getByRole('button',{name:'Prepare and load',exact:true}).click();
+    await confirmLocal(p);
     const args=await p.evaluate(()=>window.__actions[0].body.args);assert.equal(args.family,'qwen36');assert.equal('kv' in args,false);
 });

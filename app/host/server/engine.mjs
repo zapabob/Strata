@@ -10,39 +10,10 @@ import { kvMemoryFactor, resolveKvSettings, requireModelKvCompatible } from './k
 // Keep a previous adapter choice on disk without applying it in the native edition.
 const retainedBackend = id => id === 'runtime.backend' && localBackendChoice() === 'NativeOnly';
 
-const engineState = {
-  running: false,
-  startedAt: null,
-  uptimeSec: 0,
-  version: 'strata-engine 0.1.0',
-  backend: 'metal',
-  timer: null,
-};
-
 let hubRef = null;
 
 export function init(hub) {
   hubRef = hub;
-  supervisor.init(hub);
-  if (engineState.timer) clearInterval(engineState.timer);
-  engineState.timer = setInterval(() => {
-    if (!engineState.running || !engineState.startedAt) return;
-    engineState.uptimeSec = Math.round((Date.now() - new Date(engineState.startedAt).getTime()) / 1000);
-  }, 1000);
-  engineState.timer.unref?.();
-}
-
-export function markRunning(backend) {
-  engineState.running = true;
-  engineState.startedAt = nowIso();
-  engineState.uptimeSec = 0;
-  if (backend) engineState.backend = backend;
-}
-
-export function markStopped() {
-  engineState.running = false;
-  engineState.startedAt = null;
-  engineState.uptimeSec = 0;
 }
 
 /** Merge stored overrides on top of the catalog defaults. */
@@ -102,7 +73,7 @@ export async function config() {
       status: sup.status,
       pid: sup.pid ?? undefined,
       uptimeSec: sup.startedAt ? Math.round((Date.now() - new Date(sup.startedAt).getTime()) / 1000) : 0,
-      version: sup.binary ? (sup.binary.version ?? `llama.cpp · ${sup.binary.source}`) : engineState.version,
+      version: sup.binary?.version ?? sup.binary?.source ?? 'strata-engine',
       backend: hw.accelerator.backend,
       startedAt: sup.startedAt ?? undefined,
       port: sup.port,
@@ -191,16 +162,6 @@ export async function patch(body) {
   return cfg;
 }
 
-export async function reset() {
-  update({
-    beginner: { priority: 'balanced', contextLength: 'recommended', readImages: false, gpuIdle: 'never' },
-    expert: {},
-  });
-  const cfg = await config();
-  hubRef?.send('engine', cfg);
-  return cfg;
-}
-
 export async function restart() {
   if (process.env.STRATA_REAL_ENGINE !== '1') throw new Error('Restart is unavailable with the example engine. Save settings for the next load.');
   const s = getStore();
@@ -225,10 +186,8 @@ export async function restart() {
       config: { beginner: s.beginner, expert: params(), serving: s.serving, layerCount: v.layerCount },
       hardware: hw,
     });
-    markRunning(hw.accelerator.backend);
   } catch (err) {
     hubRef?.send('log', { level: 'error', message: `Restart failed: ${err.message}`, at: nowIso() });
-    markStopped();
   }
 
   const cfg = await config();
@@ -319,6 +278,19 @@ export async function validate(draft = {}) {
   };
 }
 
+// Retain the fork's settings API while the supervisor owns process state.
+export async function reset() {
+  const { expert } = getStore();
+  const keepBackend = retainedBackend('runtime.backend') && Object.hasOwn(expert ?? {}, 'runtime.backend');
+  update({
+    beginner: { priority: 'balanced', contextLength: 'recommended', readImages: false, gpuIdle: 'never' },
+    expert: keepBackend ? { 'runtime.backend': expert['runtime.backend'] } : {},
+  });
+  const cfg = await config();
+  hubRef?.send('engine', cfg);
+  return cfg;
+}
+
 export async function exportConfig() {
   const s = getStore();
   return {
@@ -329,8 +301,4 @@ export async function exportConfig() {
     beginner: s.beginner,
     expert: Object.fromEntries(params().map((p) => [p.id, p.value])),
   };
-}
-
-export function engineInfo() {
-  return { ...engineState, timer: undefined };
 }

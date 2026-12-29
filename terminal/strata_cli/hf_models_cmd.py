@@ -1,13 +1,25 @@
 """`strata models remote`: GGUF repositories on the Hugging Face Hub that this engine can run.
 
 Reads the saved answer when it is recent, otherwise asks the Hub once and saves it.
-Nothing is downloaded; the command only lists what exists and what sizes it has.
+Search lists model sizes. The separate downloads hub command queues verified files.
 """
 
 from __future__ import annotations
 
 import json
 import sys
+
+
+def queue_download(a) -> dict:
+    """Allow Hub metadata lookup only for a deliberate downloads hub command."""
+    from strata_control import acquisition, download_service, hf_discovery
+    try:
+        acquisition.require("Hugging Face model files")
+        files = hf_discovery.download_files(a.repo, a.revision, a.file, a.dest)
+    except (acquisition.AcquisitionRefused, hf_discovery.HubError) as exc:
+        raise ValueError(str(exc)) from exc
+    return download_service.add(f"{a.repo} · {hf_discovery.quant_from_file(a.file)}", files,
+                                family="hf-gguf", model=a.repo, owner_pid=a.owner_pid)
 
 
 def run(a) -> int:

@@ -35,6 +35,8 @@ Der mit CMake erstellte Universal-Decoder liest **37 Speicherformate für Tensor
 
 Ein unabhängiger FP64-Decoder prüft Stichproben der gespeicherten Gewichte. Der Fehler gegenüber den ursprünglichen Gewichten lässt sich so nicht bestimmen. Für die Inferenz muss die Engine auch Architektur und Transformationen unterstützen. Gyro- oder Prism-Modelle mit rotierten Aktivierungen benötigen eine passende spezielle Engine.
 
+Mit den Änderungen aus [Strata 0.2.45](https://github.com/Niko1221/Strata/releases/tag/v0.2.45) lassen sich Benchmarks als PNG exportieren. Für die Aufteilung von Muse-Glimmer nach Schichten nutzt die integrierte Engine `--tp 0`. Im [Vergleich mit Strata und FP64](engine/tests/muse_glimmer/strata_oracle/README.md) haben wir Hakuas C11-, C++20- und CUDA-13.5-Code für 37 Formate mit FP64 und für 26 mit dem CPU-Code von Strata geprüft.
+
 [Formate und Grenzen](engine/src/universal_gguf/ORACLE_LAYERS.md) · [FP64-Prüfung wiederholen](engine/tests/muse_glimmer/FP64_AUDIT.md)
 
 ## Terminal

@@ -117,6 +117,23 @@ class SpawnEnvironments(unittest.TestCase):
         r.components_dir = "/components"
         self.assertEqual(r._env()[NO_BACKTRACE], "1")
 
+    def test_launch_probes_use_a_quiet_copy_of_the_environment(self):
+        from strata_cli.launch import runner
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(runner.subprocess, "run") as run, \
+                mock.patch.dict(os.environ, {"HIP_VISIBLE_DEVICES": "1", "ROCR_VISIBLE_DEVICES": "1"}):
+            probe = Path(folder) / ("strata-device.exe" if os.name == "nt" else "strata-device")
+            probe.touch()
+            run.return_value.returncode = 1
+            runner._resolve_single_hip_ordinal({"backend": "hip", "gpu_cards": {"1": {}}, "exe": str(probe)}, 1)
+            env = run.call_args.kwargs["env"]
+            self.assertEqual(env[NO_BACKTRACE], "1")
+            self.assertNotIn("HIP_VISIBLE_DEVICES", env)
+            self.assertNotIn("ROCR_VISIBLE_DEVICES", env)
+            run.return_value.stdout, run.return_value.stderr = "0.1.97", ""
+            self.assertEqual(runner.dsv41_engine_version(probe), (0, 1, 97))
+            self.assertEqual(run.call_args.kwargs["env"][NO_BACKTRACE], "1")
+            self.assertEqual(os.environ["HIP_VISIBLE_DEVICES"], "1")
+
     def test_the_tuning_engine_environment(self):
         from strata_control import engine_component, tuning
         with tempfile.TemporaryDirectory() as d:
@@ -200,14 +217,14 @@ STRATA_PROGRAMS = {
     "serve/ling32_kind.py": 1,         # `strata-ling32 --info <model> --kv` before a Ling-3.2-Air start (drafter, images, tiers); env through quiet_crash_env
     "serve/qwen4_kind.py": 1,          # --info for the Qwen4 picture reader (quiet_crash_env)
     "strata_control/native_helpers.py": 1,  # an opted-in native helper (strata-<name>, no ggml; inherits)
-    "strata_control/local_engine.py": 1,  # the added build's --version check (#5114, quiet_crash_env)
+    "strata_control/local_engine.py": 3,  # the added build's --version check (#5114), its --geometry and its --expert-support question, all quiet_crash_env
     "strata_control/updater.py": 4,       # --version probes and the AMD test start's strata-device probe (inherit)
     "strata_control/dsv41_engine.py": 1,  # --version (inherits)
     "strata_control/dsv41_flags.py": 1,   # --help (inherits)
     "strata_control/dsv41_paths.py": 1,   # --version (inherits)
     "strata_cli/bench_standard.py": 2,    # `strata.py serve` (inherits: cli.main sets it) + taskkill
     "strata_cli/topo_cmd.py": 1,          # `strata topo`: the engine package's strata-topo probe (quiet_crash_env on its environment)
-    "strata_cli/launch/runner.py": 2,     # setup.py and the other children (_env)
+    "strata_cli/launch/runner.py": 3,     # setup.py and other children (_env), HIP ordinal and version probes
     "strata_cli/launch/params.py": 2,     # engine --help (inherits)
     "strata_cli/cli.py": 2,               # setup.py, the revise command
     "strata_cli/drafting_cmd.py": 1,      # setup.py --refresh-draft-layer (main sets the quiet env)
@@ -220,14 +237,13 @@ STRATA_PROGRAMS = {
 OTHER_PROGRAMS = {
     "serve/oomd_pacer.py": 1,            # systemctl (read-only: is systemd-oomd active, its limit)
     "serve/mcp.py": 2,                 # the person's MCP servers and taskkill
-    "serve/telemetry.py": 4,           # sysctl, a Metal tool, PowerShell's Get-PnpDevice (the Windows AMD PCIe link, #4884)
-    "strata_control/doctor.py": 1,
+    "serve/telemetry.py": 4,           # sysctl, a Metal tool, PowerShell's Get-PnpDevice (the Windows AMD PCIe link, #4884), GPU telemetry probe
+    "strata_control/doctor.py": 2,
     "serve/server_parts/engines.py": 2,      # nvidia-smi & engine split helpers
     "strata_control/nvidia_pci.py": 2,       # nvidia-smi and isolated CUDA ordinal discovery
     "strata_cli/asr.py": 1,                 # pinned speech.exe, inherited CLI environment
     "strata_cli/tts.py": 1,                 # pinned speech.exe, inherited CLI environment
     "strata_control/gpu_roles.py": 1,          # python -c
-    "strata_control/hy4_flash.py": 1,         # nvidia-smi (free memory of the card the expert pool is sized for)
     "strata_control/procs.py": 3,              # ps, taskkill
     "strata_control/model_memory.py": 1,   # read-only nvidia-smi memory probe; no Strata child
     "strata_control/profiles.py": 1,           # the person's editor
@@ -238,6 +254,7 @@ OTHER_PROGRAMS = {
     "strata_control/tune_machine.py": 3,       # sysctl, vm_stat, a probe
     "strata_cli/bench_facts.py": 1,            # a tool for the facts
     "strata_cli/launch/access.py": 5,          # tunnel programs, powershell, ps
+    "strata_control/hy4_flash.py": 2,          # xpu-smi and nvidia-smi free VRAM probes
 }
 
 _SUBPROCESS = {"Popen", "run", "call", "check_output", "check_call"}

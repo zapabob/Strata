@@ -1,3 +1,4 @@
+import { useSettingsDraft } from '../lib/settings-drafts';
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../lib/client';
 import { tr } from '../lib/i18n';
@@ -17,6 +18,8 @@ export function MemoryDocuments({ active = true }: { active?: boolean }) {
   const [editors, setEditors] = useState(initial);
   const current = useRef(editors); current.current = editors;
   const [importing, setImporting] = useState(false);
+  useSettingsDraft(Object.values(editors).some(dirty), importing || Object.values(editors).some(editor => editor.busy),
+    Object.values(editors).some(editor => !!editor.error && dirty(editor)));
   const importingNow = useRef(false);
   const visible = useRef(active); visible.current = active;
   const [importError, setImportError] = useState('');

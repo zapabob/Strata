@@ -17,19 +17,21 @@ test('each workspace row has a New chat button that starts a chat in that worksp
   assert.match(button[1], /setFolders\(f => \(\{ \.\.\.f, \[w\.id\]: true \}\)\)/, 'the workspace opens so the new chat shows');
 });
 
-test('three actions on a workspace row sit side by side, not on top of each other', () => {
+test('the workspace row keeps New chat, Rename, Remove and the menu beside each other', () => {
   const css = src('styles/liquid.css').replace(/\r\n/g, '\n');
-  const right = n => Number(new RegExp(`\\.ws__row > \\.st-btn--icon:nth-last-child\\(${n}\\) \\{\\n  right: (\\d+)px;`).exec(css)?.[1]);
-  const spots = [2, right(2), right(3)];            // Remove (last), Rename, New chat; a button is 28px wide
-  assert.deepEqual(spots, [2, 30, 58]);
-  assert.ok(spots[1] - spots[0] >= 28 && spots[2] - spots[1] >= 28, 'each button clears the next');
+  const actions = src('app/Sidebar.tsx').match(/<div className="ws__actions">([\s\S]*?)<\/div>/)?.[1] ?? '';
+  assert.match(actions, /name="new-chat"[\s\S]+name="pencil"[\s\S]+name="x"[\s\S]+workspace-menu-trigger/);
+  assert.match(css, /\.ws__row:focus-within \.ws__actions\s*\{\s*display: flex;/);
+  assert.match(css, /\.ws__actions\s*\{[^}]*flex-shrink: 0;[^}]*gap: 1px;/);
+  assert.match(css, /\.ws__actions > \.st-btn--icon\s*\{[^}]*min-width: 26px;[^}]*flex-shrink: 0;/);
 });
 
 test('the chat is started in the active workspace (the rule the button relies on)', () => {
   const store = src('lib/store.ts');
   assert.match(store, /workspace: state\.workspaces\.find\(w => w\.id === state\.activeWorkspace\)\?\.path \?\? state\.workspacePath/);
   assert.match(store, /export function setActiveWorkspace\(id: string\) \{\n  set\(\{ activeWorkspace: id \}\);/);
-  assert.match(src('lib/commands.ts'), /id: 'new', label: 'New chat'[^\n]*run: \(\) => \{ const s = newSession\(\); go\('chat', s\.id\); \}/);
+  assert.match(store, /if \(!hasNewDraft\(state\.activeWorkspace, source\)\) return false;/);
+  assert.match(src('lib/commands.ts'), /id: 'new', label: 'New chat'[^\n]*run: \(\) => go\('chat', resumeNewDraft\('command'\) \? undefined : newSession\(\)\.id\)/);
 });
 
 test('the button text is in the catalog in all ten languages, with the workspace name in it, German with the usual form', () => {

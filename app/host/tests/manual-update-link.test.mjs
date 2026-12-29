@@ -25,7 +25,7 @@ test('failed signed app check offers manual download; working signed updates kee
   assert.equal(missing.strata.status, 'error');
   assert.equal(missing.strata.canInstall, false);
   const signed = await checkComponentUpdates({ control, appVersion: '0.9.0', appUpdater: { check: async () => ({ available: true, version: '0.9.1' }) } });
-  assert.equal(signed.strata.releaseUrl, undefined);
+  assert.equal(signed.strata.releaseUrl, 'https://github.com/zapabob/Strata/releases/tag/v0.9.1');
   assert.equal(signed.strata.status, 'available');
   assert.equal(signed.strata.latestVersion, '0.9.1');
   assert.equal(signed.strata.canInstall, true);
@@ -53,6 +53,7 @@ const compiled = await build({ entryPoints: [component], bundle: true, format: '
       export const useStore=selector=>selector({setup:{app:{version:'0.9.0'}},engine:{engine:{version:'0.9.0'}}});
       export const useNative=()=>globalThis.__manualUpdateFixture.native;
       export const nativeAction=()=>{throw Error('Unexpected install action')};
+      export const navigate=()=>{},openUpdateReview=()=>{throw Error('Unexpected review')};
       export const startSeamlessUpdate=()=>{throw Error('Unexpected install action')};
       export const plainFailureText=text=>({message:String(text)});
       export const currentUpdateFailure=()=>undefined, updateFinishedAfter=()=>undefined, jobErrorText=()=>'';
@@ -79,8 +80,8 @@ test('Settings renders an actionable manual link on failure without an available
 });
 
 test('Settings preserves the signed update button and avoids duplicate existing manual links', () => {
-  const signed = render({ status: 'available', message: 'New signed app', canInstall: true, latestVersion: '0.9.1' });
-  assert.match(signed, /<button[^>]*>Update available<\/button>/);
+  const signed = render({ status: 'available', message: 'New signed app', canInstall: true, latestVersion: '0.9.1', review: { canStage: true } });
+  assert.match(signed, /<button[^>]*>Review update<\/button>/);
   assert.doesNotMatch(signed, /href=/);
   const manual = render({ status: 'available', message: 'New release', canInstall: false, releaseUrl }, false);
   assert.equal((manual.match(/href=/g) ?? []).length, 1);

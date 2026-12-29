@@ -12,6 +12,8 @@ export default defineConfig({
   // The public full package supplies its own licensed icons and system-font
   // presentation. Never copy the unqualified supplied-UI artwork into it.
   publicDir: process.env.STRATA_PUBLIC_PACKAGE === '1' ? false : 'public',
+  // All catalogs are consumed as dictionaries. Avoid a binding per translation.
+  json: { namedExports: false, stringify: false },
   plugins: [
     react(),
     {
@@ -21,6 +23,24 @@ export default defineConfig({
         if (process.env.STRATA_PUBLIC_PACKAGE !== '1' || !id.replaceAll('\\', '/').endsWith('/styles/kit/tokens.css')) return null;
         return code.replace(/@font-face\{[^}]*GTWalsheimPro[^}]*\}\s*/g, '')
           .replace('"GT Walsheim Pro",', '');
+      },
+    },
+    {
+      name: 'opening-before-app-styles',
+      apply: 'build',
+      transformIndexHtml: {
+        order: 'post',
+        handler(html) {
+          // Head stylesheets block both first paint and the inline Reload timer.
+          // Keep the links blocking for the deferred app module, after the fallback.
+          if (!html.includes('id="opening"')) return html;
+          const styles: string[] = [];
+          const shell = html.replace(/<link\b[^>]*\brel="stylesheet"[^>]*>/g, link => {
+            styles.push(link);
+            return '';
+          });
+          return shell.replace('</body>', () => styles.join('\n') + '\n  </body>');
+        },
       },
     },
     {
@@ -49,16 +69,5 @@ export default defineConfig({
     target: 'es2022',
     outDir: process.env.STRATA_UI_OUTPUT ?? 'dist',
     sourcemap: process.env.STRATA_SOURCEMAP === '1',
-    rollupOptions: {
-      output: {
-        manualChunks(id) {
-          const norm = id.replace(/\\/g, '/');
-          if (norm.includes('/src/locales/') && (norm.endsWith('/en.json') || norm.endsWith('-en.json'))) {
-            return 'catalog-en';
-          }
-          return undefined;
-        },
-      },
-    },
   },
 });

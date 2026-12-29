@@ -2,6 +2,7 @@
 // the fit verdict, the thinking default and the strings of the panel.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { buildProfile, LING32_LOCAL_EFFORTS } from '../server/agent/profile.mjs';
 import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -9,6 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { build, transformSync } from 'esbuild';
 import { runInNewContext } from 'node:vm';
 import { nativeFixture, finishJob } from './helpers/native-fixture.mjs';
+import { effortWord } from '../server/effort-word.mjs';
 import { ling32MtpChoice, ling32MtpPatch } from '../server/ling32.mjs';
 import { isLing32, isLing32Family, isLing32Instance, ling32VisionShard, withoutLing32Vision, ling32EffortWord, LING32_READY_S, LING32_DRAIN_S, LING32_MODELS } from '../server/ling32.mjs';
 import { isNativeStrata, isNativeStrataFamily, nativeStrataVisionShard, withoutNativeStrataVision } from '../server/native-strata.mjs';
@@ -137,11 +139,11 @@ test('Ling thinks only when asked: Off is none, every other word is high', () =>
   for (const level of ['Low', 'medium', 'High', 'Max', 'xhigh']) assert.equal(ling32EffortWord(level), 'high');
   const store = src('src/lib/store.ts');
   // Run the actual TS initializer, including the caller's explicit choice and the remote fallback.
-  const expression = store.match(/^\s*thinking:\s*(turnPrefs\.thinking\s*\?\?.*),\s*$/m)?.[1];
+  const expression = store.match(/^\s*thinking:\s*(prefs\?\.thinking\s*\?\?.*),\s*$/m)?.[1];
   assert.ok(expression, 'chat request thinking initializer');
   const js = transformSync(`const answer = ${expression};`, {loader:'ts'}).code;
   const level = (instance,thinking,remoteModel=null) => runInNewContext(`${js}\nanswer`, {
-    turnPrefs:{thinking},state:{remoteModel},nativeState:()=>({defaultId:'selected',instances:[{id:'other',arch:'qwen4exp'},{id:'selected',...instance}]})
+    prefs:{thinking},remoteModel,engine:{defaultId:'selected',instances:[{id:'other',arch:'qwen4exp'},{id:'selected',...instance}]}
   });
   assert.equal(level({arch:'ling32',model:'opaque'}),'Off');
   assert.equal(level({model:'ling-3.2-air-sq-96'}),'Off');
@@ -151,9 +153,8 @@ test('Ling thinks only when asked: Off is none, every other word is high', () =>
   assert.match(composer, /const lingEfforts = \['Off', 'High'\]/);
   assert.match(composer, /isLingActive \? 'Off' : 'Medium'/);
   const bridge = src('server/agent/agent-bridge.mjs');
-  assert.match(bridge, /isLingRoute \? 'Off' : 'Medium'/);
-  const index = src('server/index.mjs');
-  assert.equal(index.split('ling32EffortWord(thinkKey)').length, 3, 'the chat and the endpoint turn the menu level into the request the same way');
+  assert.match(bridge, /\[\/\^ling-3\\\.2-air\/i, 'ling32', 'Off'\]/);
+  assert.deepEqual(['Off', 'low', 'xhigh'].map(level => effortWord({ arch: 'ling32' }, level)), ['none', 'high', 'high'], 'the direct chat sends the word of this family');
 });
 
 test('the run-config checker knows what setup writes for Ling and nothing in it is a warning', () => {
@@ -198,22 +199,26 @@ test('the fit verdict follows the memory tier: C reads part of the experts from 
 test('the host installs and loads Ling like the other native programs, with a 30 minute start window and the MTP sidecar switch', () => {
   const control = src('server/native-control.mjs');
   assert.match(control, /&&!isLing32Family\(args\.family\)&&(!isQwen4Family\(args\.family\)&&)?packaged/, 'the install job runs no Qwen engine step: setup fetches the shape engine itself');
-  assert.match(control, /packaged&&\(denseConfig\(config\)\|\|!isNativeStrata\(config\)\)\)\{const engine=await control\.engine\(/, 'Ling bypasses the generic engine check; the packaged load test also runs without a usable Qwen engine');
+  assert.match(control, /packaged&&!isNativeStrata\(config\)&&!snapshot\.engine\?\.usable/, 'a Load never asks for the Qwen engine');
   assert.match(control, /isLing32\(config\)\?LING32_READY_S:(isQwen4\(config\)\?QWEN4_READY_S:)?300/, 'a tiered start waits up to the serve window');
   assert.equal(LING32_READY_S, 1800);
   assert.ok(LING32_DRAIN_S >= 60, 'stopping gives back about 77 GB of pinned memory: more than the 23 s the other models get');
-  assert.equal(control.split('drainSeconds:LING32_DRAIN_S').length, 3, 'a start and a restart of a Ling instance pass the longer drain');
+  assert.equal(control.split('...drainOf(instance)').length, 3, 'a start and a restart of a Ling instance pass the longer drain');
+  assert.match(control, /\[LING32_ARCH\]:LING32_DRAIN_S/);
   assert.match(control, /if\(cfg\.mtp===false\)delete cfg\[LING32_MTP_KEY\]/, 'Draft layer off leaves the sidecar out of the start, the file keeps it');
   assert.match(control, /const allowed=\[[^\]]*'mtp','tier'\]/, 'setup is told --mtp and --tier');
-  assert.match(control, /isLing32\(cfg\)\?LING32_ARCH:(isQwen4\(cfg\)\?QWEN4_ARCH:)?\(cfg\.arch\?\?null\)/, 'the instance says arch ling32');
+  assert.match(control, /isLing32\(cfg\)\?LING32_ARCH:(isQwen4\(cfg\)\?QWEN4_ARCH:)?\(companionEngine\(cfg\)\?\.arch\?\?cfg\.arch\?\?null\)/, 'the instance says arch ling32');
   assert.match(control, /const pictureFamily=isLing32\(config\)\?'ling-3\.2-air'/, 'a missing picture reader is fetched for Ling');
   assert.match(control, /!isNativeStrata\(cfg\)&&cfg\.vram_reserve_mib/, 'no Flash-Next memory flag reaches it');
-  assert.match(control, /parallelChoice=packaged&&!deepSeek&&!isQ36&&!isNemochonk\(cfg\)&&!isHy4\(cfg\)&&!isLing32\(cfg\)&&!isQwen4\(cfg\)\?chooseParallel/, 'one slot');
+  assert.match(control, /parallelChoice=!deepSeek&&!isQ36&&!companionEngine\(cfg\)&&!isNemochonk\(cfg\)&&packaged&&!isHy4\(cfg\)&&!isLing32\(cfg\)&&!isQwen4\(cfg\)\?chooseParallel/, 'one slot');
   assert.match(control, /isLing32Family\(args\.family\)\|\|(isQwen4Family\(args\.family\)\|\|)?\(args\.family==='hy4-flash'/, 'no Qwen draft pack is planned for it');
   assert.match(src('server/native-resources.mjs'), /isNativeStrata\(config\)\)return \{args/, 'no resource profile rewrites its arguments');
   assert.match(src('server/native-settings.mjs'), /arch==='ling32'(\|\|arch==='qwen4exp_q4_lite')?\)return false/, 'the Qwen environment switches do not apply');
   assert.match(src('server/agent/llm-shape.mjs'), /!isLing && out\.strata_prefix === undefined/);
-  assert.match(src('server/agent/profile.mjs'), /LING32_LOCAL_EFFORTS : (isQwen4Model \? QWEN4_LOCAL_EFFORTS : )?LOCAL_EFFORTS/);
+  for (const model of [{ arch: 'ling32', modelId: 'renamed' }, { modelId: 'ling-3.2-air-sq-96' }]) {
+    const { patch } = buildProfile({ local: [{ id: 'a', baseUrl: 'http://127.0.0.1:9/v1', context: 32768, ...model }] });
+    assert.deepEqual(JSON.parse(patch.slice(patch.indexOf('\n'))).find(e => e.id === 'llm-pi-ai').config.providers['strata-local'].models[0].reasoningEfforts, LING32_LOCAL_EFFORTS);
+  }
   assert.equal(looksLikeStrataModelId('ling-3.2-air-sq-96'), true);
   assert.equal(sameModelName('ling-3.2-air-sq-96', 'sq-96'), true);
 });
@@ -225,7 +230,7 @@ test('Ling\'s settings: a thinking default of its own, the draft layer switch, n
   assert.match(settings, /const LING_HIDDEN_FIELDS = new Set\(\['mtp'/, 'the boolean switch is replaced by the Auto / On / Off choice');
   assert.match(src('src/lib/qwen4.ts'), /id === 'ling_mtp'/, 'only Ling shows the choice');
   assert.match(src('server/native-settings.mjs'), /id:'ling_mtp',label:'Draft layer \(MTP\)',group:'Serving',type:'enum',choices:\['auto','on','off'\]/);
-  assert.match(src('server/native-control.mjs'), /else if\(key==='ling_mtp'\)\{for\(const \[k,v\] of Object\.entries\(isGlimmer\(next\)\?glimmerMtpPatch\(value\):isNemochonk\(next\)\?nemochonkMtpPatch\(value\):ling32MtpPatch\(value\)\)\)/, 'the shared field dispatches NemoChonk and Ling to their own MTP config words');
+  assert.match(src('server/native-control.mjs'), /else if\(key==='ling_mtp'\)\{for\(const \[k,v\] of Object\.entries\(companion\?companion\.mtp\(value\):isNemochonk\(next\)\?nemochonkMtpPatch\(value\):ling32MtpPatch\(value\)\)\)/, 'the shared field dispatches NemoChonk and Ling to their own MTP config words');
   assert.match(src('server/native-control.mjs'), /values\.ling_mtp=ling32MtpChoice\(config\)/);
   assert.match(src('server/native-settings.mjs'), /id:'thinking',label:'Thinking by default'/);
   assert.match(src('server/native-control.mjs'), /values\.thinking=config\.thinking\?\?'off'/);

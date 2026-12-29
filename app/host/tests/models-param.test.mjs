@@ -30,17 +30,20 @@ test('#10210: a custom version never reaches Control with the base model alone: 
   assert.match(page, /if \(custom && \(!source\?\.trim\(\) \|\| !label\?\.trim\(\)\)\) \{\s*throw new Error\(/);
   assert.match(page, /const prepareValues = custom\s*\? \{ \.\.\.downloadValues, customModelId: selectedSize\.id, custom_label: label, gguf_dir: source \}\s*: downloadValues;/);
   // Both the disk-space preview and the confirmed install must use that same selection.
-  assert.match(page, /api\.post(?:<[^()]+>)?\('\/api\/native\/plan', prepareValues\)/);
-  assert.match(page, /nativeAction(?:<[^()]+>)?\('operations', \{ kind: 'install', args: prepareValues \}\)/);
+  assert.match(page, /api\.post(?:<[^()]+>)?\('\/api\/native\/plan', \{ \.\.\.prepareValues, reviewDownload: true \}\)/);
+  assert.match(page, /nativeAction(?:<[^()]+>)?\('operations', \{ kind: 'install', args: \{ \.\.\.prepareValues, \.\.\.preflight,\s*reviewDownload: true, reviewKey: planned\.review\?\.key, loadAfter: reviewed\.loadAfter \} \}\)/);
   // Other uses still share the original download fields.
   const uses = [...page.matchAll(/downloadValues/g)].length;
   assert.ok(uses >= 4, 'the page still builds its values in one place');
 });
 
-test('the picker row passes the model, and the Models page applies it once per link', () => {
-  const picker = readFileSync(here('../src/components/ChatModelPicker.tsx'), 'utf8'), page = readFileSync(here('../src/components/NativeModels.tsx'), 'utf8');
-  assert.match(picker, /setOpen\(false\); go\('models', m\.model\); \}\s*\}\}><span><strong>\{pickerNativeName\(m\)\}/);
+test('the picker switches downloaded models in-place (falling back to Models only when attention is needed), and the Models page applies the param once per link', () => {
+  const picker = readFileSync(here('../src/components/ChatModelPicker.tsx'), 'utf8'),
+    choice = readFileSync(here('../src/lib/use-chat-choice.ts'), 'utf8'),
+    page = readFileSync(here('../src/components/NativeModels.tsx'), 'utf8');
+  assert.match(picker, /chooseDownloaded\(m, display\.title\)/);
+  assert.match(choice, /go\('models', saved\.model\);/);
   assert.match(page, /const wanted = location\.route === 'models' \? versionForParam\(families, location\.param\) : null;/);
   assert.match(page, /if \(!wanted \|\| openedFor\.current === wanted\.id\) return;/);
-  assert.match(page, /setFamily\(wanted\.family\); setSize\(wanted\.id\);/);
+  assert.match(page, /if \(pinVersion\(wanted\.id\)\) setPanel\(true\);/);
 });

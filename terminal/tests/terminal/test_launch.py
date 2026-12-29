@@ -102,6 +102,17 @@ class SettingsRules(unittest.TestCase):
 
 
 class CatalogRules(unittest.TestCase):
+    def test_disk_pass_reads_one_fresh_family_table_per_refresh(self):
+        with Home():
+            cat = catalog(HW_12)
+            rows = cat.rows()
+            self.assertGreater(len(rows), 2)
+            with mock.patch.object(cat, "tables", wraps=cat.tables) as tables:
+                cat.apply_disk(rows, HW_12)
+                self.assertEqual(tables.call_count, 1)
+                cat.apply_disk(rows, HW_12)
+                self.assertEqual(tables.call_count, 2)
+
     def test_one_source_of_truth_and_fit_numbers(self):
         with Home():
             cat = catalog(HW_12)
@@ -157,12 +168,18 @@ class CatalogRules(unittest.TestCase):
             patcher = mock.patch.object(type(cat.strata), "dsv41_engine_exe", lambda self_: eng)
             patcher.start()
             self.addCleanup(patcher.stop)
-            from strata_control import glimmer_family, nemochonk_family, qwen4_family
-            # Several families share size names. Check each new family before indexing by size.
-            catalog_rows = cat.rows()
-            for family, builds in (("nemochonk", nemochonk_family.offered_builds()), ("glimmer", glimmer_family.BUILDS)):
+            from strata_control import glimmer_family, hy4_fit, hy4_gguf, nemochonk_family, qwen4_family
+            # Several families share size names (including Hy4 and Qwen IQ3_S).
+            # A fresh catalog lists Hy4.1 GGUF. Local Hy4.0 packs remain usable.
+            with mock.patch.object(cat.strata, "hy4_visible", return_value=False):
+                catalog_rows = cat.rows()
+            for family, builds in (("nemochonk", nemochonk_family.offered_builds()), ("glimmer", glimmer_family.BUILDS),
+                                   ("hy4-flash", hy4_gguf.ORDER)):
                 self.assertEqual([r.model for r in catalog_rows if r.family == family], list(builds))
-            rows = {r.model: r for r in catalog_rows if r.family not in ("nemochonk", "glimmer")}
+            with mock.patch.object(cat.strata, "hy4_visible", return_value=True):
+                legacy = {r.model for r in cat.rows() if r.family == "hy4-flash"}
+            self.assertEqual(legacy, set(hy4_gguf.ORDER) | set(hy4_fit.BUILDS))
+            rows = {r.model: r for r in catalog_rows if r.family not in ("nemochonk", "glimmer", "hy4-flash")}
             kq = set(qwen4_family.KQ_BUILDS) if qwen4_family.KQ_PUBLIC else set()          # ISTA-DASLab's kquants, once their repo is public (they run on a Mac too)
             self.assertEqual(set(rows) - kq, {
                                 "IST-DAS-2.00bpw", "IST-DAS-2.25bpw", "ISTA-DAS-Coder", "UD-IQ1_S",
@@ -170,10 +187,18 @@ class CatalogRules(unittest.TestCase):
                                 "Cyber-Q8_0", "Cyber-IQ4_NL", "Cyber-Q6_K", "Cyber-AP-Q3_K_XL",
                                 "Q2_0", "IQ3_XXS", "IQ3_S", "Gyro-S", "Gyro-M", "UD-IQ1_M",
                                 "UD-Q2_0", "UD-IQ2_XS", "UD-Q2_K_XL", "UD-IQ3_XXS", "UD-Q3_K_XL", "UD-IQ4_XS-v31", "UD-Q4_K_XL", "UD-Q5_K_XL", "UD-Q6_K_XL", "UD-Q8_K_XL",
-                                "SQ-64", "SQ-96", "SQ-128",
+                                "SQ-96", "GSQ-RCO-IQ2_S", "GSQ-RCO-IQ2_S-abliterated", "UkisAI-GSQ-RCO-IQ2_S",
                                 "SQ-20", "SQ-15", "SQ-10", "GSQ-RCO-IQ3_S", "GSQ-RCO-IQ3_XXS", "GSQ-RCO-IQ3_XXS-abliterated",
                                 "GSQ-RCO-Q4_K_S-abliterated", "UkisAI-GSQ-RCO-IQ3_XXS", "UkisAI-GSQ-RCO-IQ3_S",
                                 "Compact", "Balanced", "Ultra", "UD-IQ4_XS", "UD-Q4_K_M"})   # 0.2.26: Qwen4-35B-A3B's tiers and its UD-IQ4_XS (released); UD-Q4_K_M (#7902) as UD-Q4_K_XL; Unsloth's sets + Hy4-Flash + Inkling-2-Mini's offered builds on Mac (UD-Q4_K_XL is both Qwen's Unsloth size and Inkling's); the other Inkling quants are not offered
+            # Keep the expected Mac catalog synced with current offered families (no hidden C1 builds should appear).
+            for hidden_c1 in ("UD-IQ1_S", "UD-IQ1_M", "UD-IQ2_XXS", "UD-IQ2_XS", "UD-IQ2_S", "UD-IQ2_M",
+                              "UD-Q2_K_XL", "UD-IQ3_S", "UD-Q3_K_XL", "UD-IQ4_NL", "UD-Q4_K_S",
+                              "UD-Q5_K_S", "UD-Q5_K_M", "UD-Q6_K", "Q8_0"):
+                if hidden_c1 in rows:
+                    self.assertNotEqual(rows[hidden_c1].family, "qwen4-35b-a3b")
+            for core in ("Q2_0", "IQ3_XXS", "IQ3_S", "Gyro-S", "Gyro-M", "Compact", "Balanced", "Ultra", "UD-IQ4_XS", "UD-Q4_K_XL", "UD-Q4_K_M"):
+                self.assertIn(core, rows)
             self.assertLessEqual(kq, set(rows))
             self.assertEqual([r.model for r in rows.values() if r.recommended], ["Q2_0"])
             for name in ("IST-DAS-2.00bpw", "IST-DAS-2.25bpw"):            # a 32 GB Mac: said plainly (mostly read from the SSD), never refused
@@ -387,6 +412,19 @@ class RunConfig(unittest.TestCase):
         self.assertIn("--kv-grow", args)
         self.assertEqual(cfg["env"], {"STRATA_PIN_BY_NEED": "1"})
         self.assertEqual(self.BASE["args"][-1], "auto")               # the installed config is never edited
+
+    def test_picture_budget_changes_the_launch_copy_and_keeps_other_reader_settings(self):
+        vision = {"exe": "strata-vision", "mmproj": "reader.gguf", "model": "model.gguf", "gpu": False, "max_tokens": 300}
+        base = {"exe": "component:strata-q4-lite", "arch": "qwen4exp_q4_lite", "model_name": "qwen4-35b-a3b-ud-q4_k_xl",
+                "args": ["--native", "m.gguf", "--max-context", "32768"], "port": 8095, "env": {}, "vision": vision}
+        s = S.LaunchSettings(family="qwen4-35b-a3b", vision="cpu", vision_tokens=1024)
+        cfg = derive_config(base, s, bool_flags=frozenset())
+        self.assertEqual(cfg["vision"], {**vision, "max_tokens": 1024})
+        self.assertEqual(base["vision"]["max_tokens"], 300)
+        self.assertEqual(derive_config(base, s.copy(vision_tokens=None), bool_flags=frozenset())["vision"], vision)
+        self.assertNotIn("vision", derive_config(base, s.copy(vision="off"), bool_flags=frozenset()))
+        no_vis = {k: v for k, v in base.items() if k != "vision"}
+        self.assertNotIn("vision", derive_config(no_vis, s, bool_flags=frozenset()))
 
     def test_mtp_off_leaves_the_draft_layer_out_of_this_launch_only(self):
         base = {**self.BASE, "args": [*self.BASE["args"], "--spec", "4", "--spec-min-p", "0.5", "--mtp", "/m/rt"]}
@@ -1154,6 +1192,23 @@ class FlagsCommand(unittest.TestCase):
         self.assertIn("launch", out)
         self.assertIn("connect", out)
 
+    def test_picture_budget_is_optional_and_reaches_setup_from_a_saved_preset(self):
+        plain = self.plan("--model", "iq3_xxs")
+        self.assertNotIn("vision_tokens", plain["settings"])
+        self.assertNotIn("--vision-tokens", plain["flags"])
+        chosen = self.plan("--model", "iq3_xxs", "--vision", "cpu", "--vision-tokens", "1024")
+        self.assertEqual(chosen["settings"]["vision_tokens"], 1024)
+        self.assertIn("--vision-tokens 1024", chosen["flags"])
+        preset = store.save(S.LaunchSettings.from_dict(chosen["settings"]), "Pictures")
+        self.assertEqual(self.plan("--preset", preset.name)["settings"]["vision_tokens"], 1024)
+        args = Runner(store.load(preset.name), catalog=catalog(HW_12)).setup_args()
+        self.assertEqual(args[args.index("--vision-tokens") + 1], "1024")
+        for value in ("0", "-1", "1.5", "text"):
+            with self.subTest(value=value):
+                code, _, err = run_cli(["launch", "--plan", "--vision-tokens", value])
+                self.assertEqual(code, 2)
+                self.assertIn("positive number of image tokens", err)
+
     def test_mtp_flag_is_listed_planned_and_copyable(self):
         code, out, err = run_cli(["launch", "--help"])
         self.assertIn("--mtp", out)
@@ -1680,6 +1735,27 @@ class ConnectCommand(unittest.TestCase):
         h = harness.find(name)
         t = harness.target(kw.get("url", "http://127.0.0.1:18900"), kw.get("key"), "qwen3.8-flash-next-q2_0", kw.get("context", 32768))
         return harness.render(h, t)
+
+    def test_opencode_uses_health_to_advertise_image_input(self):
+        from strata_cli.client import Endpoint
+
+        health = {"service": "strata", "model": "m1", "images": True}
+        for reply, expected in (
+            (health, ["text", "image"]),
+            ({**health, "images": False}, ["text"]),
+            ({**health, "model": "other"}, ["text"]),
+            ({**health, "service": "other"}, ["text"]),
+        ):
+            with self.subTest(reply=reply):
+                with mock.patch.object(Endpoint, "get", autospec=True, return_value=reply) as get:
+                    code, out, err = run_cli(["connect", "opencode", "--output", "json", "--model", "m1",
+                                              "--url", "http://127.0.0.1:8123/v1", "--key", "sk-local"])
+                self.assertEqual(code, 0, err)
+                endpoint, path = get.call_args.args
+                self.assertEqual((endpoint.base_url, path), ("http://127.0.0.1:8123", "/health"))
+                self.assertIsNone(endpoint.credential)
+                model = json.loads(json.loads(out)["files"][0]["text"])["providers"]["strata"]["models"]["m1"]
+                self.assertEqual(model["capabilities"]["input"], expected)
 
     def test_all_nine_are_tested_configs(self):
         self.assertEqual([h.id for h in harness.HARNESSES],

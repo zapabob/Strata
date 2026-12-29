@@ -11,6 +11,30 @@ from strata_control import hf_discovery
 
 
 class HubDownloadTests(unittest.TestCase):
+    def test_hub_command_checks_permission_before_metadata_and_preserves_ownership(self):
+        from unittest import mock
+        from strata_cli import downloads_cmd
+        from strata_control import acquisition, download_service
+        args = SimpleNamespace(downloads_command="hub", output="json", repo="acme/M", revision="c" * 40,
+                               file="M-Q4_K.gguf", dest="fixture", owner_pid=919)
+        files = [{"name": args.file}]
+        with mock.patch.object(hf_discovery, "download_files", return_value=files) as plan, \
+             mock.patch.object(download_service, "add", return_value={"title": "M"}) as add:
+            with acquisition.forbidden(), redirect_stdout(io.StringIO()) as refusal:
+                self.assertEqual(downloads_cmd.run(args), 5)
+            self.assertFalse(json.loads(refusal.getvalue())["ok"])
+            plan.assert_not_called()
+            add.assert_not_called()
+            with redirect_stdout(io.StringIO()) as success:
+                self.assertEqual(downloads_cmd.run(args), 0)
+            self.assertTrue(json.loads(success.getvalue())["ok"])
+            plan.assert_called_once_with(args.repo, args.revision, args.file, args.dest)
+            add.assert_called_once_with("acme/M · Q4_K", files, family="hf-gguf", model=args.repo, owner_pid=919)
+
+    def test_reserved_folder_is_not_a_hub_source(self):
+        with self.assertRaises(ValueError):
+            hf_discovery.resolve_gguf("org/M", "c" * 40, "CON/M-Q2_K.gguf")
+
     def test_pinned_shards(self):
         from strata_control.download_files import urls_for
         repo, revision = "org/Uncensored", "c" * 40

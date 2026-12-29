@@ -133,7 +133,8 @@ export function buildArgs({ modelPath, config, hardware, port = state.port }) {
 
   // GPU offload — on unified memory "all layers" is the right default.
   const split = String(params.get('gpu.layers') ?? 'Automatic');
-  const ngl = split === 'CPU only' ? 0 : split === 'Quarter' ? Math.max(1, Math.round(Number(config.layerCount ?? 48) / 4)) : split === 'Half' ? Math.max(1, Math.round(Number(config.layerCount ?? 48) / 2)) : 999;
+  if (split === 'CPU only') throw new Error('Local inference requires a GPU. Enable GPU layers.');
+  const ngl = split === 'Quarter' ? Math.max(1, Math.round(Number(config.layerCount ?? 48) / 4)) : split === 'Half' ? Math.max(1, Math.round(Number(config.layerCount ?? 48) / 2)) : 999;
   args.push('-ngl', String(ngl));
   const cpuMoeLayers = params.get('gpu.cpuMoeLayers') ?? 0;
   if (!Number.isInteger(cpuMoeLayers) || cpuMoeLayers < 0 || cpuMoeLayers > 256) throw new Error('MoE layers in CPU memory must be a whole number from 0 to 256.');
@@ -271,6 +272,7 @@ async function readContextCapacity(port, modelPath, key) {
 /** Validate a selected runtime before an already loaded model is stopped. */
 export async function preflight({config,modelPath}) {
   const backend=localBackendChoice(config?.expert);
+  if (backend === 'NativeOnly') throw new Error('Strata runs models on its own engine only.');
   if(!isLocalBackend(backend))throw new Error('Strata runs models on its own engine. Select a verified llama-server adapter explicitly.');
   const binary=await resolveBinary({backend,updateState:false});
   if(!binary)throw new Error(`No ${backend==='Automatic'?'llama-server':backend} runtime found. Install the matching local runtime first.`);

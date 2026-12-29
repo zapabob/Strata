@@ -286,18 +286,13 @@ private:
         const TensorInfo* t = model_.find(name, &shard);
         if (!t || t->shape.empty()) return {};
         RawTensorView v;
-        v.qtype = static_cast<int32_t>(t->type);
-        v.cols = static_cast<int64_t>(t->shape[0]);
-        if (t->shape.size() == 3) {
-            v.rows = static_cast<int64_t>(t->shape[1]);
-            v.n_slices = static_cast<int64_t>(t->shape[2]);
-        } else {
-            v.rows = 1;
-            for (size_t i = 1; i < t->shape.size(); ++i) v.rows *= static_cast<int64_t>(t->shape[i]);
-            v.n_slices = 1;
-        }
-        v.row_bytes = strata_cpu_quant_row_bytes(v.qtype, v.cols);
-        v.slice_bytes = static_cast<size_t>(v.rows) * v.row_bytes;
+        const auto layout = hakua::MatrixLayout::checked(t->type, t->shape);
+        v.qtype = layout.type;
+        v.cols = layout.columns;
+        v.rows = layout.rows;
+        v.n_slices = layout.slices;
+        v.row_bytes = layout.row_bytes;
+        v.slice_bytes = layout.slice_bytes;
         v.data = model_.shard(shard).tensor_data(*t);
         return v;
     }
@@ -554,6 +549,8 @@ private:
     }
 
     void gemv_slice(const RawTensorView& W, int64_t slice, const float* x, float* y, const float* bias) const {
+        if (slice < 0 || slice >= W.n_slices || !W.slice_bytes || !W.data)
+            throw std::runtime_error("universal_gguf: invalid CPU matrix slice");
         const uint8_t* base = W.slice_ptr(slice);
         const int64_t rows = W.rows;
         const int64_t cols = W.cols;
@@ -561,6 +558,12 @@ private:
         const int qt = W.qtype;
 
         if (n_threads_ <= 1 || rows < 64) {
+            if (!bias) {
+                if (!hakua_gemv_f32(qt, base, W.slice_bytes, x, static_cast<size_t>(cols),
+                                    y, static_cast<size_t>(rows)))
+                    throw std::runtime_error("universal_gguf: invalid CPU GEMV matrix");
+                return;
+            }
             for (int64_t r = 0; r < rows; ++r) {
                 float v = strata_cpu_vec_dot_q(qt, base + static_cast<size_t>(r) * rb, x, cols);
                 y[r] = bias ? (v + bias[r]) : v;

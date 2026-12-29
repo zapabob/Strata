@@ -13,10 +13,14 @@ import os
 from pathlib import Path
 from typing import Any
 
+from strata_control.hf_files import HF_ORIGIN
+
 ENGRAM_DTYPES = ("off", "bf16", "q8", "hf-q8")
 UNSLOTH_ENGRAM_Q8_FILENAME = "DeepSeek-V4.1-Flash-1214-engram-Q8_0.gguf_file"
+# Public metadata only. The engine receives the fixed source selector and
+# never an arbitrary URL supplied by a profile or the environment.
 UNSLOTH_ENGRAM_Q8_URL = (
-    "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1214-GGUF/resolve/d84dcdef7b153330554f89c54070152486b12b8f/"
+    f"{HF_ORIGIN}/unsloth/DeepSeek-V4.1-Flash-1214-GGUF/resolve/d84dcdef7b153330554f89c54070152486b12b8f/"
     "engram/DeepSeek-V4.1-Flash-1214-engram-Q8_0.gguf_file"
 )
 # Exact verified GGUF v3 offsets inside DeepSeek-V4.1-Flash-1214-engram-Q8_0.gguf_file

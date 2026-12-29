@@ -411,7 +411,7 @@ class TerminalAndApp(Base):
         s._hardware = lambda: {"os": "TestOS 1", "ram_gb": ram, "cpu": {"name": "Fake CPU", "cores": 12, "avx2": True, "avx512": False},
                                "gpus": [{"index": 0, "name": "NVIDIA GeForce RTX 5070", "vram_gb": 11.9, "arch": "120", "vendor": "nvidia",
                                          "problem": None, "usable": True}]}
-        return s, s.model_table({"ram_gb": ram, "gpus": [{"index": 0, "name": "x", "vram_gb": 12.0, "usable": True}]})
+        return s, s.model_table({"ram_gb": ram, "gpus": [{"index": 0, "name": "x", "vram_gb": 12.0, "vendor": "nvidia", "usable": True}]})
 
     @contextlib.contextmanager
     def ling32_released(self, released):
@@ -448,16 +448,14 @@ class TerminalAndApp(Base):
         # released (0.2.25): Ling-3.2-Air is in every list, after Hy4-Flash and Inkling
         with self.ling32_released(True):
             s, rows = self.table()
-        self._assert_table_without_feed(s, rows)
+            self.assertIn("ling-3.2-air", [r["family"] for r in rows])
+            self._assert_table_without_feed(s, rows)
 
     def test_without_a_list_and_with_ling_unreleased_the_table_is_without_it(self):
         with self.ling32_released(False):
             s, rows = self.table()
-        self.assertNotIn("ling-3.2-air", [r["family"] for r in rows])
-        setup = s.setup_module()
-        self.assertEqual(getattr(setup, "FEED_UNAVAILABLE", None) or {}, {})
-        self.assertFalse(getattr(setup, "FEED_MODELS", None))
-        self.assertTrue(all("feed" not in r for r in rows))
+            self.assertNotIn("ling-3.2-air", [r["family"] for r in rows])
+            self._assert_table_without_feed(s, rows)
 
     def test_a_cached_list_adds_its_sizes_after_the_built_in_ones_and_hides_what_cannot_run(self):
         feed_models.load(self.signed_feed("f", 7, [flash_next(), flash_next(id="later-one", family="qwen5new")]), trusted={

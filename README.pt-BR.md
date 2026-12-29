@@ -35,6 +35,8 @@ O decodificador Universal compilado com CMake lê **37 formatos de armazenamento
 
 Um decodificador FP64 independente verifica amostras dos pesos armazenados. Esse teste não mede a diferença em relação aos pesos originais. A inferência também requer suporte à arquitetura e às transformações do modelo. Modelos Gyro ou Prism que exigem rotação das ativações precisam de um motor específico compatível.
 
+Com as mudanças do [Strata 0.2.45](https://github.com/Niko1221/Strata/releases/tag/v0.2.45), você pode exportar os resultados dos testes de desempenho em PNG. No mecanismo integrado, use `--tp 0` para dividir o Muse-Glimmer por camadas. A [comparação com o Strata e FP64](engine/tests/muse_glimmer/strata_oracle/README.md) cobre o código C11, C++20 e CUDA 13.5 do Hakua em 37 formatos com FP64 e em 26 com a versão do Strata para CPU.
+
 [Formatos e limites](engine/src/universal_gguf/ORACLE_LAYERS.md) · [Reproduzir a verificação FP64](engine/tests/muse_glimmer/FP64_AUDIT.md)
 
 ## Terminal

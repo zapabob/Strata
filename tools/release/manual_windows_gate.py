@@ -176,6 +176,8 @@ def verify(stage: Path, pin: str, payloads: tuple[str, ...] = PAYLOADS, *, requi
 
 ROOT = Path(__file__).absolute().parents[2]
 SHELL = 'strata-desktop.exe'
+CARDS_EXE = 'cards/strata-cards.exe'
+WINDOWS_HELPERS = ('control/python/python.exe', 'node/node.exe', CARDS_EXE)
 # verifyControlData in app/host/scripts/release-integrity.mjs pins this non-model projection.
 VECTOR = 'control/data/experimental-speed-projection/Qwen3.8-Flash-Next-experimental-speed-projection.gguf'
 VECTOR_SHA256 = 'ef0724c5b79297e481017be85769832bc26eb220c984ecba2b0e1b0c8426312b'
@@ -184,7 +186,7 @@ RESOURCES = {
     '../../host/dist': 'host/dist', '../../host/server': 'host/server',
     '../../host/package.json': 'host/package.json', '../../host/hakua-chatbot.enabled': 'host/hakua-chatbot.enabled',
     'resources/node': 'node', 'resources/control': 'control', 'resources/harness': 'harness',
-    'resources/notices': 'notices',
+    'resources/notices': 'notices', 'resources/cards': 'cards',
 }
 
 
@@ -262,7 +264,7 @@ def source_inventory(tauri: Path, release: Path) -> dict[str, Path]:
             for name, path in inventory(source, target + '/').items():
                 result[f'{target}/{name}'] = path
     required = {'host/server/index.mjs', 'host/dist/index.html', 'control/VERSION', 'control/strata.py',
-                'control/python/python.exe', 'node/node.exe', 'harness/BUNDLE.json', 'notices/NOTICES.json'}
+                *WINDOWS_HELPERS, 'harness/BUNDLE.json', 'notices/NOTICES.json'}
     if not required.issubset(result):
         raise ValueError(f'missing application resources: {sorted(required - result.keys())}')
     return result
@@ -709,10 +711,24 @@ def verify_cli(archive: zipfile.ZipFile, files: dict[str, zipfile.ZipInfo], vers
         raise ValueError('wrong Windows CLI bundle')
 
 
+def check_card_renderer(stream: BinaryIO, size: int) -> None:
+    """The independently versioned Rust renderer must be an x64 PE. The release build pins its bytes."""
+    dos = stream.read(64)
+    if len(dos) != 64 or dos[:2] != b'MZ':
+        raise ValueError('invalid Windows card renderer')
+    offset = struct.unpack_from('<I', dos, 60)[0]
+    if not 64 <= offset <= size - 26:
+        raise ValueError('truncated Windows card renderer')
+    stream.seek(offset)
+    header = stream.read(26)
+    if header[:6] != b'PE\0\0\x64\x86' or header[24:26] != b'\x0b\x02':
+        raise ValueError('expected an x64 Windows card renderer')
+
+
 def verify_portable(archive_path: Path, version: str, *, require_cli: bool = False) -> None:
     with open_input(archive_path) as src, zipfile.ZipFile(src) as archive:
         files = zip_members(archive, portable=True)
-        required = {SHELL, 'control/python/python.exe', 'node/node.exe', 'host/package.json',
+        required = {SHELL, *WINDOWS_HELPERS, 'host/package.json',
                     'host/dist/index.html', 'host/server/index.mjs', 'control/VERSION'}
         if not required.issubset(files) or any(name.casefold().startswith('components/') for name in files):
             raise ValueError('portable app is incomplete or contains embedded components')
@@ -723,9 +739,11 @@ def verify_portable(archive_path: Path, version: str, *, require_cli: bool = Fal
             raise ValueError('portable application version differs')
         with archive.open(SHELL) as shell:
             check_pe_version(shell, version)
-        for name in ('control/python/python.exe', 'node/node.exe'):
+        for name in WINDOWS_HELPERS:
             with archive.open(name) as member:
-                if member.read(2) != b'MZ':
+                if name == CARDS_EXE:
+                    check_card_renderer(member, files[name].file_size)
+                elif member.read(2) != b'MZ':
                     raise ValueError('invalid portable executable')
         if VECTOR in files and hashlib.sha256(archive.read(VECTOR)).hexdigest() != VECTOR_SHA256:
             raise ValueError('unapproved portable projection')

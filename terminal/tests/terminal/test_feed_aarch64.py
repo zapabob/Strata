@@ -177,6 +177,39 @@ class ReadsTheRightFile(unittest.TestCase):
         with host("linux-x86_64"):
             self.assertEqual(feedmod.fetch(str(folder / ARM), self.trusted).sequence, 116)
 
+    def test_fork_404_prefers_configured_mirror_and_guards_the_final_fallback(self):
+        self.write(self.dir, ARM, 116)
+        mirror = "https://mirror.example.invalid/" + ARM
+        fork, upstream = (base + "/" + ARM for base in (RELEASE, LEGACY_RELEASE))
+        missing = {fork}
+        asked = []
+
+        def read_small(location, **kw):
+            asked.append(location)
+            if location in missing:
+                raise feedmod.transfer.TransferError(f"the update server answered 404 for {location}")
+            return (self.dir / location.rsplit("/", 1)[-1]).read_bytes()
+
+        with host("linux-aarch64"), mock.patch.object(feedmod.transfer, "read_small", side_effect=read_small):
+            feed = feedmod.fetch(RELEASE, self.trusted, mirrors=(mirror,))
+            self.assertEqual(asked, [fork, mirror, mirror + ".sig"])
+            self.assertEqual(feed.mirrors, (fork,))
+            missing.add(mirror)
+            asked.clear()
+            feed = feedmod.fetch(RELEASE, self.trusted, mirrors=(mirror,))
+            self.assertEqual(asked, [fork, mirror, upstream, upstream + ".sig"])
+            self.assertEqual(feed.source, upstream)
+            self.assertEqual(feed.sequence, 116)
+            with self.assertRaises(feedmod.FeedError):
+                feedmod.fetch(RELEASE, self.trusted, last_sequence=117)
+            # A bad signature on the primary must not cause an implicit retry.
+            missing.clear()
+            asked.clear()
+            (self.dir / (ARM + ".sig")).write_bytes(b"invalid signature")
+            with self.assertRaises(feedmod.FeedError):
+                feedmod.fetch(RELEASE, self.trusted)
+            self.assertEqual(asked, [fork, fork + ".sig"])
+
     def test_a_release_address_asks_for_the_machines_file(self):
         asked = []
 

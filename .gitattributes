@@ -65,3 +65,8 @@ docs/data/hakua-v*.SHA256SUMS text eol=lf
 # Keep the teacher passage and the generated benchmark files byte-for-byte reproducible.
 docs/muse-ppl-ja-20261222.txt -text
 docs/bench-results/muse-20261222/** -text
+
+# NOTICES.json binds the exact files shipped by third-party providers.
+app/desktop/src-tauri/resources/notices/** -text whitespace=cr-at-eol
+app/cards/licenses/** -text
+tools/packaging/hakua-third-party-notices.md text eol=lf

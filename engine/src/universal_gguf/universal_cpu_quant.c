@@ -703,3 +703,17 @@ float strata_cpu_vec_dot_q(int qtype, const void* w_row, const float* x, int64_t
     }
     return (float)sum;
 }
+
+// Validate the entire byte range before modifying even the first output.
+// raw_bytes describes this exact matrix, not the allocation containing it.
+int hakua_gemv_f32(int qtype, const void* raw, size_t raw_bytes,
+                   const float* x, size_t columns, float* y, size_t rows) {
+    if (!raw || !x || !y || !rows || !columns || columns > SIZE_MAX / sizeof(float) ||
+        rows > SIZE_MAX / sizeof(float) || raw_bytes % rows) return 0;
+    const size_t step = strata_cpu_quant_row_bytes(qtype, (int64_t)columns);
+    if (!step || raw_bytes / rows != step) return 0;
+    const uint8_t* p = (const uint8_t*)raw;
+    for (size_t r = 0; r < rows; ++r)
+        y[r] = strata_cpu_vec_dot_q(qtype, p + r * step, x, (int64_t)columns);
+    return 1;
+}

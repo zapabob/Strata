@@ -70,3 +70,9 @@ test('native conversation parking belongs to the selected model',()=>{
  assert.equal(disabled.memoryGb,0);
  assert.equal(disabled.budgetGb,0);
 });
+
+test('a held engine is named on the Monitor, a missed reading waits for the next one',()=>{
+ const label=more=>nativeMonitorData({instances:[{...instance,status:'ready',phase:'unavailable',...more}],hardware:{gpus:[{index:0}]}},inventory).phaseLabel;
+ assert.match(label({held:true}),/engine stopped several times/);assert.match(label({metrics:null}),/Waiting for engine telemetry/);
+ assert.equal(label({metrics:instance.metrics}),'Status unavailable');
+});

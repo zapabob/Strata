@@ -2,14 +2,16 @@ import {waitForFixtureHost} from './helpers/wait-for-fixture-host.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { removeDir, stopChild } from './helpers/scratch.mjs';
 import { EventEmitter } from 'node:events';
 import { createAppUi, openInBrowser, startOpener, APP_UPDATE_UNAVAILABLE, BROWSER_UPDATE_MESSAGE } from '../server/app-ui.mjs';
 import { checkComponentUpdates } from '../server/updates.mjs';
+import { stopAndRemove } from './helpers/stop-host.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const delay = ms => new Promise(r => setTimeout(r, ms));
@@ -106,14 +108,15 @@ async function startHost(extraEnv) {
     cwd: root, stdio: 'ignore',
     env: { ...process.env, STRATA_HOME: home, STRATA_DIST: dist, STRATA_MODELS_DIR: join(home, 'models'), STRATA_PORT: String(port), STRATA_SHARE_PORT: String(await freePort()), STRATA_TUNNEL_PORT: String(await freePort()), STRATA_NO_ACQUIRE: '1', STRATA_NO_BUNDLED_ENGINE: '1', ...extraEnv },
   });
+  const exited = new Promise(resolve => host.on('exit', code => resolve(code)));
   try {
     await waitForFixtureHost(host, port);
-  } catch (error) {
-    if (host.exitCode === null && !host.signalCode) host.kill();
-    await rm(home, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
-    throw error;
+  } catch (err) {
+    host.kill('SIGKILL');
+    await exited.catch(() => {});
+    await removeDir(home);
+    throw err;
   }
-  const exited = new Promise(resolve => host.on('exit', code => resolve(code)));
   return { port, host, exited, home, base: `http://127.0.0.1:${port}` };
 }
 
@@ -148,8 +151,8 @@ test('browser-mode host over HTTP: mode, Quit needs the client header, then the 
     const other = Object.values(networkInterfaces()).flat().find(i => i && !i.internal && i.family === 'IPv4');
     if (other) await assert.rejects(fetch(`http://${other.address}:${port}/api/health`, { signal: AbortSignal.timeout(2000) }));
     assert.equal((await fetch(`${base}/api/app/quit`, { method: 'POST', headers: { 'x-strata-client': 'ui' } })).status, 202);
-    assert.equal(await Promise.race([exited, delay(30000).then(() => 'still running')]), 0);
-  } finally { host.kill(); await rm(home, { recursive: true, force: true }); }
+    assert.equal(await Promise.race([exited, new Promise(r => setTimeout(r, 30_000, 'still running').unref())]), 0);
+  } finally { await stopAndRemove(host, home); }
 });
 
 test('window-mode host over HTTP: Quit is refused; the shell (with its secret) registers the bridge and can move the host to browser mode', async () => {
@@ -164,5 +167,38 @@ test('window-mode host over HTTP: Quit is refused; the shell (with its secret) r
     const moved = await (await as({ mode: 'browser', reason: 'window-failed', open: false })).json();
     assert.equal(moved.mode, 'browser');
     assert.equal((await (await fetch(`${base}/api/app/mode`)).json()).reason, 'window-failed');
-  } finally { host.kill(); await rm(home, { recursive: true, force: true }); }
+  } finally { await stopAndRemove(host, home); }
+});
+
+test('the manual Host refuses both app update routes and preserves the guarded engine API', async () => {
+  const { host, home, base } = await startHost({
+    STRATA_UI_MODE: 'window', STRATA_DISTRIBUTION_PROFILE: 'unsigned-manual', STRATA_FORCE_DEMO: '1',
+  });
+  try {
+    const page = await (await fetch(base + '/')).text();
+    const token = /<meta name="strata-token" content="([^"]+)">/.exec(page)?.[1];
+    assert.ok(token);
+    const post = (path, body) => fetch(base + path, {
+      method: 'POST', headers: { origin: base, 'content-type': 'application/json', 'x-strata-token': token },
+      body: JSON.stringify(body),
+    });
+    for (const [path, body] of [['/api/updates/stage', { id: 'stale' }],
+      ['/api/native/operations', { kind: 'update-strata', args: { reviewId: 'stale' } }]]) {
+      const response = await post(path, body);
+      assert.equal(response.status, 409);
+      assert.match(await response.text(), /manual app update/);
+    }
+    const reset = await post('/api/engine/reset', {});
+    assert.equal(reset.status, 200);
+    assert.equal((await reset.json()).beginner.priority, 'balanced');
+    const exported = await fetch(base + '/api/engine/export', { headers: { origin: base, 'x-strata-token': token } });
+    assert.equal(exported.status, 200);
+    const config = await exported.json();
+    assert.equal(config.schema, 'strata.engine/1');
+    assert.equal(config.serving, undefined);
+    assert.equal((await post('/api/engine/stop', { expectedId: 'not-loaded' })).status, 409);
+    const stopped = await post('/api/engine/stop', {});
+    assert.equal(stopped.status, 200);
+    assert.equal((await stopped.json()).running, false);
+  } finally { await stopAndRemove(host, home); }
 });

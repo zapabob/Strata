@@ -7,8 +7,11 @@ import { join, basename } from 'node:path';
 import { tmpdir } from 'node:os';
 import { bundledPython, controlEnvironment, createControl, findControl, runCli, updatedControlDirectory } from '../server/control-runtime.mjs';
 import { checkComponentUpdates, engineFirstRun } from '../server/updates.mjs';
+import { manualDistribution } from '../server/distribution.mjs';
+import { createAppUi } from '../server/app-ui.mjs';
 import { createAppUpdater } from '../server/app-updater.mjs';
 import { createNativeControl } from '../server/native-control.mjs';
+import { packagedGpu } from './helpers/packaged-gpu.mjs';
 
 const isWin = process.platform === 'win32';
 
@@ -91,13 +94,15 @@ test('a slow installed-model scan is allowed to finish before the picker is told
     control: { dir: '/c', python: '/p', cli: '/c/strata.py' }, env: {},
     run: async (args, options) => {
       seen.push({ args, timeoutMs: options.timeoutMs });
+      if (seen.length === 1) throw Object.assign(new Error('Slow scan'), { code: 'control_timeout' });
       return { code: 0, json: { ok: true, models: [{ model: 'q38-dense-x' }] }, text: '{}', stderr: '' };
     },
   });
   const result = await control.installedModels({ installDir: '/models' });
   assert.deepEqual(result.models, [{ model: 'q38-dense-x' }]);
   assert.deepEqual(seen[0].args.slice(0, 3), ['models', 'list', '--installed']);
-  assert.equal(seen[0].timeoutMs, 180_000);
+  assert.deepEqual(seen.map(call => call.timeoutMs), [120_000, 180_000]);
+  assert.deepEqual(seen[1].args, seen[0].args);
 });
 
 test('createControl: the update calls ask the explicit commands; a failed step carries its message and exit code', async () => {
@@ -191,7 +196,10 @@ test('the Settings update check maps the feed to the existing result shape', asy
   result = await checkComponentUpdates({ control: make(report()), appUpdater, appVersion: '0.1.0' });
   assert.equal(result.strata.status, 'available');
   assert.equal(result.strata.latestVersion, '0.2.0');
-  assert.match(result.strata.message, /new version of Strata is available\. Faster starts/);
+  assert.match(result.strata.message, /new version of Strata is available/);
+  assert.doesNotMatch(result.strata.message, /Faster starts/);
+  assert.equal(result.strata.review.notes, 'Faster starts.');
+  assert.equal(result.strata.review.signed, false);
 });
 
 test('Settings offers one engine update for the installed model engines Control can update', async () => {
@@ -316,7 +324,7 @@ function fixture({ withApp = false, update, appInstall, targetVersion = '0.2.0' 
     check: async () => ({ available: true, version: targetVersion }),
     install: appInstall ?? (async ({ onProgress }) => { calls.push(['app-install']); onProgress({ downloaded: 50, total: 100 }); return { state: 'done' }; }),
   } : null;
-  const native = createNativeControl({ control, appUpdater, appDirectory: install, directory: data, spawnProcess: (command, args, options) => { if (args?.includes('presets')) return fakeSpawn([{}], 0)(command, args, options); if (!args?.some(a => String(a).endsWith('strata_mcp.py'))) spawned.push([command, args, options]); throw new Error('no process but the installer tool (Control strata_mcp.py, absent in this fixture) may be started by the host in packaged mode'); }, fetcher: async () => Response.json({}), requests: () => [] });
+  const native = createNativeControl({ control, appUpdater, directory: data, ...packagedGpu({ unexpected: spawned }), fetcher: async () => Response.json({}), requests: () => [] });
   return { native, calls, spawned, data, install, control, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 const finish = async (native, id) => { for (let i = 0; i < 400; i++) { const job = native.state().jobs.find(j => j.id === id); if (job.state !== 'running') return job; await new Promise(r => setTimeout(r, 10)); } throw new Error('job did not finish'); };
@@ -339,6 +347,35 @@ test('packaged: "Update engine" runs the explicit component update, shows its pr
     const back = await finish(f.native, f.native.operation('rollback', {}).id);
     assert.equal(back.state, 'done', back.error);
     assert.match(back.summary, /previous engine is back/);
+  } finally { await f.native.close(); f.cleanup(); }
+});
+
+test('unsigned-manual never admits an app or Control update, including legacy and reviewed jobs', async t => {
+  const key = 'STRATA_DISTRIBUTION_PROFILE', original = process.env[key];
+  t.after(() => { if (original === undefined) delete process.env[key]; else process.env[key] = original; });
+  process.env[key] = 'unsigned-manual';
+  assert.equal(manualDistribution({ STRATA_PACKAGED: '1', STRATA_NATIVE_ONLY: '1' }), true);
+  assert.equal(manualDistribution({ STRATA_PACKAGED: '1', STRATA_NATIVE_ONLY: '1', [key]: 'signed' }), true);
+  assert.equal(manualDistribution({ STRATA_PACKAGED: '1' }), false);
+  let checks = 0;
+  const appUpdater = { check: async () => { checks++; return { available: true, version: '9.9.9' }; } };
+  const shell = createAppUi({ env: { STRATA_UI_MODE: 'window', [key]: 'unsigned-manual' }, createUpdater: () => appUpdater });
+  assert.equal(shell.updater, null);
+  const offer = { status: 'available', offered: '9.9.9' };
+  const control = { updateCheck: async () => ({ app: offer, control: offer, engine: { status: 'current' } }) };
+  const result = await checkComponentUpdates({ control, appUpdater, appVersion: '0.2.45' });
+  assert.equal(checks, 0);
+  assert.equal(result.strata.canInstall, false);
+  assert.equal(result.strata.review, undefined);
+  assert.equal(result.strata.releaseUrl, 'https://github.com/zapabob/Strata/releases/latest');
+  assert.match(result.strata.message, /manual app update/);
+  const f = fixture({ withApp: true });
+  try {
+    for (const args of [{}, { seamless: true, review: { component: 'app' } }]) {
+      assert.throws(() => f.native.operation('update-strata', args), /manual app update/);
+    }
+    assert.deepEqual(f.calls, []);
+    assert.equal(f.native.state().jobs.length, 0);
   } finally { await f.native.close(); f.cleanup(); }
 });
 
@@ -548,7 +585,7 @@ test('packaged: opening the app, listing models and loading one never reach the 
     const load = await finish(f.native, f.native.operation('load', { model: 'iq2_xs' }).id);
     assert.equal(load.state, 'done', load.error);
     assert.deepEqual(f.calls, [], 'no update, check or rollback call: downloads happen only when the user presses Update');
-    assert.equal(f.spawned.length, 0);
+    assert.deepEqual(f.spawned.map(([command, args]) => [command, args[0]]), []);
   } finally { await f.native.close(); f.cleanup(); }
 });
 

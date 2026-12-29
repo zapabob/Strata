@@ -109,6 +109,26 @@ def serve_dispatch(exe: str, args: list[str]) -> tuple[list[str], list[str]]:
     return ec.family_args(exe, ARCH), clean
 
 
+def slot_cache_args(args: list[str], cfg: dict, exe: str | None, *, announce: bool = True) -> list[str]:
+    """Forward run config `slot_cache_mib` (host RAM conversation KV cache, MiB; 0/absent = off) as
+    `--slot-cache-mib N` when the engine binary supports the flag (matching `inkling_kind.slot_cache_args`)."""
+    mib = cfg.get("slot_cache_mib")
+    if isinstance(mib, bool) or not isinstance(mib, int) or mib <= 0 or "--slot-cache-mib" in args:
+        return args
+    try:
+        with open(str(exe), "rb") as f:
+            known = b"--slot-cache-mib" in f.read()
+    except (OSError, TypeError):
+        known = False
+    if not known:
+        if announce:
+            print('[strata] "slot_cache_mib" is set, but this Muse Glimmer engine has no --slot-cache-mib: conversations are not parked (update Strata)', flush=True)
+        return args
+    if announce:
+        print(f"[strata] slot cache: up to {mib} MiB of RAM keep parked Muse Glimmer conversations across slot evictions", flush=True)
+    return args + ["--slot-cache-mib", str(mib)]
+
+
 def engine_args(cfg: dict, exe: str | None = None, *, announce: bool = True) -> list[str]:
     """The arguments of a Muse Glimmer start: the config's and the options the person set by hand over them, plus optional DSV4.1 Engram & QSA Indexer."""
     from strata_control import engine_component, user_args
@@ -149,6 +169,7 @@ def engine_args(cfg: dict, exe: str | None = None, *, announce: bool = True) -> 
     args = resident_args(cfg, args)
     if RESIDENT_FLAG in args and uses_muse_reader(exe or cfg.get("exe")):
         raise ValueError("Resident KV requires the image-capable strata-glimmer engine")
+    args = slot_cache_args(args, cfg, exe, announce=announce)
     return args
 
 

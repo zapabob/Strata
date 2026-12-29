@@ -35,6 +35,8 @@ Dekoder Universal zbudowany za pomocą CMake odczytuje **37 formatów zapisu ten
 
 Niezależny dekoder FP64 sprawdza próbki zapisanych wag. Ten test nie mierzy różnicy względem wag sprzed kwantyzacji. Do uruchomienia modelu potrzebny jest też silnik obsługujący jego architekturę i przekształcenia. Modele Gyro lub Prism stosujące obrót wektorów aktywacji wymagają odpowiedniego silnika specjalizowanego.
 
+Zmiany z [wersji 0.2.45 projektu Strata](https://github.com/Niko1221/Strata/releases/tag/v0.2.45) umożliwiają eksport wyników testów wydajności do PNG. W zintegrowanym silniku opcja `--tp 0` dzieli Muse-Glimmer na warstwy. W [porównaniu z implementacją Strata i FP64](engine/tests/muse_glimmer/strata_oracle/README.md) sprawdziliśmy kod Hakua w C11, C++20 i CUDA 13.5 dla 37 formatów względem FP64 i dla 26 względem wersji Strata na CPU.
+
 [Formaty i ograniczenia](engine/src/universal_gguf/ORACLE_LAYERS.md) · [Powtórzenie testu FP64](engine/tests/muse_glimmer/FP64_AUDIT.md)
 
 ## Terminal

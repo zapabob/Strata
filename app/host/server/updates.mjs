@@ -1,3 +1,5 @@
+import { manualDistribution, MANUAL_UPDATE_MESSAGE } from './distribution.mjs';
+import { releaseReview } from './update-review.mjs';
 import { OFFLINE_MESSAGE, looksOffline, plainUpdateError } from './update-messages.mjs';
 
 /** Read-only release checks. Installing/rolling back needs a managed installer. */
@@ -98,22 +100,27 @@ export async function checkComponentUpdates({ control, appUpdater = null, appVer
   } else if (engine.status === 'not-used' && shapes.length && shapes.every(row => row.status === 'current')) {
     Object.assign(engineView, { status: 'current', message: 'The engine is up to date.' });
   }
+  // A signed engine offer is independent of the application distribution.
+  // Never create a review ticket for an app or Control that cannot be installed.
+  if (manualDistribution()) {
+    const strata = { installedVersion: appVersion ?? report.control?.installed ?? control.version ?? null,
+      releaseUrl: MANUAL_RELEASE, status: 'unavailable', message: MANUAL_UPDATE_MESSAGE, canInstall: false };
+    return { checkedAt, feed: report.feed, strata, engine: engineView, serving: report.serving ?? [] };
+  }
   const control_ = report.control ?? {};
   const app = report.app ?? {};
   // The signed feed can publish a release for other platforms while keeping this app on its current version.
   const noAppRelease = app.status === 'none-for-this-pc';
   let appNew = app.status === 'available' ? app.offered : null;
   let shellApproved = false;
-  let appNotes = app.notes ?? '';
   let appCheckFailed = null;   // the shell's own (Tauri) check threw: before this, the Settings check hid it and showed only Control's text
   let appCannot = null;   // browser mode: the app window's updater is not running, so the app itself cannot be updated from here
-  let installPathWarning = null;
+  let installPathWarning = null, verdict = null;
   if (appUpdater && !noAppRelease) {
     try {
-      const verdict = await appUpdater.check();
+      verdict = await appUpdater.check();
       appNew = verdict.available ? verdict.version : null;
       shellApproved = !!appNew;
-      appNotes = verdict.notes ?? appNotes;
       installPathWarning = formatInstallPathWarning(verdict);
     } catch (error) {
       if (error?.code === 'app-update-unavailable' && appUpdater.unavailable) appCannot = appUpdater.unavailable;
@@ -123,10 +130,14 @@ export async function checkComponentUpdates({ control, appUpdater = null, appVer
   const controlNew = control_.status === 'available' ? control_.offered : null;
   const strata = { installedVersion: appVersion ?? control_.installed ?? control.version ?? null, canInstall: !!(shellApproved || controlNew) };
   const appCheckLine = "Strata couldn't check for a new version of the app itself. Try again later.";
-  if (appNew || controlNew) Object.assign(strata, { status: 'available', latestVersion: appNew ?? controlNew, message: `A new version of Strata is available.${appNotes ? ` ${appNotes}` : ''}${appNew && appCannot ? ` ${appCannot}` : ''}${appCheckFailed ? ` ${appCheckLine}` : ''}` });
+  if (appNew || controlNew) Object.assign(strata, { status: 'available', latestVersion: appNew ?? controlNew, message: `A new version of Strata is available.${appNew && appCannot ? ` ${appCannot}` : ''}${appCheckFailed ? ` ${appCheckLine}` : ''}` });
   else if (appCheckFailed) Object.assign(strata, { status: 'error', message: appCheckLine });
   else if (noAppRelease) Object.assign(strata, { status: 'no-releases', message: 'No Strata app update is listed for this platform.' });
   else Object.assign(strata, { status: 'current', message: 'Strata is up to date.' });
+  if (appNew || controlNew) {
+    strata.review = releaseReview({ verdict, control: control_, app, appVersion: strata.installedVersion, failed: appCheckFailed && !controlNew });
+    if (strata.review.target) strata.releaseUrl = strata.review.releaseUrl;
+  }
   if (appCheckFailed) strata.details = appCheckFailed;
   // Only a successful shell check may authorize an app install. Control is checked independently.
   if (appCheckFailed || (!shellApproved && appNew)) strata.releaseUrl = MANUAL_RELEASE;
@@ -179,10 +190,13 @@ export async function engineFirstRun({ control, gpus = [] }) {
   if (engine.installed) return { ...base, status: 'installed', installedVersion: engine.installed.version ?? null };
   if (engine.status === 'wrong-make') return { ...base, status: 'wrong-make', message: engine.note ?? null, reasons: engine.reasons ?? [] };
   if (engine.offered && (engine.status === 'install' || engine.status === 'available')) {
-    // A newer Strata Control in the same feed comes with the engine (an Arc user who has just installed the app needed 0.1.59.1's fix and had to find Settings > Updates; ARCFIX 0213).
+    // Surface new Control releases as a separate review. An engine download
+    // must never opt the user into a Control update.
     const ctl = report.control ?? {};
     const control = ctl.status === 'available' && ctl.offered ? { version: ctl.offered, bytes: ctl.download_bytes || 0 } : null;
-    return { ...base, status: 'offer', offer: { version: engine.offered.version, bytes: engine.download_bytes || engine.offered.size || 0, variant: engine.offered.variant ?? '', backend: engine.offered.backend ?? null }, control };
+    return { ...base, status: 'offer', offer: { version: engine.offered.version,
+      ...(engine.offered.manifest_sha256 ? { identity: engine.offered.manifest_sha256 } : {}),
+      bytes: engine.download_bytes || engine.offered.size || 0, variant: engine.offered.variant ?? '', backend: engine.offered.backend ?? null }, control };
   }
   return { ...base, status: 'none', message: engine.note ?? null, reasons: engine.reasons ?? [] };
 }

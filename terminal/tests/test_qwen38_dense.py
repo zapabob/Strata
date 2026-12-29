@@ -53,6 +53,39 @@ def test_preview_register_production_arguments(tmp_path,name,codec):
     dense.register(str(model),directory=tmp_path)
     assert json.loads(Path(saved["config"]).read_text(encoding="utf-8"))==cfg
 
+@pytest.mark.parametrize("directory", [False, True])
+def test_native_dense_cli_label_binds_the_reviewed_selection(tmp_path, directory, capsys):
+    from strata_cli import cli
+    from strata_cli.launch import custom
+
+    source = tmp_path / "incoming"
+    source.mkdir()
+    model = fixture(source / "named-dense.gguf")
+    picked = source if directory else model
+    directory = tmp_path / "configs"
+    directory.mkdir()
+    with mock.patch.object(models, "resolve_install", return_value=(directory, [])), \
+            mock.patch("urllib.request.urlopen", side_effect=AssertionError("unexpected network")):
+        args = cli.parser().parse_args(["models", "import", str(picked), "--native-dense", "--install-dir", str(directory),
+                                        "--custom-label", "  Local\nModel\u202e  ", "--output", "json"])
+        assert cli._models(args) == 0
+    result = json.loads(capsys.readouterr().out)
+    path = Path(result["config"])
+    item = custom.read_custom(path)
+    assert item["display_name"] == "Local Model"
+    assert item["base_family"] == dense.ARCH and item["base_model"] == "local"
+    assert item["source"] == str(picked.resolve())
+    assert item["cfg"]["model_name"] == model.stem
+    assert item["cfg"]["tokenizer"] == str(model.resolve())
+    assert item["bytes"] == model.stat().st_size
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="custom-label"):
+        dense.register(str(picked), directory=directory, custom_label="\n\u202e")
+    assert path.read_bytes() == before
+    assert dense.register(str(picked), directory=directory)["model"] == result["model"]
+    assert custom.read_custom(path)["display_name"] == "Local Model"
+
+
 def test_preview_accepts_9b_geometry(tmp_path):
     plan=models.plan_import(str(fixture(tmp_path/"Qwen3.5-9B-Q4_K_M.gguf",nine=True,codec=12)))
     assert not plan["issues"]

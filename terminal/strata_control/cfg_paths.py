@@ -164,6 +164,12 @@ def resolve_config(cfg: dict) -> tuple[dict, list, list]:
     return _walk(cfg, found, lost), found, [(old, "") for old, _ in lost]
 
 
+def saved_configs() -> list[Path]:
+    """Use one inventory for both standard and native DeepSeek profiles."""
+    from strata_control import dsv41_paths
+    return dsv41_paths.saved_configs()
+
+
 def repair(configs) -> tuple[list[str], list[str]]:
     """For a START: every run config in `configs` is resolved and, when a path changed, written once (atomically, nothing else changed).
     Returns (one plain line for each file changed, one plain line for each path that exists nowhere).  Never raises."""

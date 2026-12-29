@@ -73,6 +73,11 @@ def glimmer_pe(version: str, source: str, *, x64: bool = True, filename: str = '
 
 
 class BinaryIdentity(unittest.TestCase):
+    def test_manual_resource_mapping_matches_real_shell(self) -> None:
+        config = gate.load_manifest(gate.ROOT / 'app/desktop/src-tauri/tauri.conf.json')
+        self.assertEqual(config['bundle']['resources'], gate.RESOURCES)
+        self.assertEqual(gate.RESOURCES.get('resources/cards'), 'cards')
+
     def test_read_both_pe_formats_and_both_version_fields(self):
         for x64 in (False, True):
             gate.check_pe_version(io.BytesIO(versioned_pe('0.20.0', x64=x64)), '0.20.0')
@@ -247,6 +252,7 @@ class CandidateStage(unittest.TestCase):
             gate.SHELL: versioned_pe('0.13.1'), 'host/dist/index.html': b'UI', 'host/server/index.mjs': b'host',
             'host/package.json': b'{"version":"0.13.1"}', 'host/hakua-chatbot.enabled': b'',
             'node/node.exe': b'MZnode', 'control/VERSION': b'0.13.1\n', 'control/python/python.exe': b'MZpython',
+            'cards/strata-cards.exe': versioned_pe('0.1.0'),
             'control/strata.py': b'pass', 'harness/BUNDLE.json': b'{}', 'notices/NOTICES.json': b'{}',
             'harness/node_modules/example/LICENSE': b'license', 'control/python/cacert.pem': b'public',
         }
@@ -322,7 +328,7 @@ class CandidateStage(unittest.TestCase):
             self.build()
 
     def test_mismatched_installed_bytes_leave_no_stage(self):
-        for name in ('host/server/index.mjs', gate.SHELL, 'control/python/python.exe'):
+        for name in ('host/server/index.mjs', gate.SHELL, 'control/python/python.exe', 'cards/strata-cards.exe'):
             path = self.installed / name
             for body in (b'', b'changed', self.payload[name] + b'!'):
                 self.write(path, body)
@@ -339,6 +345,14 @@ class CandidateStage(unittest.TestCase):
         extra.unlink()
         (self.installed / 'node/node.exe').unlink()
         with self.assertRaisesRegex(ValueError, 'inventory'):
+            self.build()
+        self.assertFalse(self.stage.exists())
+
+    def test_card_renderer_missing_from_both_trees_stops_staging(self) -> None:
+        name = 'cards/strata-cards.exe'
+        self.source(name).unlink()
+        (self.installed / name).unlink()
+        with self.assertRaisesRegex(ValueError, 'missing application resources.*strata-cards'):
             self.build()
         self.assertFalse(self.stage.exists())
 
@@ -455,6 +469,7 @@ class AdditionalAssets(unittest.TestCase):
         with zipfile.ZipFile(self.app / self.base[1], 'x') as app:
             for name in (gate.SHELL, 'node/node.exe', 'control/python/python.exe'):
                 app.writestr(name, versioned_pe(self.version) if name == gate.SHELL else b'MZinert')
+            app.writestr('cards/strata-cards.exe', versioned_pe('0.1.0'))
             app.writestr('host/package.json', json.dumps({'version': self.version}))
             app.writestr('host/server/index.mjs', b'host')
             app.writestr('host/dist/index.html', b'UI')
@@ -596,6 +611,24 @@ class AdditionalAssets(unittest.TestCase):
         (self.output / names[2]).write_bytes((self.output / names[1]).read_bytes())
         with self.assertRaises(ValueError):
             gate.verify(self.output, self.pin_windows(names), names)
+
+    def test_portable_requires_renderer_even_with_recomputed_receipt(self) -> None:
+        names = self.stage_windows()
+        archive = self.output / names[1]
+        renderer = 'cards/strata-cards.exe'
+        with zipfile.ZipFile(archive) as app:
+            contents = {name: app.read(name) for name in app.namelist() if name != renderer}
+        malformed_offset = b'MZ' + bytes(58) + struct.pack('<I', 0xffffffff)
+        for body in (None, b'broken', b'MZ', malformed_offset, versioned_pe('0.1.0', x64=False)):
+            with self.subTest(renderer_size=None if body is None else len(body)):
+                with zipfile.ZipFile(archive, 'w') as app:
+                    for name, data in contents.items():
+                        app.writestr(name, data)
+                    if body is not None:
+                        app.writestr(renderer, body)
+                pin = self.pin_windows(names)
+                with self.assertRaisesRegex(ValueError, 'portable app is incomplete|card renderer'):
+                    gate.verify(self.output, pin, names)
 
     def test_windows_only_requires_bundled_cli(self) -> None:
         self.windows_profile()

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /** Enumerate test files explicitly so npm test works without shell glob expansion. */
-import {readdirSync,realpathSync} from 'node:fs';
+import {existsSync,readdirSync,realpathSync} from 'node:fs';
 import {spawn} from 'node:child_process';
+import {availableParallelism} from 'node:os';
 import {resolve} from 'node:path';
 import {isolatedTestEnvironment} from './test-environment.mjs';
 import {selectTestFiles} from './test-files.mjs';
@@ -15,10 +16,14 @@ import {mkdtempSync,mkdirSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+/* tools/check passes a temp folder that Python made for one user alone (mkdtemp since 3.12.4). The closed box of Windows may not enter that one, and PowerShell without a temp folder
+   runs in a crippled mode: every test of a check in the box would fail. So on Windows the user's own temp folder is used. */
+const ownTemp=process.platform==='win32'&&process.env.LOCALAPPDATA&&join(process.env.LOCALAPPDATA,'Temp');
+const temp=ownTemp&&existsSync(ownTemp)?ownTemp:tmpdir();
 // Chrome's POSIX singleton socket has a small path limit. CI's nested TMPDIR
 // leaves too little space for even a fresh browser profile; keep our private
 // suite root short while retaining the same filesystem isolation guard.
-const scratch=realpathSync(mkdtempSync(join(process.platform==='win32'?tmpdir():'/tmp','sh-')));
+const scratch=realpathSync(mkdtempSync(join(process.platform==='win32'?temp:'/tmp','sh-')));
 const testTemp=join(scratch,'tmp');mkdirSync(testTemp);
 // Default command cwd is os.homedir(); make the private profile before any
 // parallel test starts rather than relying on another fixture to create it.
@@ -36,15 +41,22 @@ delete env.STRATA_SETTINGS_FILE;
 // Acquisition policy is selected by each fixture; a packaged caller would mask mocked downloads.
 delete env.STRATA_NO_ACQUIRE;
 delete env.STRATA_PACKAGED;
+if(process.env.STRATA_REQUIRE_HARNESS==='1')env.STRATA_REQUIRE_HARNESS='1';
 /* Run from PowerShell 7 (GitHub's Windows runners), PSModulePath names PowerShell 7's module folders first and a Windows PowerShell 5.1 child
    that a test starts cannot load Get-Acl / Get-FileHash from them: keep only the folders that are not PowerShell 7's. */
 if(process.platform==='win32'&&env.PSModulePath){const ps7=p=>{const l=p.toLowerCase().replace(/\//g,'\\');return l.includes('\\powershell\\')&&!l.includes('\\windowspowershell\\');};env.PSModulePath=env.PSModulePath.split(';').filter(p=>p&&!ps7(p)).join(';');}
 const requested=process.env.STRATA_TEST_CONCURRENCY;
-const concurrency=requested===undefined?null:Number(requested);
+const concurrency=requested===undefined?Math.max(1,Math.min(12,availableParallelism()-1)):Number(requested);
 if(concurrency!==null&&(!Number.isSafeInteger(concurrency)||concurrency<1||concurrency>16))throw new Error('STRATA_TEST_CONCURRENCY must be an integer from 1 to 16');
 const requestedTimeout=process.env.STRATA_TEST_TIMEOUT_MS;
 const timeout=requestedTimeout===undefined?600000:Number(requestedTimeout);
 if(timeout!==null&&(!Number.isSafeInteger(timeout)||timeout<1000||timeout>3600000))throw new Error('STRATA_TEST_TIMEOUT_MS must be an integer from 1000 to 3600000');
 const child=spawn(process.execPath,['--import',guard,'--test',...(concurrency===null?[]:[`--test-concurrency=${concurrency}`]),...(timeout===null?[]:[`--test-timeout=${timeout}`]),...passthrough,...files],{cwd:root,stdio:'inherit',env});
 child.on('error',error=>{console.error(error.message);process.exitCode=1;});
-child.on('exit',(code,signal)=>{process.exitCode=code??(signal?1:0);});
+child.on('exit',(code,signal)=>{
+  process.exitCode=code??(signal?1:0);
+  /* Without a staged Harness every test of the agent (goals, plans, stop, resume) is skipped and the rest is green: say so, and fail where a complete run is wanted. */
+  if(env.STRATA_HARNESS_DIR&&existsSync(env.STRATA_HARNESS_DIR))return;
+  console.error('\nSkipped: every test that needs the Harness (goals, plans, tools, stop and resume). Set STRATA_HARNESS_DIR to a staged Harness to run them.');
+  if(env.STRATA_REQUIRE_HARNESS==='1')process.exitCode=1;
+});

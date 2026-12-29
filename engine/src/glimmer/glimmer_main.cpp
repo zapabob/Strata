@@ -345,7 +345,7 @@ int run_serve_line_proto(GlimmerEngine& engine, int capacity, int gpus) {
     std::vector<ServeBatchSlot> slots(static_cast<size_t>(n_slots));
 
     std::printf("INFO engine=%s arch=muse-glimmer backend=cuda gpus=%d vocab=%d batch_slots=%d "
-                "kv_global=%s kv_swa=%s mtp=%d images=%d prefix_cache=%d glimmer_lookahead=%s suffix_prewarm=%d engram_corr=%d engram_hf=%d q4d4_ranked=%d qsa_index=%d qsa_guarded=%d\n",
+                "kv_global=%s kv_swa=%s mtp=%d images=%d prefix_cache=%d glimmer_lookahead=%s suffix_prewarm=%d engram_corr=%d engram_hf=%d q4d4_ranked=%d qsa_index=%d qsa_guarded=%d slot_cache_mib=%d tp=%d\n",
                 kStrataGlimmerVersion,
                 gpus,
                 cfg.vocab_size,
@@ -357,7 +357,8 @@ int run_serve_line_proto(GlimmerEngine& engine, int capacity, int gpus) {
                 (ri.qsa_guarded || ri.global_kv_name.rfind("resident-", 0) == 0) ? 0 : 1,
                 !ri.suffix_enabled ? "off" : ri.muse_lookahead ? "muse" : "standard",
                 ri.suffix_prewarm ? 1 : 0, ri.engram_corr_active ? 1 : 0, ri.engram_hf ? 1 : 0, ri.engram_ranked ? 1 : 0,
-                ri.qsa_index_active ? 1 : 0, ri.qsa_guarded ? 1 : 0);
+                ri.qsa_index_active ? 1 : 0, ri.qsa_guarded ? 1 : 0,
+                ri.slot_cache_mib, ri.tp_active ? 1 : 0);
     std::printf("READY %d stop\n", capacity);
     std::fflush(stdout);
 
@@ -1533,7 +1534,8 @@ void print_usage() {
               << "  strata-glimmer --info MODEL.gguf [--kv]\n"
               << "  strata-glimmer --export-tokenizer MODEL.gguf DIR\n"
               << "  strata-glimmer --model MODEL.gguf [--draft DRAFT.gguf] [--mmproj PATH]\n"
-              << "                 [--gpus 1|2] [--capacity|--ctx N] [--split-layer N]\n"
+              << "                 [--gpus 1|2] [--tp auto|0|1] [--capacity|--ctx N] [--split-layer N]\n"
+              << "                 [--slot-cache-mib N]\n"
               << "                 [--kv auto|fp16|q8_0|q5_0|q4_0|q4_1|nvfp4]\n"
 #ifdef STRATA_RESIDENT_CUDA
               << "                 [--resident-kv all|rotate256]  experimental sparse global attention, one session\n"
@@ -1579,6 +1581,13 @@ int main(int argc, char** argv) {
         }
 
         GlimmerEngineOptions opts;
+        if (const char* sc_env = std::getenv("STRATA_GLIMMER_SLOT_CACHE_MIB"); sc_env && sc_env[0] != '\0') {
+            int iv = 0;
+            if (parse_strict_int(sc_env, iv) && iv >= 0) opts.slot_cache_mib = iv;
+        }
+        if (const char* tp_env = std::getenv("STRATA_GLIMMER_TP"); tp_env && tp_env[0] != '\0') {
+            (void)parse_tri_mode(tp_env, opts.tp_mode);
+        }
         int max_tokens = 128;
         std::string ids_arg;
         SampleOptions cli_opts;
@@ -1597,9 +1606,32 @@ int main(int argc, char** argv) {
             } else if (a == "--model" && i + 1 < argc) {
                 opts.target_gguf = argv[++i];
             } else if (a == "--draft" && i + 1 < argc) {
-                opts.draft_gguf = argv[++i];
+                const std::string v = argv[++i];
+                if (v == "off" || v == "OFF" || v == "none" || v == "NONE" || v == "0") {
+                    opts.draft_gguf.clear();
+                } else {
+                    opts.draft_gguf = v;
+                }
+            } else if (a == "--drafting" && i + 1 < argc) {
+                const std::string v = argv[++i];
+                if (v == "off" || v == "OFF" || v == "none" || v == "NONE" || v == "0") {
+                    opts.draft_gguf.clear();
+                }
             } else if (a == "--mmproj" && i + 1 < argc) {
-                opts.mmproj_path = argv[++i];
+                const std::string v = argv[++i];
+                if (v == "off" || v == "OFF" || v == "none" || v == "NONE" || v == "0") {
+                    opts.mmproj_path.clear();
+                } else {
+                    opts.mmproj_path = v;
+                }
+            } else if (a == "--vision" && i + 1 < argc) {
+                const std::string v = argv[++i];
+                if (v == "off" || v == "OFF" || v == "none" || v == "NONE" || v == "0") {
+                    opts.mmproj_path.clear();
+                } else if (!parse_vision_mode(v, opts.vision_mode)) {
+                    std::cerr << "Unknown --vision value (expected auto, cpu, gpu, or off)\n";
+                    return 2;
+                }
             } else if (a == "--mmproj-ram" && i + 1 < argc) {
                 opts.mmproj_keep_ram = (std::stoi(argv[++i]) != 0);
             } else if (a == "--image-cache-mib" && i + 1 < argc) {
@@ -1611,8 +1643,11 @@ int main(int argc, char** argv) {
             } else if (a == "--image-cache-disk-days" && i + 1 < argc) {
                 opts.image_cache_disk_days = std::max(0, std::stoi(argv[++i]));
             } else if (a == "--vision-mode" && i + 1 < argc) {
-                if (!parse_vision_mode(argv[++i], opts.vision_mode)) {
-                    std::cerr << "Unknown --vision-mode value (expected auto, cpu, or gpu)\n";
+                const std::string v = argv[++i];
+                if (v == "off" || v == "OFF" || v == "none" || v == "NONE") {
+                    opts.mmproj_path.clear();
+                } else if (!parse_vision_mode(v, opts.vision_mode)) {
+                    std::cerr << "Unknown --vision-mode value (expected auto, cpu, gpu, or off)\n";
                     return 2;
                 }
             } else if (a == "--kv-spill-dir" && i + 1 < argc) {
@@ -1633,6 +1668,19 @@ int main(int argc, char** argv) {
                 if (!opts.qsa_index.empty() || i+1 >= argc || !argv[i+1][0] || std::string(argv[i+1]).rfind("--", 0) == 0)
                     throw std::invalid_argument("--qsa-index expects one MGQSA001 or SFQSA002 file, auto or off");
                 opts.qsa_index = argv[++i];
+            } else if (a == "--slot-cache-mib" && i + 1 < argc) {
+                int iv = 0;
+                if (!parse_strict_int(argv[++i], iv) || iv < 0) {
+                    std::cerr << "Invalid --slot-cache-mib value (expected >= 0)\n";
+                    return 2;
+                }
+                opts.slot_cache_mib = iv;
+            } else if (a == "--tp" && i + 1 < argc) {
+                const std::string v = argv[++i];
+                if (!parse_tri_mode(v, opts.tp_mode)) {
+                    std::cerr << "Unknown --tp value: " << v << " (expected auto, 0, or 1)\n";
+                    return 2;
+                }
             } else if (a == "--gpus" && i + 1 < argc) {
                 opts.gpus = std::stoi(argv[++i]);
             } else if ((a == "--capacity" || a == "--ctx" || a == "--max-context") && i + 1 < argc) {
@@ -1795,6 +1843,14 @@ int main(int argc, char** argv) {
         if (bench_batch > 0 && opts.parallel_slots < bench_batch) {
             opts.parallel_slots = bench_batch;
         }
+#if defined(__HIP_PLATFORM_AMD__) || defined(STRATA_GLIMMER_HIP) || defined(STRATA_GLIMMER_SYCL) || defined(STRATA_GLIMMER_METAL)
+        if (opts.slot_cache_mib > 0) {
+            std::fprintf(stderr,
+                         "[glimmer] note: --slot-cache-mib %d requested, but host RAM slot cache is currently "
+                         "supported on NVIDIA CUDA builds only; running with slot_cache_mib=0\n",
+                         opts.slot_cache_mib);
+        }
+#endif
 
         std::vector<std::vector<int32_t>> seed_prompts;
         if (!ids_arg.empty()) {

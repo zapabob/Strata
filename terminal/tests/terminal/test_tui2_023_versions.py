@@ -38,6 +38,9 @@ class VersionBump(unittest.TestCase):
         self.assertIn(f'set(STRATA_METAL_VERSION "{numeric}-metal"',
                       (ROOT.parent / "engine/metal/CMakeLists.txt").read_text(encoding="utf-8"))
 
+        self.assertIn('STRATA_VERSION="${STRATA_METAL_VERSION}"', (ROOT.parent / "engine/metal/CMakeLists.txt").read_text(encoding="utf-8"))
+        self.assertIn('-DSTRATA_METAL_VERSION="$VERSION-metal"', (ROOT.parent / "tools/packaging/mac/build_engine.sh").read_text(encoding="utf-8"))
+
     def test_app_manifests_share_the_product_version(self):
         product = strata_cli.PRODUCT_VERSION
         self.assertEqual(first("../app/desktop/src-tauri/Cargo.toml", r'^version = "([^"]+)"'), product)
@@ -50,11 +53,16 @@ class VersionBump(unittest.TestCase):
             self.assertEqual((locked["version"], locked["packages"][""]["version"]), (product, product))
 
     def test_readmes_link_the_current_fork_installer(self):
-        self.assertIn("Version 0.2.44, engine 0.1.96.", (ROOT.parent / "AGENTS.md").read_text(encoding="utf-8"))
+        self.assertIn("Version 0.2.45, engine 0.1.97.", (ROOT.parent / "AGENTS.md").read_text(encoding="utf-8"))
         for name in ("README.md", "README.de.md", "README.es.md", "README.fr.md", "README.ja.md",
                      "README.pl.md", "README.pt-BR.md", "README.zh-CN.md"):
             text = (ROOT.parent / name).read_text(encoding="utf-8")
             self.assertIn(f"Strata-{strata_cli.PRODUCT_VERSION}-windows-x64-setup.exe", text, name)
+
+    def test_upstream_translations_record_the_integrated_release(self):
+        for language in ("de", "es", "fr", "ja", "pl", "pt-BR", "zh-CN"):
+            doc = ROOT.parent / "docs/lang" / f"README.{language}.md"
+            self.assertIn("Strata-0.2.45-windows-x64-setup.exe", doc.read_text(encoding="utf-8"), language)
 
     def test_version_prints_product_and_control_build(self):
         done = subprocess.run([sys.executable, str(ROOT / "strata.py"), "--version"], capture_output=True, text=True,

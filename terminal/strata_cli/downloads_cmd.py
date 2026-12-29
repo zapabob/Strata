@@ -34,11 +34,18 @@ def add_parsers(sp) -> None:
         hub.add_argument("--" + flag, required=True)
     hub.add_argument("--owner-pid", type=int)
     hub.add_argument("--output", choices=("human", "json"), default="human")
-    for name in ("pause", "resume", "cancel"):
+    for name in ("pause", "resume", "cancel", "source", "locate"):
         one = ds.add_parser(name, help=f"{name} one download")
         one.add_argument("id")
         if name == "cancel":
             one.add_argument("--discard", action="store_true", help="also remove the half-downloaded pieces")
+        if name == "source":
+            one.add_argument("provider", choices=("auto", "huggingface", "modelscope"))
+        if name == "locate":
+            one.add_argument("index", type=int, help="zero-based file index from downloads list")
+            one.add_argument("path", help="absolute path of the file to verify")
+            one.add_argument("--key", required=True, help="locate_key from downloads list --output json")
+            one.add_argument("--confirm", help="review key returned by locate without --confirm")
         if name == "resume":
             one.add_argument("--owner-pid", type=int, default=None)
         one.add_argument("--output", choices=("human", "json"), default="human")
@@ -88,13 +95,10 @@ def run(a: argparse.Namespace) -> int:
         listing = svc.list_items()
         return out(listing, words(listing))
     if cmd == "hub":
-        from strata_control import acquisition, hf_discovery as hf
+        from strata_cli import hf_models_cmd
         try:
-            acquisition.require("Hugging Face model files")
-            files = hf.download_files(a.repo, a.revision, a.file, a.dest)
-            item = svc.add(f"{a.repo} · {hf.quant_from_file(a.file)}", files, family="hf-gguf",
-                           model=a.repo, owner_pid=a.owner_pid)
-        except (acquisition.AcquisitionRefused, hf.HubError, ValueError, OSError) as exc:
+            item = hf_models_cmd.queue_download(a)
+        except (ValueError, OSError) as exc:
             return fail(str(exc))
         return out({"item": item}, f"Queued {item['title']}")
     if cmd == "add":
@@ -110,6 +114,12 @@ def run(a: argparse.Namespace) -> int:
     try:
         if cmd == "pause":
             item = svc.pause(a.id)
+        elif cmd == "source":
+            item = svc.change_source(a.id, a.provider)
+        elif cmd == "locate":
+            item = svc.locate(a.id, a.index, a.path, a.key, a.confirm)
+            if a.confirm is None:
+                return out({"review": item}, f"Verify {item['source']} for {item['destination']} ({item['copy_bytes']} bytes to copy). Repeat with --confirm {item['key']}")
         elif cmd == "resume":
             item = svc.resume(a.id, a.owner_pid)
         elif cmd == "cancel":
@@ -119,6 +129,8 @@ def run(a: argparse.Namespace) -> int:
             return out({"cleared": n}, f"Removed {n} finished downloads from the list.")
         else:
             return fail("unknown command", 2)
+    except (ValueError, OSError) as exc:
+        return fail(str(exc))
     except KeyError:
         return fail(f"no download {a.id}")
     return out({"item": item}, f"{item['id']}: {item['state']}")

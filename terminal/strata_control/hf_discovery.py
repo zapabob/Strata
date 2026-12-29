@@ -7,8 +7,8 @@ the same cache, ``<STRATA_HOME>/data/hf-discovery.json`` (``~/.strata`` when
 STRATA_HOME is not set), so ``strata models remote`` and the Models screen's
 "Browse HF Hub" action share one answer.
 
-Everything here is opt-in: importing this module touches no network, and only
-:func:`discover` (with ``refresh`` or an old/no saved answer) asks the Hub.
+Everything here is opt-in. Only an explicit search or a pinned download
+request needs Hub metadata. The worker resolves file paths locally.
 """
 
 from __future__ import annotations
@@ -23,9 +23,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from strata_control.hf_files import HF_ORIGIN, REPO, quant_from_file, resolve_gguf
 from strata_control.universal_family import UNIVERSAL_ARCHITECTURES
 
-HF_API = "https://huggingface.co/api"
+HF_API = f"{HF_ORIGIN}/api"
 CACHE_FILE = "hf-discovery.json"
 CACHE_SCHEMA = 1
 DEFAULT_LIMIT = 20
@@ -94,18 +95,6 @@ def architecture(info: dict) -> str | None:
     return None
 
 
-_QUANT = re.compile(r"(?:^|[-_.])((?:UD-)?(?:IQ\d[A-Z0-9_]*|Q\d[A-Z0-9_]*|BF16|F16|F32|MXFP4|NVFP4|TQ[12]_0))(?=[-_.]|$)", re.I)
-
-
-def quant_from_file(name: object) -> str | None:
-    """The quantization a GGUF file name carries (Q4_K_M, UD-Q4_K_XL, IQ3_XXS...), upper-cased, or None."""
-    base = str(name or "").split("/")[-1]
-    base = re.sub(r"\.gguf$", "", base, flags=re.I)
-    base = re.sub(r"-\d{5}-of-\d{5}$", "", base)
-    found = _QUANT.search(base)
-    return found.group(1).upper() if found else None
-
-
 def gguf_files(siblings: object) -> list[dict]:
     """The model's GGUF files in a Hub file list, without picture readers and calibration files."""
     files: list[dict] = []
@@ -141,14 +130,11 @@ def _printable(value: object) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]", " ", str(value or ""))).strip()[:160]
 
 
-_REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z")
-
-
 def catalog_entry(info: dict, arch: str) -> dict | None:
     """One catalog entry for a Hub repository, or None when it holds no GGUF file we can name."""
     family = SUPPORTED_ARCHITECTURES.get(arch)
     repo = _printable(info.get("id"))
-    if not family or not _REPO.match(repo):
+    if not family or not REPO.fullmatch(repo):
         return None
     quants = quants_of(gguf_files(info.get("siblings")))
     if not quants:
@@ -247,19 +233,6 @@ def _read(fetch: Fetch, url: str, timeout: float) -> Any:
         raise HubError("Could not reach the Hugging Face Hub. Check the connection and try again.") from None
     except ValueError:
         raise HubError("The Hugging Face Hub sent an answer that is not JSON.") from None
-
-
-def resolve_gguf(repo: str, revision: str, name: str) -> str:
-    """Only public model files at a fixed Hub revision can become download sources."""
-    if not _REPO.fullmatch(repo) or not re.fullmatch(r"[a-f0-9]{40}", revision):
-        raise ValueError("Invalid Hub repository or revision.")
-    for part in (repo + "/" + name).split("/"):
-        if (not part or part.endswith((".", " ")) or re.search(r'[\\:*?"<>|\x00-\x1f]', part)
-                or re.match(r"^(con|prn|aux|nul|com\d|lpt\d)\.", part, re.I)):
-            raise ValueError("Invalid Hub file name.")
-    if not name.lower().endswith(".gguf") or not quant_from_file(name):
-        raise ValueError("Select a GGUF quantization.")
-    return f"https://huggingface.co/{repo}/resolve/{revision}/{urllib.parse.quote(name)}"
 
 
 def download_files(repo: str, revision: str, name: str, dest: str, *, fetch: Fetch = _http_json) -> list[dict]:

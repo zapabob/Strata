@@ -1,6 +1,6 @@
 // metal/src/engine/msl/ds4_vision_mpp.metal - the vision tower's GEMM on the Metal 4 tensor ops (MetalPerformancePrimitives matmul2d),
-// BF16 operands read in place with their row strides, FP32 accumulation.  Same contract as vis_gemm in ds4_vision.metal
-// (Y[r][o] = sum_k X[r][k] W(o, k)) without alpha: the host folds the attention scale into the softmax.  A separate file, so a Mac
+// BF16 operands read in place with their row strides, FP32 accumulation. The k-major FP32 variants implement
+// dv_bf16_gemm from ds4_vision.metal (Y[r][o] = sum_k X[r][k] W[o][k]). A separate file, so a Mac
 // whose compiler lacks bfloat tensors keeps the plain kernel (DS4_VISION_NO_MPP=1 asks for that too).
 //
 // Strata's own; the idea of BF16 weights read in place by a tensor-op matmul follows metal/dense_mm.metal of this tree.

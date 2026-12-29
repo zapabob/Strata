@@ -27,15 +27,14 @@ test('room left = the host\'s summarising point minus what the chat holds, only 
   assert.equal(roomBeforeSummary(5000, 32768, { context: 32768, thresholdTokens: 0 }), null);
 });
 
-test('the popover asks the host once per window and shows the row beside the space remaining', () => {
-  const p = src('components/TelemetryPopover.tsx');
-  assert.match(p, /api\.get<\{ model\?: CompactionModel \| null \}>\('\/api\/agent\/compaction'\)/);
-  assert.ok(p.includes('const selectedApi = useStore(s => chosenRemote(s.providers, s.remoteModel)?.model ?? null)'));
-  assert.match(p, /\}, \[m\.max\]\);\n[\s\S]*const room = roomBeforeSummary\(m\.used, m\.max, selectedApi \? null : compaction\);/);
-  assert.ok(p.includes(`<Row label={tr("Space remaining")}`));
-  assert.ok(p.includes(`{tr(room !== null ? <Row label={tr("${LABEL}")} value={<Num value={room} format={compactTokens}/>}/> : null)}`));
-  const hooks = p.indexOf('const room = roomBeforeSummary'), early = p.indexOf('if (!m.hasReplies)');
-  assert.ok(hooks > 0 && early > hooks, 'the hooks run before the early return');
+test('Performance shows summary headroom for the current local model, excluding remote and historical replies', () => {
+  const panel = src('components/PerformancePanel.tsx');
+  assert.match(panel, /local=\{!apiModel && !earlier && ready\}/);
+  assert.match(panel, /if \(!local \|\| !max\) return;/);
+  assert.match(panel, /'\/api\/agent\/compaction', controller.signal/);
+  assert.match(panel, /\[local, max\]/);
+  assert.match(panel, /roomBeforeSummary\(used, max, local \? compaction : null\)/);
+  assert.ok(panel.includes('room !== null && <Row label="' + LABEL + '">'));
 });
 
 test('the label is in the catalog in all ten languages', () => {

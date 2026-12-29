@@ -18,8 +18,11 @@ test('completed real tools → bounded tool-free review → private skill → la
   const worker = await startScriptedWorker({ chunkDelayMs: 5 });
   const reviews = [];
   const adapter = http.createServer(async (req, res) => {
-    if (req.url.endsWith('/models')) { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ data: [{ id: 'scripted-model', name: 'Fixture model' }] })); return; }
-    if (req.url === '/props') { res.setHeader('content-type', 'application/json'); res.end('{}'); return; }
+    const path = new URL(req.url, 'http://127.0.0.1').pathname;
+    if (req.method === 'GET' && path.endsWith('/models')) { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ data: [{ id: 'scripted-model', name: 'Fixture model' }] })); return; }
+    if (req.method === 'GET' && path.endsWith('/props')) { res.setHeader('content-type', 'application/json'); res.end('{}'); return; }
+    // Other capability probes have no request body. Only completions use JSON here.
+    if (req.method !== 'POST' || path !== '/v1/chat/completions') { res.writeHead(404); res.end(); return; }
     const parts = []; for await (const part of req) parts.push(part);
     const body = JSON.parse(Buffer.concat(parts).toString());
     const prompt = body.messages?.filter(row => row.role === 'user').at(-1)?.content ?? '';
@@ -103,8 +106,10 @@ test('completed real tools → bounded tool-free review → private skill → la
   const scoped = await run('scoped validation SCRIPT:echo Correct workspace.', 'scope-inside', scope);
   assert.ok(scoped.some(frame => frame.type === 'skills-used' && frame.skills.some(skill => skill.name === 'Scoped check')));
   assert.match(worker.requests.at(-1).raw, /SCOPED_WORKFLOW_MARKER/);
+  const beforeGoal = worker.requests.length;
   const goalFrames = await run('/goal fixture validation SCRIPT:goalstep', 'auto-goal');
   assert.ok(goalFrames.some(frame => frame.type === 'skills-used' && frame.skills.some(skill => skill.name === 'Fixture validation')));
+  assert.ok(worker.requests.slice(beforeGoal).some(request => request.raw.includes('Inspect the first source')), 'the model saw the skill in the new goal');
   assert.ok(goalFrames.filter(frame => frame.type === 'goal' && frame.goal).every(frame => !frame.goal.objective.includes('strata-workflow-skills')));
   assert.equal((await request('/api/skills/learning/undo', 'POST', {})).status, 200);
   assert.equal((await request('/api/skills')).data.find(row => row.id === learned.id).enabled, false);

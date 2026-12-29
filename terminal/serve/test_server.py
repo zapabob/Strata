@@ -1890,6 +1890,16 @@ class ToolCallRecovery(unittest.TestCase):
             self.check(f"<function={name}>\n{self.PARAMS}\n</tool_call>", [("write", self.CALL)], "")   # stray closer
             self.check(f"<function={name}>\n{self.PARAMS}\nDone.", [("write", self.CALL)], "Done.")
 
+    def test_indented_bare_function_streams_as_it_parses_whole(self):
+        # an opener indented by a space or two is a call when parsed whole; streamed it leaked into the content
+        for indent in (" ", "  ", "\t"):
+            with self.subTest(indent=indent):
+                self.check(f"Ok.\n{indent}<function=write>\n{self.PARAMS}", [("write", self.CALL)], "Ok.")
+                self.check(f"<function=write>\n{self.PARAMS}\n{indent}<function=write>\n{self.PARAMS}",
+                           [("write", self.CALL), ("write", self.CALL)], "")
+        block = f"Example:\n\n    <function=write>\n{self.PARAMS}"      # an indented code block is a quote (#4703)
+        self.check(block, [], block)
+
     def test_two_calls_in_one_wrapper(self):
         # corpus 0912870b / 51b155c9: a batch inside one <tool_call> - the second call's parameters were merged into
         # the first (wrong arguments, one call); also with the second opened as <parameter=NAME> (03a8a851)
@@ -2047,6 +2057,28 @@ class UnfinishedToolCall(unittest.TestCase):
             httpd.server_close()
         return out
 
+    def test_schema_typed_arguments_over_both_apis(self):
+        self.PROPS = {"unlock": {"type": "boolean"}, "count": {"type": "integer"},
+                      "optional": {"type": ["boolean", "null"]}, "note": {"type": "string"},
+                      "level": {"enum": ["None", "Low", "High"]},
+                      "label": {"anyOf": [{"type": "string"}, {"type": "null"}]}}
+        script = ("</think><tool_call><function=write><parameter=unlock>False</parameter>"
+                  "<parameter=count>+10</parameter><parameter=optional>None</parameter>"
+                  "<parameter=note>False</parameter><parameter=level>None</parameter>"
+                  "<parameter=label>False</parameter></function></tool_call>")
+        expected = {"unlock": False, "count": 10, "optional": None, "note": "False",
+                    "level": "None", "label": "False"}
+        for (api, stream), (reason, arguments) in self.answers(script).items():
+            with self.subTest(api=api, stream=stream):
+                self.assertEqual(reason, "tool_calls" if api == "openai" else "tool_use")
+                if stream:
+                    actual = json.loads(arguments)
+                else:
+                    actual = json.loads(arguments[0]) if api == "openai" else arguments[0]
+                self.assertEqual(actual, expected)
+                self.assertIs(actual["unlock"], False)
+                self.assertIs(type(actual["count"]), int)
+
     def test_a_cut_call(self):
         cut = '{"path":"notes.txt","content":"first half of the fi'
         self.assertEqual(self.answers(self.CUT), {
@@ -2092,6 +2124,24 @@ class UnfinishedToolCall(unittest.TestCase):
                 self.assertEqual([c["id"] for c in msg["tool_calls"]], want)
         msg = openai_collect([chunk({"tool_calls": [cut]}), chunk({}, "stop")])["choices"][0]["message"]
         self.assertNotIn("tool_calls", msg)
+
+    def test_collect_content_is_null_only_beside_tool_calls(self):
+        from serve.server import openai_collect
+
+        def chunk(delta, finish=None):
+            return {"id": "c", "created": 1, "model": "m", "usage": {},
+                    "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+        call = {"index": 0, "id": "a", "type": "function", "function": {"name": "f", "arguments": '{"x": 1}'}}
+        # Out of tokens while still thinking: no answer text, no call. A string, not null.
+        msg = openai_collect([chunk({"reasoning_content": "still thinking"}), chunk({}, "length")])["choices"][0]["message"]
+        self.assertEqual(msg["content"], "")
+        self.assertEqual(msg["reasoning_content"], "still thinking")
+        # A tool call with no text keeps null content, as OpenAI sends it.
+        msg = openai_collect([chunk({"tool_calls": [call]}), chunk({}, "tool_calls")])["choices"][0]["message"]
+        self.assertIsNone(msg["content"])
+        # Text is passed through unchanged.
+        msg = openai_collect([chunk({"content": "hi"}), chunk({}, "stop")])["choices"][0]["message"]
+        self.assertEqual(msg["content"], "hi")
 
     def test_a_whole_call(self):
         whole = {"path": "notes.txt", "content": "all of it"}
@@ -2831,6 +2881,74 @@ class HipEnvGuard(unittest.TestCase):
             del os.environ["HIP_PATH"]
 
 
+class StreamUsageChunk(unittest.TestCase):
+    """OpenAI's streaming contract: with "stream_options": {"include_usage": true} the usage rides in its own last
+    chunk, "choices": []. LiteLLM (and the AI SDK) read it there; a usage on the finish_reason chunk is ignored by
+    LiteLLM, which then recounts the tokens itself, too low, so a client compacts its context too late.
+    Without the option the usage stays on the finish_reason chunk, as before."""
+
+    @classmethod
+    def setUpClass(cls):
+        tok = ByteTokenizer()
+        cls.svc = Service(MockEngine(tok, "</think>\n\nanswer", max_context=CTX), tok,
+                          ChatTemplate(ROOT / "serve/chat_template.jinja"))
+        cls.httpd = serve(cls.svc, port=0)
+        cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+
+    def stream(self, **extra):
+        body = {"model": "m", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 64, "stream": True, **extra}
+        req = urllib.request.Request(self.base + "/v1/chat/completions", data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            lines = r.read().decode().split("\n\n")
+        data = [x[len("data: "):] for x in lines if x.startswith("data: ")]
+        self.assertEqual(data[-1], "[DONE]")
+        return [json.loads(x) for x in data[:-1]]
+
+    def test_usage_in_its_own_last_chunk(self):
+        chunks = self.stream(stream_options={"include_usage": True})
+        last, finish = chunks[-1], chunks[-2]
+        self.assertEqual(last["choices"], [])
+        self.assertGreater(last["usage"]["prompt_tokens"], 0)
+        self.assertGreater(last["usage"]["completion_tokens"], 0)
+        self.assertEqual(last["usage"]["total_tokens"], last["usage"]["prompt_tokens"] + last["usage"]["completion_tokens"])
+        self.assertIn("cached_tokens", last["usage"]["prompt_tokens_details"])
+        self.assertEqual(last["id"], finish["id"])
+        self.assertEqual(finish["choices"][0]["finish_reason"], "stop")
+        self.assertNotIn("usage", finish)
+        self.assertEqual(sum(1 for c in chunks if "usage" in c), 1)        # exactly one usage chunk
+
+    def test_without_the_option_the_usage_stays_on_the_finish_chunk(self):
+        for extra in ({}, {"stream_options": {"include_usage": False}}, {"stream_options": None}):
+            chunks = self.stream(**extra)
+            self.assertEqual(chunks[-1]["choices"][0]["finish_reason"], "stop", extra)
+            self.assertGreater(chunks[-1]["usage"]["prompt_tokens"], 0, extra)
+            self.assertTrue(all(c["choices"] for c in chunks), extra)
+
+    def test_a_stream_options_that_is_not_an_object_is_ignored(self):
+        # The spec allows an object or null. Anything else used to be served as a plain stream; it must not become an
+        # empty 200 (the usage split runs after the SSE headers are out, so an exception there leaves no body at all).
+        for extra in ({"stream_options": "yes"}, {"stream_options": True}, {"stream_options": 1}, {"stream_options": [1]}):
+            chunks = self.stream(**extra)
+            self.assertEqual(chunks[-1]["choices"][0]["finish_reason"], "stop", extra)
+            self.assertGreater(chunks[-1]["usage"]["prompt_tokens"], 0, extra)
+            self.assertTrue(all(c["choices"] for c in chunks), extra)
+
+    def test_same_numbers_as_the_non_streaming_answer(self):
+        body = {"model": "m", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 64}
+        req = urllib.request.Request(self.base + "/v1/chat/completions", data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            plain = json.loads(r.read())["usage"]
+        split = self.stream(stream_options={"include_usage": True})[-1]["usage"]
+        self.assertEqual((split["prompt_tokens"], split["completion_tokens"]), (plain["prompt_tokens"], plain["completion_tokens"]))
+
+
 class RecordingPrompt(MockEngine):
     def generate(self, ids, max_new, sampling, cancel, embeddings=None):
         self.last_ids = list(ids)
@@ -3160,6 +3278,59 @@ class DraftCounts(unittest.TestCase):
         rows = m["requests"]                                      # newest first
         self.assertEqual([(r["drafts_offered"], r["drafts_accepted"]) for r in rows], [(5, 3), (None, None), (12, 7)])
         self.assertEqual((m["totals"]["drafts_offered"], m["totals"]["drafts_accepted"]), (17, 10))
+
+
+class ControlLineReading(unittest.TestCase):
+    """The control-line reader (batch, and the solo leg of a batched engine) parses RESUME, so a batch request's
+    live.reused is the real count - not the static 0 the reader left before it saw the line."""
+
+    def test_resume_line_sets_reused(self):
+        import queue
+
+        class Fake:
+            def __init__(self):
+                self.lines = queue.Queue()
+                self._ctl_mode = "solo"
+                self._ctl_result = None
+                self._last_done = None
+                self._ctl_erred = False
+                self._yielded = None
+                self.progress = None
+                self.progress_ms = 0
+                self.prefill_tok_s_mean = None
+                self.reused = 0
+
+            def _send(self, line):
+                pass
+
+            def _parse_done(self, line):
+                pass
+
+        f = Fake()
+        f.lines.put("RESUME 1234")
+        f.lines.put("DONE 4 20 40.0 30.0 stop")
+        list(StrataEngine._control(f, threading.Event(), lambda t: None))
+        self.assertEqual(f.reused, 1234)
+        self.assertEqual(f._ctl_result, ("done", None))
+
+
+class EngineGenerationMarker(unittest.TestCase):
+    """A history record notes the engine process that produced it and metrics() reports the current one, so the
+    frontend can drop the idle Context arc once a restart wiped the KV cache (the record is from an older generation)."""
+
+    def test_history_and_engine_carry_the_generation(self):
+        tok = ByteTokenizer()
+        engine = MockEngine(tok, "ok", max_context=CTX)
+        engine.gen = 5
+        svc = Service(engine, tok, ChatTemplate(ROOT / "serve/chat_template.jinja"))
+        list(svc.run(tok.encode("hi"), False, None, 10, {}, threading.Event()))
+        m = svc.metrics()
+        self.assertEqual(m["engine"]["gen"], 5)
+        self.assertEqual(m["requests"][0]["gen"], 5)
+        engine.gen = 6                                             # a restart: the KV cache is gone
+        m2 = svc.metrics()
+        self.assertEqual(m2["engine"]["gen"], 6)
+        self.assertEqual(m2["requests"][0]["gen"], 5)              # the record keeps the generation it was made under
 
 
 class PrometheusMetrics(unittest.TestCase):
@@ -4126,6 +4297,43 @@ class LiveRate(unittest.TestCase):
         self.svc.status["busy"] = False
         self.assertIsNone(self.metrics()["live"]["prefill_tok_s_mean"])
 
+    def test_live_reused_is_the_resumed_prefix(self):
+        """live.reused is what the Context ring shows as the cached share: the prefix the engine said it
+        already held (the RESUME line), live from the first report on; 0 for an engine too old to print it;
+        None when nothing is in flight."""
+        import io
+        import queue
+        from types import SimpleNamespace
+        engine = StrataEngine.__new__(StrataEngine)
+        engine.proc = SimpleNamespace(stdin=io.StringIO(), poll=lambda: None)   # alive() asks it (#208)
+        engine.lines = queue.Queue()
+        engine.can_stop = False
+        engine.max_context = 262144
+        engine.lines.put("RESUME 4096")                        # the checkpoint's reused prefix, printed once
+        engine.lines.put("PP 8192 12000")                      # the first chunk starts after it
+        engine.lines.put("DONE 1 12000 4000 10 stop 0 0 4096")
+        gen = engine.generate([1], 1, {}, threading.Event())
+        self.assertIsNone(next(gen))
+        self.svc.engine = engine
+        self.svc.status.update(busy=True, first_token=None)    # state: reading
+        self.assertEqual(self.metrics()["live"]["reused"], 4096)
+        list(gen)                                              # let the request reach its DONE, no abandoned generator
+
+        old = StrataEngine.__new__(StrataEngine)               # an engine too old to print RESUME never sets it
+        old.proc = SimpleNamespace(stdin=io.StringIO(), poll=lambda: None)
+        old.lines = queue.Queue()
+        old.can_stop = False
+        old.max_context = 262144
+        old.lines.put("PP 8192 12000")
+        old.lines.put("DONE 1 12000 4000 10 stop 0 0 0")
+        gen2 = old.generate([1], 1, {}, threading.Event())
+        next(gen2)
+        self.svc.engine = old
+        self.assertEqual(self.metrics()["live"]["reused"], 0, "an old engine counts the prefix as work")
+        list(gen2)
+        self.svc.status["busy"] = False
+        self.assertIsNone(self.metrics()["live"]["reused"], "idle: there is no in-flight prefix to show")
+
     def test_the_live_number_is_a_rate(self):
         live_samples, stop = [], threading.Event()
 
@@ -4262,6 +4470,24 @@ class PromptProgress(unittest.TestCase):
         self.engine.reused = 0                        # an engine too old to print RESUME never sets it
         self.assertEqual(prompt_progress(self.svc)["cache"], 0,
                          "an engine too old to print RESUME counts the reused prefix as work")
+
+
+    def test_the_live_metrics_row_carries_the_same_reused_number(self):
+        """The Monitor's Context ring reads live.reused from GET /metrics: while a prompt is being read it is
+        the RESUME prefix the pings already carry; 0 for an engine too old to print it; never a stale value."""
+        self.svc.status.update(busy=True, first_token=None)   # a request in its reading phase
+        try:
+            with urllib.request.urlopen(self.base + "/metrics", timeout=10) as r:
+                live = json.loads(r.read())["live"]
+            self.assertEqual(live["state"], "reading")
+            self.assertEqual(live["reused"], self.engine.reused, "4096 from setUp, while reading")
+            self.engine.reused = 0                            # an engine too old to print RESUME never sets it
+            with urllib.request.urlopen(self.base + "/metrics", timeout=10) as r:
+                self.assertEqual(json.loads(r.read())["live"]["reused"], 0)
+        finally:
+            self.svc.status["busy"] = False
+            with urllib.request.urlopen(self.base + "/metrics", timeout=10) as r:
+                self.assertIsNone(json.loads(r.read())["live"]["reused"], "idle: no in-flight prefix")
 
 
 class ConfigReasoningEffort(unittest.TestCase):
@@ -5379,6 +5605,25 @@ class SharingTheGpu(unittest.TestCase):
         self.svc.free_vram_mib = lambda: 20000                      # the peer let go: the next try loads
         self.assertEqual(self._raw_chat()[0], 200)
 
+    def test_gpu_refusal_on_responses_sends_retry_after_too(self):
+        """The same refusal as above on /v1/responses: docs/DETAILS.md promises the header with no route limit."""
+        self.svc.min_free_vram_mib = 8000
+        self.svc.free_vram_mib = lambda: 2000
+        self.svc.vram_free_wait_s = 0.2                              # (not the 15 s wait for memory)
+        for stream in (False, True):
+            with self.subTest(stream=stream):
+                self.svc.unload()
+                r = urllib.request.Request(self.base + "/v1/responses",
+                                           data=json.dumps({"model": "m", "input": "hi", "stream": stream}).encode(),
+                                           headers={"Content-Type": "application/json"}, method="POST")
+                with self.assertRaises(urllib.error.HTTPError) as caught:
+                    urllib.request.urlopen(r, timeout=30)
+                with caught.exception as e:
+                    self.assertEqual(e.code, 503)
+                    self.assertEqual(e.headers["Retry-After"], "15")
+                    self.assertIn("in use by another program", json.loads(e.read())["error"]["message"])
+                self.assertEqual(self.engine.starts, 0)
+
     def test_before_load_strict_refuses_even_with_free_vram(self):
         self.svc.before_load = [sys.executable, "-c", "import sys; sys.exit(7)"]
         self.svc.before_load_strict = True
@@ -5389,6 +5634,59 @@ class SharingTheGpu(unittest.TestCase):
         self.assertEqual(status, 503)
         self.assertTrue(int(headers["Retry-After"]) > 0)
         self.assertEqual(self.engine.starts, 0)
+
+    def _strict_hook(self, code: str):
+        self.svc.before_load = [sys.executable, "-c", code]
+        self.svc.before_load_strict = True
+        self.svc.unload()
+        return self._raw_chat()
+
+    def test_before_load_refusal_carries_the_commands_own_reason(self):
+        """#5987: a scheduler's launcher refuses with its own line; the 503 says that line, at once, with no start."""
+        # its stdout is written AFTER the stderr line (as a buffered stdout is on Windows, flushed at exit): the reason is
+        # stderr's line wherever the streams' order lands
+        status, headers, body = self._strict_hook(
+            "import sys; print('checking', flush=True); "
+            "print('no room on this server for 23500 MiB on GPU 0 and 76G of RAM: the hold needs 76.0 GB', file=sys.stderr, flush=True); "
+            "print('done checking', flush=True); sys.exit(75)")
+        self.assertEqual(status, 503)
+        self.assertEqual(body["error"]["message"], "no room on this server for 23500 MiB on GPU 0 and 76G of RAM: the hold needs 76.0 GB")
+        self.assertTrue(int(headers["Retry-After"]) > 0)
+        self.assertEqual(self.engine.starts, 0)
+
+    def test_before_load_refusal_without_output_keeps_the_generic_sentence(self):
+        status, _, body = self._strict_hook("import sys; sys.exit(75)")
+        self.assertEqual(status, 503)
+        self.assertIn("the before_load command failed (it exited with code 75)", body["error"]["message"])
+        self.assertEqual(self.engine.starts, 0)
+
+    def test_before_load_reason_is_made_safe(self):
+        # UTF-8 bytes on stdout's buffer: the console code page of the machine (cp1250 on the owner PC) cannot fail the child
+        status, _, body = self._strict_hook(
+            "import sys; sys.stdout.buffer.write(('first line\\r\\n\\x1b[31mred \\x07alert\\ttab\\u200b\\x00 ' + 'x' * 400 + "
+            "'\\r\\n  \\r\\n').encode('utf-8')); sys.exit(1)")
+        msg = body["error"]["message"]
+        self.assertEqual(status, 503)
+        self.assertLessEqual(len(msg), 300)
+        self.assertTrue(msg.startswith("[31mred alert tab ") and msg.endswith("..."), msg[:60])
+        self.assertFalse(any(ord(c) < 32 or 0x7f <= ord(c) < 0xa0 or c == "​" for c in msg), repr(msg[:60]))
+        from serve.server import hook_reason, hook_text
+        self.assertEqual(hook_reason(b"a\r\nb \x1b\x00 c\n"), "b c")
+        self.assertEqual(hook_reason(""), "")
+        self.assertEqual(hook_reason(None), "")
+        self.assertEqual(hook_reason("x" * 300), "x" * 300)
+        self.assertEqual(len(hook_reason("y" * 301)), 300)
+        # the streams apart: stderr's last line wins, stdout's when stderr is empty or blank
+        self.assertEqual(hook_reason(b"progress\nlater progress\n", stderr=b"no room for 76G of RAM\n"), "no room for 76G of RAM")
+        self.assertEqual(hook_reason(b"busy: try later\n", stderr=b"  \n"), "busy: try later")
+        # not UTF-8 (a Windows console tool's code page): decoded, never an error
+        t = hook_text(b"caf\xe9 full")
+        self.assertTrue(t.startswith("caf") and t.endswith(" full") and len(t) == 9, repr(t))
+
+    def test_before_load_that_allows_loads_and_its_output_reaches_the_log(self):
+        status, _, _ = self._strict_hook("print('room reserved: 76.0 GB')")
+        self.assertEqual(status, 200)
+        self.assertEqual(self.engine.starts, 1)
 
     def test_failing_before_load_without_a_vram_limit_loads(self):
         self.svc.before_load = [sys.executable, "-c", "import sys; sys.exit(7)"]
@@ -5776,6 +6074,41 @@ class ThinkingBudget(unittest.TestCase):
         self.assertEqual(code, 200, b)
         self.assertEqual(b["choices"][0]["message"]["reasoning_content"], ThinkingEngine.THOUGHT[:10] + wrap)
 
+    def test_the_budget_alias_field_names(self):
+        """pi's thinkingTokenBudgetField can be thinking_token_budget (vLLM), thinking_budget (Qwen)
+        or thinking_budget_tokens (llama.cpp): all three are honoured like reasoning_budget_tokens."""
+        from serve.server import REASONING_WRAP_UP
+        wrap = REASONING_WRAP_UP.split("</think>")[0]
+        for field in ("thinking_token_budget", "thinking_budget", "thinking_budget_tokens"):
+            code, b = self.openai(**{field: 20})
+            self.assertEqual(code, 200, (field, b))
+            msg = b["choices"][0]["message"]
+            self.assertEqual(msg["reasoning_content"], ThinkingEngine.THOUGHT[:20] + wrap, field)
+            self.assertEqual(msg["content"], ThinkingEngine.ANSWER, field)
+            self.assertEqual(b["choices"][0]["finish_reason"], "stop", field)
+        self.assertEqual(len(self.engine.prompts), 6)   # the wrap-up continuation, once per alias
+
+    def test_the_request_s_own_budget_wins_over_the_aliases(self):
+        code, b = self.openai(reasoning_budget_tokens=10_000, thinking_token_budget=20,
+                              thinking_budget=20, thinking_budget_tokens=20)
+        self.assertEqual(code, 200, b)
+        self.assertEqual(b["choices"][0]["message"]["reasoning_content"], ThinkingEngine.THOUGHT)
+        self.assertEqual(len(self.engine.prompts), 1)
+
+    def test_the_alias_field_order_wins(self):
+        """Several aliases at once: the first of thinking_token_budget / thinking_budget /
+        thinking_budget_tokens does, so a client that sends a mix gets a deterministic budget."""
+        code, b = self.openai(thinking_budget=10_000, thinking_budget_tokens=20)
+        self.assertEqual(code, 200, b)
+        self.assertEqual(b["choices"][0]["message"]["reasoning_content"], ThinkingEngine.THOUGHT)
+        self.assertEqual(len(self.engine.prompts), 1)
+
+    def test_a_bad_alias_is_a_400(self):
+        for field in ("thinking_token_budget", "thinking_budget", "thinking_budget_tokens"):
+            for bad in (1.5, "20", True):
+                code, b = self.openai(**{field: bad})
+                self.assertEqual(code, 400, (field, bad, b))
+
     def test_a_stop_string_is_found_in_the_answer_after_the_wrap_up(self):
         """#454: the continuation after the thinking budget is cut at a stop string too."""
         code, b = self.openai(reasoning_budget_tokens=20, stop=["answer is"])
@@ -6102,6 +6435,29 @@ class ForcedToolChoice(unittest.TestCase):
                 if not stream:
                     self.assertIn("<function=execute_gdscript>", b["choices"][0]["message"]["content"])   # the text is untouched
 
+    def test_an_undeclared_call_names_the_closest_declared_tool_and_runs_nothing(self):
+        """#5904 / #5933 / #4622: `read_file` for a declared `read` stays text with finish "stop" (nothing runs under a
+        guessed name); the marker names the closest declared tool as a hint.  A name close to nothing gets no hint."""
+        tools = [{"type": "function", "function": {"name": n, "description": n, "parameters": {
+            "type": "object", "properties": {"q": {"type": "string"}}}}} for n in ("read", "write", "search")]
+        for written, hint in (("read_file", "read"), ("Write", "write"), ("serch", "search"), ("execute_gdscript", None)):
+            self.says(self._undeclared_call_answer(written))
+            for stream in (False, True):
+                with self.subTest(written=written, stream=stream):
+                    code, b = self.openai(stream=stream, tools=tools)
+                    finish, calls, _ = self.call_of(code, b, stream)
+                    self.assertEqual((finish, calls), ("stop", []), b)
+                    want = {"name": written, "reason": "undeclared", **({"closest_declared": hint} if hint else {})}
+                    self.assertEqual(self._rejected_of(b, stream), [want])
+
+    def test_closest_declared(self):
+        from serve.server import closest_declared
+        self.assertEqual(closest_declared("read_file", ["read", "write"]), "read")
+        self.assertEqual(closest_declared("ReadFile", ["read_file", "write"]), "read_file")
+        self.assertIsNone(closest_declared("file", ["read_file", "write_file"]))      # two candidates: no guess
+        self.assertIsNone(closest_declared("gashfunction_calls", ["grep", "read"]))
+        self.assertIsNone(closest_declared("x", []))
+
     def test_undeclared_tool_calls_call_hands_the_call_to_the_client(self):
         """#4622: "undeclared_tool_calls": "call" returns the well-formed call of an undeclared name as a tool call (the client has its
         own policy for unknown names); the default ("text") is the test above, unchanged."""
@@ -6276,8 +6632,8 @@ class ForcedToolChoice(unittest.TestCase):
                 self.assertEqual(b["choices"][0]["message"]["content"], CallingEngine.ANSWER)
                 self.assertEqual(b["choices"][0]["finish_reason"], "stop")
                 self.assertEqual(len(self.engine.prompts), 1)
-                offered = "search the web" in self.tok.decode(self.engine.prompts[0])
-                self.assertEqual(offered, extra.get("tool_choice") != "none")   # "none": no tools in the prompt
+                # #8649 / #7546: "none" keeps the tools in the prompt too (the conversation's cached prefix); it reads no call
+                self.assertIn("search the web", self.tok.decode(self.engine.prompts[0]))
 
     def test_a_call_cut_by_max_tokens_is_not_a_tool_call(self):
         code, b = self.openai(tool_choice="required", max_tokens=5, **self.NO_THINKING)
@@ -6323,8 +6679,212 @@ class ForcedToolChoice(unittest.TestCase):
                     else:
                         stop = json.loads(raw)["stop_reason"]
                     self.assertEqual(stop, want)
-                    offered = "search the web" in self.tok.decode(self.engine.prompts[0])
-                    self.assertEqual(offered, choice["type"] != "none")
+                    # #8649 / #7546: every tool_choice renders the tools into the prompt ("none" included - the cached
+                    # prefix; it reads no call instead of hiding them)
+                    self.assertIn("search the web", self.tok.decode(self.engine.prompts[0]))
+
+
+class ToolChoiceNoneKeepsThePrompt(unittest.TestCase):
+    """#8649 / #7546: tool_choice "none" keeps the tools in the prompt on all three routes (the conversation's cached
+    prefix, and /v1/messages/count_tokens + /tokenize agree with what /v1/messages + /v1/chat/completions read) and
+    reads no structured call: a valid <tool_call> of a declared, history, deferred or undeclared tool comes back as
+    plain text with finish stop / end_turn."""
+    TOOLS = [{"type": "function", "function": {"name": "search", "description": "search the web",
+                                               "parameters": {"type": "object",
+                                                              "properties": {"q": {"type": "string"}}}}}]
+    ATOOLS = [{"name": "search", "description": "search the web",
+               "input_schema": {"type": "object", "properties": {"q": {"type": "string"}}}}]
+    CALL = "<tool_call>\n<function=search>\n<parameter=q>\n2+2\n</parameter>\n</function>\n</tool_call>"
+
+    def setUp(self):
+        self.tok = ByteTokenizer()
+        self.engine = CallingEngine(self.tok)
+        self.svc = Service(self.engine, self.tok, ChatTemplate(ROOT / "serve/chat_template.jinja"))
+        self.httpd = serve(self.svc, port=0)
+        self.base = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+    def post(self, path, body):
+        req = urllib.request.Request(self.base + path, data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                raw = r.read().decode()
+                return r.status, (raw if (r.headers.get("Content-Type") or "").startswith("text/event-stream")
+                                  else json.loads(raw))
+        except urllib.error.HTTPError as e:
+            with e:
+                return e.code, json.loads(e.read())
+
+    @staticmethod
+    def events(raw):
+        return [json.loads(line[6:]) for line in raw.splitlines() if line.startswith("data: {")]
+
+    def says(self, answer):
+        def generate(ids, max_new, sampling, cancel, embeddings=None):
+            self.engine.prompts.append(list(ids))
+            yield from self.tok.encode("</think>\n\n" + answer) + self.tok.encode("<|im_end|>", parse_special=True)
+        self.engine.generate = generate
+
+    def chat(self, **extra):
+        return self.post("/v1/chat/completions", {"model": "m", "max_tokens": 400, "stream": False,
+                                                  "messages": [{"role": "user", "content": "2+2?"}],
+                                                  "tools": self.TOOLS, **extra})
+
+    def test_chat_prompt_identical_for_absent_auto_none(self):
+        seen = []
+        for extra in ({}, {"tool_choice": "auto"}, {"tool_choice": "none"}):
+            self.engine.prompts = []
+            code, b = self.chat(**extra)
+            self.assertEqual(code, 200, b)
+            seen.append(self.engine.prompts[0])
+        self.assertEqual(seen[0], seen[1])
+        self.assertEqual(seen[1], seen[2])          # "none": the same prefix, no call read
+        self.assertIn("search the web", self.tok.decode(seen[2]))
+        # /tokenize agrees with /v1/chat/completions for both "auto" and "none"
+        for tc in ("auto", "none"):
+            code, t = self.post("/tokenize", {"model": "m", "messages": [{"role": "user", "content": "2+2?"}],
+                                              "tools": self.TOOLS, "tool_choice": tc})
+            self.assertEqual(code, 200, t)
+            self.assertEqual(t["count"], len(seen[2]))
+
+    def test_messages_prompt_identical_and_count_tokens_parity(self):
+        seen = []
+        for extra in ({}, {"tool_choice": {"type": "auto"}}, {"tool_choice": {"type": "none"}}):
+            self.engine.prompts = []
+            code, b = self.post("/v1/messages", {"model": "m", "max_tokens": 400, "stream": False,
+                                                 "messages": [{"role": "user", "content": "2+2?"}],
+                                                 "tools": self.ATOOLS, **extra})
+            self.assertEqual(code, 200, b)
+            seen.append(self.engine.prompts[0])
+        self.assertEqual(seen[0], seen[1])
+        self.assertEqual(seen[1], seen[2])          # "none": the same prefix as absent, and as count_tokens
+        for tc in ({"type": "auto"}, {"type": "none"}):
+            code, c = self.post("/v1/messages/count_tokens", {"model": "m", "messages": [{"role": "user", "content": "2+2?"}],
+                                                              "tools": self.ATOOLS, "tool_choice": tc})
+            self.assertEqual(code, 200, c)
+            self.assertEqual(c["input_tokens"], len(seen[2]))
+
+    def test_declared_call_stays_text_on_chat_and_messages(self):
+        self.says(self.CALL)
+        for route in ("chat", "messages"):
+            for stream in (False, True):
+                with self.subTest(route=route, stream=stream):
+                    body = {"model": "m", "max_tokens": 400, "stream": stream, "tool_choice": "none",
+                            "messages": [{"role": "user", "content": "2+2?"}],
+                            "tools": self.TOOLS if route == "chat" else self.ATOOLS}
+                    code, b = self.post("/v1/chat/completions" if route == "chat" else "/v1/messages", body)
+                    self.assertEqual(code, 200, b)
+                    if route == "chat":
+                        if stream:
+                            cs = self.events(b)
+                            finish = next(c["choices"][0]["finish_reason"] for c in reversed(cs)
+                                          if c["choices"][0]["finish_reason"])
+                            calls = [tc for c in cs for tc in c["choices"][0]["delta"].get("tool_calls") or []]
+                            content = "".join(c["choices"][0]["delta"].get("content") or "" for c in cs)
+                            rejected = [c["strata_rejected_tool_calls"] for c in cs
+                                        if "strata_rejected_tool_calls" in c]
+                        else:
+                            choice = b["choices"][0]
+                            finish, msg = choice["finish_reason"], choice["message"]
+                            calls, content = msg.get("tool_calls") or [], msg["content"]
+                            rejected = [b["strata_rejected_tool_calls"]] if "strata_rejected_tool_calls" in b else []
+                        self.assertEqual(finish, "stop", b)
+                        self.assertFalse(calls, b)
+                        self.assertIn("<function=search>", content)
+                        self.assertEqual(rejected, [])
+                    else:
+                        if stream:
+                            es = self.events(b)
+                            stop = next(e["delta"]["stop_reason"] for e in reversed(es) if e["type"] == "message_delta")
+                            tools = [e for e in es if e["type"] == "content_block_start"
+                                     and e["content_block"]["type"] == "tool_use"]
+                            text = "".join(e["delta"]["text"] for e in es if e["type"] == "content_block_delta"
+                                           and e["delta"]["type"] == "text_delta")
+                            delta = [e for e in es if "strata_rejected_tool_calls" in e]
+                        else:
+                            stop = b["stop_reason"]
+                            tools = [blk for blk in b["content"] if blk["type"] == "tool_use"]
+                            text = "".join(blk["text"] for blk in b["content"] if blk["type"] == "text")
+                            delta = [b] if "strata_rejected_tool_calls" in b else []
+                        self.assertEqual(stop, "end_turn", b)
+                        self.assertEqual(tools, [])
+                        self.assertIn("<function=search>", text)
+                        self.assertEqual(delta, [])
+
+    def test_history_tool_call_stays_text_under_none(self):
+        """#4663: "search" was called by the conversation, so it counts as declared - as long as calls are read;
+        tool_choice "none" reads none and the call is text."""
+        hist = [{"role": "user", "content": "2+2?"},
+                {"role": "assistant", "content": "", "tool_calls":
+                 [{"id": "c1", "type": "function", "function": {"name": "search", "arguments": "{}"}}]},
+                {"role": "tool", "tool_call_id": "c1", "content": "4"},
+                {"role": "user", "content": "again"}]
+        tools = [{"type": "function", "function": {"name": "done", "parameters": {"type": "object", "properties": {}}}}]
+        self.says(self.CALL)
+        seen_prompts = []
+        for extra, want in (({}, "tool_calls"), ({"tool_choice": "none"}, "stop")):
+            with self.subTest(extra=extra):
+                self.engine.prompts = []
+                code, b = self.post("/v1/chat/completions", {"model": "m", "max_tokens": 400, "stream": False,
+                                                             "messages": hist, "tools": tools, **extra})
+                self.assertEqual(code, 200, b)
+                self.assertEqual(b["choices"][0]["finish_reason"], want, b)
+                self.assertEqual(bool(b["choices"][0]["message"].get("tool_calls")), want == "tool_calls")
+                seen_prompts.append(self.engine.prompts[0])
+        self.assertEqual(seen_prompts[0], seen_prompts[1])
+
+    def test_deferred_tool_call_stays_text_under_none(self):
+        """#4663 Anthropic's deferred tool: a call for it is a call as long as calls are read; under "none" it is text."""
+        tools = [{"name": "search", "description": "search the web", "defer_loading": True,
+                  "input_schema": {"type": "object", "properties": {"q": {"type": "string"}}}}]
+        self.says(self.CALL)
+        for extra, want in (({}, "tool_use"), ({"tool_choice": {"type": "none"}}, "end_turn")):
+            with self.subTest(extra=extra):
+                code, b = self.post("/v1/messages", {"model": "m", "max_tokens": 400, "stream": False,
+                                                     "messages": [{"role": "user", "content": "2+2?"}],
+                                                     "tools": tools, **extra})
+                self.assertEqual(code, 200, b)
+                self.assertEqual(b["stop_reason"], want, b)
+                self.assertEqual(bool([blk for blk in b["content"] if blk["type"] == "tool_use"]),
+                                 want == "tool_use")
+
+    def test_undeclared_tool_calls_setting_reads_nothing_under_none(self):
+        """#4622: "undeclared_tool_calls": "call" hands undeclared calls to the client - except under "none"."""
+        self.says("<tool_call>\n<function=lookup>\n<parameter=q>\n2+2\n</parameter>\n</function>\n</tool_call>")
+        self.svc.undeclared_tool_calls = "call"
+        try:
+            for stream in (False, True):
+                with self.subTest(stream=stream):
+                    code, b = self.chat(tool_choice="none", stream=stream)
+                    self.assertEqual(code, 200, b)
+                    if stream:
+                        cs = self.events(b)
+                        finish = next(c["choices"][0]["finish_reason"] for c in reversed(cs)
+                                      if c["choices"][0]["finish_reason"])
+                        calls = [tc for c in cs for tc in c["choices"][0]["delta"].get("tool_calls") or []]
+                        content = "".join(c["choices"][0]["delta"].get("content") or "" for c in cs)
+                    else:
+                        finish = b["choices"][0]["finish_reason"]
+                        calls = b["choices"][0]["message"].get("tool_calls") or []
+                        content = b["choices"][0]["message"]["content"]
+                    self.assertEqual(finish, "stop", b)
+                    self.assertFalse(calls)
+                    self.assertIn("<function=lookup>", content)
+        finally:
+            self.svc.undeclared_tool_calls = "text"
+
+    def test_structured_response_format_is_accepted_with_none(self):
+        """#8649: response_format + tools + tool_choice "none" must not be a 400 (no tool is forced, the format rules)."""
+        self.says('{"a": 1}')
+        for choice in ("none", {"type": "none"}):
+            with self.subTest(choice=choice):
+                code, b = self.chat(tool_choice=choice, response_format={"type": "json_object"})
+                self.assertEqual(code, 200, b)
+                self.assertEqual(json.loads(b["choices"][0]["message"]["content"]), {"a": 1})
 
 
 class StatusHandover(unittest.TestCase):
@@ -6596,6 +7156,32 @@ class ModelAliases(unittest.TestCase):
         self.assertEqual(data[1]["alias_of"], "qwen3.8-flash-next-iq3_xxs")
         self.assertEqual(self.get("/props?model=local-model")["model_alias"], "qwen3.8-flash-next-iq3_xxs")
 
+    def test_model_retrieve_single_and_alias(self):
+        # #5460: GET /v1/models/{model_id} and GET /models/{model_id}
+        for prefix in ("/v1/models/", "/models/"):
+            m = self.get(prefix + "qwen3.8-flash-next-iq3_xxs")
+            self.assertEqual(m["id"], "qwen3.8-flash-next-iq3_xxs")
+            self.assertEqual(m["object"], "model")
+            self.assertEqual(m["status"]["value"], "loaded")
+
+            alias = self.get(prefix + "qwen")
+            self.assertEqual(alias["id"], "qwen")
+            self.assertEqual(alias["alias_of"], "qwen3.8-flash-next-iq3_xxs")
+
+    def test_model_retrieve_unknown_returns_404(self):
+        # #5460: unknown model returns OpenAI-style 404 with code model_not_found
+        for path in ("/v1/models/does-not-exist", "/models/does-not-exist"):
+            req = urllib.request.Request(self.base + path)
+            try:
+                urllib.request.urlopen(req)
+                self.fail(f"expected 404 on {path}")
+            except urllib.error.HTTPError as e:
+                self.assertEqual(e.code, 404)
+                err = json.loads(e.read().decode())["error"]
+                self.assertEqual(err["code"], "model_not_found")
+                self.assertEqual(err["param"], "model")
+                self.assertIn("does-not-exist", err["message"])
+
     def test_requests_are_answered_under_the_alias(self):
         msgs = [{"role": "user", "content": "hi"}]
         for asked, want in (("qwen", "qwen"), ("local-model", "local-model"),
@@ -6624,6 +7210,35 @@ class ModelAliases(unittest.TestCase):
         finally:
             httpd.shutdown()
             httpd.server_close()
+
+
+class NvmlPcieTraffic(unittest.TestCase):
+    """A GP100 hands back 200 GiB/s now and then, idle: it reaches neither the tile nor a card's total."""
+    WRAPPED = 209_708_000                                                            # 7 MB/s under 2^22 KB / 20 ms
+
+    def reads(self, *kb_s):
+        """What one reading gives from these driver answers, and how many answers were left unread."""
+        from serve import telemetry
+
+        class Lib:
+            left = list(kb_s)
+
+            def nvmlDeviceGetPcieThroughput(self, dev, counter, out):
+                out._obj.value = self.left.pop(0)
+                return 0
+
+        g = telemetry._Nvml.__new__(telemetry._Nvml)
+        g.dev, g.lib = None, Lib()
+        return g._pcie_mb(1), len(g.lib.left)
+
+    def test_a_real_reading_is_kept(self):
+        self.assertEqual(self.reads(58 << 20, 0), (59392.0, 1))                      # about PCIe 5.0 x16's top
+
+    def test_a_wrapped_reading_is_read_again(self):
+        self.assertEqual(self.reads(self.WRAPPED, 2048), (2.0, 0))
+
+    def test_it_is_read_again_once(self):
+        self.assertEqual(self.reads(self.WRAPPED, self.WRAPPED, 2048), (None, 1))
 
 
 class AmdTelemetry(unittest.TestCase):
@@ -6734,6 +7349,100 @@ class AmdTelemetry(unittest.TestCase):
             with mock.patch.object(telemetry, "SYSFS", d):
                 self.assertFalse(telemetry.gpu_reader(0, amd=True).ok())
                 self.assertIsNone(telemetry.free_vram_mib(0, amd=True))
+
+    def test_two_cards_keep_their_own_pcie_links(self):
+        """Two cards trained to different widths: each row carries its own link, the top-level fields stay card 0's (additive
+        contract), and gpu_pcie_bottleneck names the x4 card, which used to hide behind card 0's x8."""
+        from serve import telemetry
+        with tempfile.TemporaryDirectory() as d:
+            self.tree(d)
+            for minor, width in (("renderD129", "8"), ("renderD128", "4")):
+                dev = Path(d) / "class/drm" / minor / "device"
+                (dev / "current_link_speed").write_text("16.0 GT/s PCIe\n")      # both cards at Gen4
+                (dev / "current_link_width").write_text(width + "\n")
+            with mock.patch.object(telemetry, "SYSFS", d):
+                s = telemetry.Telemetry(gpu_index=0, gpu_indices=[0, 1], amd=True).sample()
+                self.assertEqual([(c["pcie_gen"], c["pcie_width"]) for c in s["gpus"]], [(4, 8), (4, 4)])
+                self.assertEqual((s["gpu_pcie_gen"], s["gpu_pcie_width"]), (4, 8))   # card 0's, as before
+                self.assertEqual(s["gpu_pcie_bottleneck"], {"card": 1, "gen": 4, "gen_max": 4, "width": 4, "width_max": None})
+
+    def test_the_bottleneck_is_one_real_card_never_a_mix(self):
+        """Gen3 x16 beside Gen5 x4: separate minima would make up "Gen3 x4", a link neither card has.  The bottleneck is the card
+        with the lower lane rate x width (Gen5 x4, 15.75 GB/s, against Gen3 x16, 15.76 GB/s), all its fields from that card."""
+        from serve import telemetry
+        with tempfile.TemporaryDirectory() as d:
+            self.tree(d)
+            for minor, (speed, width) in (("renderD129", ("8.0 GT/s PCIe", "16")), ("renderD128", ("32.0 GT/s PCIe", "4"))):
+                dev = Path(d) / "class/drm" / minor / "device"
+                (dev / "current_link_speed").write_text(speed + "\n")
+                (dev / "current_link_width").write_text(width + "\n")
+            with mock.patch.object(telemetry, "SYSFS", d):
+                s = telemetry.Telemetry(gpu_index=0, gpu_indices=[0, 1], amd=True).sample()
+                self.assertEqual([(c["pcie_gen"], c["pcie_width"]) for c in s["gpus"]], [(3, 16), (5, 4)])
+                b = s["gpu_pcie_bottleneck"]
+                self.assertEqual((b["card"], b["gen"], b["width"]), (1, 5, 4))
+
+    def test_one_card_its_bottleneck_is_that_card_and_none_without_a_reading(self):
+        from serve import telemetry
+        self.assertEqual(telemetry.pcie_bottleneck([(0, {"pcie_gen": 4, "pcie_gen_max": 4, "pcie_width": 16, "pcie_width_max": 16})]),
+                         {"card": 0, "gen": 4, "gen_max": 4, "width": 16, "width_max": 16})
+        self.assertIsNone(telemetry.pcie_bottleneck([(0, {"pcie_gen": None, "pcie_width": 16}), (1, {"pcie_gen": 4, "pcie_width": None})]))
+
+    def test_a_card_with_no_link_reading_stays_missing(self):
+        """A card whose sysfs hides its link (the fake tree has no PCIe files) reports nothing: no 0, no invented
+        width; the top-level fields stay card 0's (unknown) and the bottleneck is the card that has a reading."""
+        from serve import telemetry
+        with tempfile.TemporaryDirectory() as d:
+            self.tree(d)
+            dev = Path(d) / "class/drm/renderD128/device"
+            (dev / "current_link_speed").write_text("8.0 GT/s PCIe\n")
+            (dev / "current_link_width").write_text("16\n")
+            with mock.patch.object(telemetry, "SYSFS", d):
+                s = telemetry.Telemetry(gpu_index=0, gpu_indices=[0, 1], amd=True).sample()
+                self.assertEqual([(c["pcie_gen"], c["pcie_width"]) for c in s["gpus"]], [(None, None), (3, 16)])
+                self.assertEqual((s["gpu_pcie_gen"], s["gpu_pcie_width"]), (None, None))
+                self.assertEqual(s["gpu_pcie_bottleneck"], {"card": 1, "gen": 3, "gen_max": 3, "width": 16, "width_max": None})
+
+    def test_a_card_narrower_than_it_could_be_shows_the_gap(self):
+        """A card the board trained down to x4 in a slot the card could do x16, beside a card that is x8 by nature:
+        the gap is one card's, so the bottleneck's cap comes from that same card (the smallest cap in the run would blame
+        the other card).  Each row also carries its own power ceiling, which the summary adds up - without it the Overview
+        loses "of N W limit" on a split run."""
+        from serve import telemetry
+        with tempfile.TemporaryDirectory() as d:
+            self.tree(d)
+            for minor, (cur, cap) in (("renderD129", ("8", "8")), ("renderD128", ("4", "16"))):
+                dev = Path(d) / "class/drm" / minor / "device"
+                (dev / "current_link_speed").write_text("16.0 GT/s PCIe\n")
+                (dev / "current_link_width").write_text(cur + "\n")
+                (dev / "max_link_width").write_text(cap + "\n")
+            with mock.patch.object(telemetry, "SYSFS", d):
+                s = telemetry.Telemetry(gpu_index=0, gpu_indices=[0, 1], amd=True).sample()
+                self.assertEqual([(c["pcie_width"], c["pcie_width_max"]) for c in s["gpus"]], [(8, 8), (4, 16)])
+                self.assertEqual((s["gpu_pcie_width"], s["gpu_pcie_width_max"]), (8, 8))      # card 0's, as before
+                self.assertEqual((s["gpu_pcie_bottleneck"]["card"], s["gpu_pcie_bottleneck"]["width"],
+                                  s["gpu_pcie_bottleneck"]["width_max"]), (1, 4, 16))          # x4 that could do x16
+                self.assertEqual([c["power_limit"] for c in s["gpus"]], [300.0, 300.0])      # each card's own ceiling
+                self.assertEqual(s["gpu_power_limit"], 600.0)                                # the run's limit
+
+    def test_each_card_has_its_own_link_in_gpus(self):
+        """The app reads each GPU tile from that card's record: "gpus" had no PCIe keys, so every PCIe tile in the Monitor was empty on
+        a two-card PC (f5c07ddfd). Additive contract (11-16): the top-level gpu_pcie_* fields stay card 0's reading, and the narrower
+        card (a Gen3 x8 beside a Gen4 x16) is named in gpu_pcie_bottleneck."""
+        from serve import telemetry
+        with tempfile.TemporaryDirectory() as d:
+            self.tree(d)
+            for minor, speed, width in (("129", "16.0 GT/s PCIe", "16"), ("128", "8.0 GT/s PCIe", "8")):
+                dev = Path(d) / f"class/drm/renderD{minor}/device"
+                (dev / "current_link_speed").write_text(speed + "\n")
+                (dev / "current_link_width").write_text(width + "\n")
+            with mock.patch.object(telemetry, "SYSFS", d):
+                s = telemetry.Telemetry(gpu_index=0, gpu_indices=[0, 1], amd=True).sample()
+            self.assertEqual([(g["index"], g["pcie_gen"], g["pcie_gen_max"], g["pcie_width"]) for g in s["gpus"]],
+                             [(0, 4, 4, 16), (1, 3, 3, 8)])
+            self.assertEqual((s["gpu_pcie_gen"], s["gpu_pcie_gen_max"], s["gpu_pcie_width"]), (4, 4, 16))   # card 0's
+            b = s["gpu_pcie_bottleneck"]
+            self.assertEqual((b["card"], b["gen"], b["width"]), (1, 3, 8))
 
     def test_free_vram_on_hip(self):
         from serve import telemetry
@@ -7465,6 +8174,34 @@ class StopStrings(unittest.TestCase):
                         self.assertFalse(any("E" in p for p in pieces), pieces)    # no part of it was sent
                     # the engine stopped at the stop string, it did not run to the end of the answer
                     self.assertLess(self.engine.yielded, len("</think>\n\n" + self.ANSWER))
+
+    def test_a_stop_string_that_ends_on_the_token_cap_is_a_stop(self):
+        """#4035: the stop string is the answer's last token and also the token that hits max_tokens: the answer ended at the stop string, so
+        finish_reason is "stop" (it said "length"); the Anthropic route says stop_sequence."""
+        for stop, upto, kept in (("END", "alpha END", "alpha "), ("\n", "alpha END beta STOP gamma\n", "alpha END beta STOP gamma")):
+            tok = ByteTokenizer()
+            engine = CountingEngine(tok, "</think>\n\n" + self.ANSWER + ("\nmore" if stop == "\n" else ""), max_context=CTX)
+            svc = Service(engine, tok, ChatTemplate(ROOT / "serve/chat_template.jinja"))
+            httpd = serve(svc, port=0)
+            base = f"http://127.0.0.1:{httpd.server_address[1]}"
+            n = len("</think>\n\n" + upto)          # one token per byte: the cap falls on the last byte of the stop string
+            try:
+                for api in ("openai", "anthropic"):
+                    for stream in (False, True):
+                        with self.subTest(stop=stop, api=api, stream=stream):
+                            old, self.base = self.base, base
+                            try:
+                                code, text, finish, seq, _ = self.post(api, stream, max_tokens=n, **self.stop_field(api, [stop]))
+                            finally:
+                                self.base = old
+                            self.assertEqual((code, text), (200, kept))
+                            if api == "openai":
+                                self.assertEqual(finish, "stop")
+                            else:
+                                self.assertEqual((finish, seq), ("stop_sequence", stop))
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
 
     def test_the_first_of_several(self):
         for api in ("openai", "anthropic"):
@@ -8578,6 +9315,19 @@ class ContentShape(unittest.TestCase):
         except urllib.error.HTTPError as e:
             with e:
                 return e.code, json.loads(e.read())
+
+    def test_qwen4_rejects_video_url_before_answering_text(self):
+        self.addCleanup(self.svc.set_family, self.svc.family)
+        self.svc.set_family("qwen4")
+        parts = [{"type": "text", "text": "Describe the clip."},
+                 {"type": "video_url", "video_url": {"url": "data:video/mp4;base64,AAAA"}}]
+        for stream in (False, True):
+            with self.subTest(stream=stream):
+                status, body = self.post("/v1/chat/completions", {
+                    "model": "x", "stream": stream, "messages": [{"role": "user", "content": parts}]})
+                self.assertEqual(status, 400, body)
+                self.assertIn("video_url", body["error"]["message"])
+                self.assertNotIn("base64", body["error"]["message"])
 
     def test_scalar_content_is_a_400_naming_the_field(self):
         for path in ("/v1/chat/completions", "/v1/messages"):

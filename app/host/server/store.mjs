@@ -1,8 +1,8 @@
 import './sandbox-start.mjs';    // before the state folder is chosen below
 import { migrateSetup } from './setup.mjs';
 /** Tiny persisted state for the host: one JSON file under STRATA_HOME. */
-import { accessSync, constants, mkdirSync, readFileSync, writeFileSync, renameSync, unlinkSync, existsSync, realpathSync, readdirSync, statSync, statfsSync, symlinkSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { accessSync, constants, mkdirSync, existsSync, realpathSync, readdirSync, statSync, statfsSync, symlinkSync } from 'node:fs';
+import { atStart, readJsonOrSetAside, replaceFile, saveOrKeep } from './atomic-file.mjs';
 import { alignModels, isDriveRoot, libraryFolderFromPick, makeFolder } from './model-folder.mjs';
 import { dirname, isAbsolute, join, parse, relative, resolve } from 'node:path';
 import { homedir } from 'node:os';
@@ -52,13 +52,15 @@ const DEFAULTS = {
 };
 
 function read() {
-  try {
-    if (!existsSync(STATE_FILE)) return structuredClone(DEFAULTS);
-    const parsed = JSON.parse(readFileSync(STATE_FILE, 'utf8'));
-    return { ...structuredClone(DEFAULTS), ...parsed, setup: migrateSetup(parsed.setup) };
-  } catch {
-    return structuredClone(DEFAULTS);
+  let parsed;
+  try { parsed = readJsonOrSetAside(STATE_FILE, console.error, { wait: atStart, valid: v => v !== null && typeof v === 'object' && !Array.isArray(v) }); }
+  catch (e) {
+    // Without its settings Strata would start as if it were new, and the next save would write over them.
+    console.error(`[strata] Strata cannot open its settings. Another program is using ${STATE_FILE} (${e.code ?? e.message}). Close that program or wait a moment, then start Strata again. Nothing was changed.`);
+    process.exit(1);
   }
+  if (!parsed) return structuredClone(DEFAULTS);
+  return { ...structuredClone(DEFAULTS), ...parsed, setup: migrateSetup(parsed.setup) };
 }
 
 let state = read();
@@ -138,7 +140,7 @@ export function changeModelsDirectory(directory) {
   const installedByDirectory = { ...state.installedByDirectory, [MODELS_DIR]: state.installed ?? {} };
   const updated = { ...state, modelsDir: next, installedByDirectory, installed: installedByDirectory[next] ?? {}, current: null, loaded: null };
   // Commit the preference before exposing it; a persistence error leaves the old library active.
-  persist(updated);
+  replaceFile(STATE_FILE, JSON.stringify(updated, null, 2));
   state = updated; MODELS_DIR = next;
   return true;
 }
@@ -147,37 +149,23 @@ export function get() {
   return state;
 }
 
-/** Publish a complete state file, never truncate the last committed settings.
- * Legacy best-effort saves use this too so a later failed write cannot erase a
- * durably saved skill restriction or credential. */
-function persist(next) {
-  const temporary = `${STATE_FILE}.${randomUUID()}.tmp`;
-  try {
-    writeFileSync(temporary, JSON.stringify(next, null, 2), { flag: 'wx', mode: 0o600, flush: true });
-    renameSync(temporary, STATE_FILE);
-  } finally {
-    // An unrenamed temporary file is not read on restart. Cleanup cannot turn
-    // a failed commit into success or obscure its original filesystem error.
-    try { unlinkSync(temporary); } catch { /* absent after commit, or left inert */ }
-  }
-}
-
-export function save() {
-  try {
-    persist(state);
-  } catch (err) {
-    console.error('[strata] could not persist state:', err.message);
-  }
-}
+export const save = () => saveOrKeep(STATE_FILE, () => JSON.stringify(state, null, 2));
 
 /** durable callers get an exception on failure and keep the previous memory
  * state. Existing callers retain their best-effort, nonthrowing contract. */
 export function update(patch, { durable = false } = {}) {
   const next = { ...state, ...patch };
-  if (durable) persist(next);
+  if (durable) replaceFile(STATE_FILE, JSON.stringify(next, null, 2));
   state = next;
   if (!durable) save();
   return state;
+}
+
+/** For operations that must roll back on disk errors, e.g. a skill with a workspace restriction. */
+export function updatePersisted(patch) {
+  const next = { ...state, ...patch };
+  replaceFile(STATE_FILE, JSON.stringify(next, null, 2));
+  state = next;
 }
 
 export function diskFreeGb(path = HOME) {

@@ -3,13 +3,14 @@ import { createRoot } from 'react-dom/client';
 import './styles/kit/tokens.css';
 import './styles/kit/components.css';
 import './styles/app.css';
+import { prepareUiResume } from './lib/ui-resume';
 import { installHostToken } from './lib/host-token';
 import { App } from './app/App';
 import { installDropGuard } from './components/DropZone';
 import { startRecovery } from './lib/recovery';
-import { version as rendererVersion } from '../package.json';
+import renderer from '../package.json';
 import { buildMismatch } from './lib/build-identity';
-import { translationsReady } from './lib/i18n';
+import { catalogLoaded, currentLanguage, translationsReady } from './lib/i18n';
 
 function Startup() {
   const [status, setStatus] = useState<{ ready: boolean; error: string }>({ ready: false, error: '' });
@@ -23,7 +24,7 @@ function Startup() {
       try {
         const response = await fetch('/api/app/build', { cache: 'no-store', signal: controller.signal });
         if (!response.ok) throw new Error('The app service did not return its installed version.');
-        const mismatch = buildMismatch(rendererVersion, await response.json());
+        const mismatch = buildMismatch(renderer.version, await response.json());
         if (!disposed) setStatus({ ready: !mismatch, error: mismatch ?? '' });
       } catch {
         if (!disposed) setStatus({ ready: false, error: 'The app service could not be reached. Close and reopen Strata.' });
@@ -52,16 +53,39 @@ const syncWindowVisibility = () => {
 syncWindowVisibility();
 document.addEventListener('visibilitychange', syncWindowVisibility);
 
-void translationsReady().then(() => {
+// Only the locale can fall back. The bounded journal read must still finish
+// before the editor mounts, even when the translation chunk never arrives.
+const preferred = currentLanguage();
+const strings = translationsReady().catch(() => undefined);
+function Opening() {
+  const [, refresh] = useState(0);
+  useEffect(() => {
+    performance.mark('strata-first-commit');
+    let mounted = true;
+    void strings.then(() => {
+      if (mounted && preferred !== 'en' && currentLanguage() === preferred && catalogLoaded(preferred)) refresh(1);
+    });
+    return () => { mounted = false; };
+  }, []);
+  return <Startup />;
+}
+
+let deadline: ReturnType<typeof setTimeout>;
+const locale = Promise.race([strings, new Promise<void>(resolve => {
+  deadline = setTimeout(() => { performance.mark('strata-language-fallback'); resolve(); }, 1200);
+})]).finally(() => clearTimeout(deadline));
+
+void Promise.all([locale, prepareUiResume()]).then(() => {
   createRoot(el).render(
     <StrictMode>
-      <Startup />
+      <Opening />
     </StrictMode>,
   );
 });
 
 import './styles/annotation-fixes.css';
 import './styles/files.css';
+import './styles/interactions.css';
 
 // Loaded last: the shared depth, material and interaction treatment. See the
 // header of the file for the order of the layers and why it sits here.

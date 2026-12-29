@@ -4,7 +4,7 @@ from pathlib import Path
 import csv
 import json
 import math
-import sys
+import argparse
 
 from fp64_ranges import check_payload, models, require, sha
 
@@ -61,7 +61,8 @@ def write_types(path, devices):
                                  *decoded, s["cpu_cuda"], s["half_outside"], s["extra_outside"], *products])
 
 
-def report(root):
+def report(root, comparison=None):
+    output = comparison if comparison is not None else root
     def read(name):
         return json.loads((root/name).read_bytes())
     headers = read("headers.json")
@@ -89,7 +90,7 @@ def report(root):
     failures = []
     for device in (0, 1):
         name = f"gpu{device}"
-        path = root / (name+".csv")
+        path = output / (name+".csv")
         with path.open(encoding="utf8", newline="") as f:
             pairs = list(zip(notes["samples"], csv.DictReader(f), strict=True))
         groups = defaultdict(list)
@@ -103,6 +104,8 @@ def report(root):
                 counts.extend(("extra_outside", "half_outside"))
                 code = r["code"]
                 host = "glimmer" if code <= 30 or code in (39, 40, 42) else "hy4" if code == 43 else "none"
+                if comparison is not None:
+                    host = "separate"
                 require(d["host_extra"] == host, "incomplete host coverage")
             require(all(0 <= int(d[key]) <= r["elements"] for key in counts), "invalid element count")
             for k in ("cpu", "cuda"):
@@ -118,13 +121,22 @@ def report(root):
             groups[str(r["model"])+"/"+r["type"]].append((r, d))
         require(all(f"{i}/{t}" in groups for i, m in enumerate(pins) for t in m["counts"]),
                 "incomplete type coverage")
-        identity = (root / (name+".log")).read_text(encoding="utf8").splitlines()[0]
+        identity = (output / (name+".log")).read_text(encoding="utf8").splitlines()[0]
         require(identity.startswith(f"device={device} name=") and " pci=" in identity, "device mismatch")
         if device:
             require(identity.split(" pci=")[1].split()[0] != results["devices"][0]["identity"].split(
                 " pci=")[1].split()[0], "duplicate physical GPU")
         result = dict(identity=identity, csv_sha256=sha(path.read_bytes()), total=summarize(pairs),
                       groups={key: summarize(rows) for key, rows in sorted(groups.items())})
+        if comparison is not None:
+            from fp64_strata_report import read_rows
+
+            official = read_rows(output / f"reference{device}.csv", pairs)
+            result["strata"] = official
+            if any(group[key] for group in official["groups"].values() for key in
+                   ("cpu_diff", "cuda_diff", "reference_fp32_diff", "nonfinite", "decoded_dot_failed")):
+                failures.append(name + "/strata")
+            print(name, "Strata", official["windows"], "unsupported", official["unsupported_windows"])
         results["devices"].append(result)
         stats = result["total"]
         if (stats["cpu_cuda"] or stats["gemv"]["failed"] or stats.get("cpu_dot", {}).get("failed")
@@ -133,11 +145,15 @@ def report(root):
             failures.append(name)
         print(name, stats["elements"], stats["cuda"]["max_abs"], stats["cuda"]["rmse"],
               stats["cuda"]["unequal"], stats["gemv"])
-    (root / "summary.json").write_text(json.dumps(results, indent=2, allow_nan=False)+"\n", encoding="utf8")
+    (output / "summary.json").write_text(json.dumps(results, indent=2, allow_nan=False)+"\n", encoding="utf8")
     require(not failures, f"differences above thresholds on {failures}")
     if profile == "top":
-        write_types(root / "types.csv", results["devices"])
+        write_types(output / "types.csv", results["devices"])
 
 
 if __name__ == "__main__":
-    report(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("--comparison", type=Path, help="Separate Hakua and pinned Strata results")
+    args = parser.parse_args()
+    report(args.root, args.comparison)

@@ -35,6 +35,8 @@ The Universal decoder built with CMake reads **37 tensor storage formats**. A fi
 
 An independent FP64 decoder checks samples of stored weights. This test cannot measure the error introduced by quantizing the original model. Full inference also depends on the model architecture and any required transforms. Use a compatible dedicated engine for Gyro or Prism models that require rotated activations.
 
+With the changes from [Strata 0.2.45](https://github.com/Niko1221/Strata/releases/tag/v0.2.45), you can export benchmark results as PNG images. In the unified engine, `--tp 0` requests a layer split for Muse-Glimmer. Hakua’s C11, C++20 and CUDA 13.5 code decodes each tensor according to its own type. The [comparison with Strata and FP64](engine/tests/muse_glimmer/strata_oracle/README.md) covers 37 formats against FP64 and 26 against the pinned Strata CPU paths.
+
 [Supported formats and limits](engine/src/universal_gguf/ORACLE_LAYERS.md) · [Reproduce the FP64 audit](engine/tests/muse_glimmer/FP64_AUDIT.md)
 
 ## Terminal

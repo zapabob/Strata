@@ -1,109 +1,28 @@
-import { createRequire } from 'node:module';
-
+/** Which app skills a chat gets, decided by the folder its session was made in, instead of by rewriting the one folder all chats share. */
+import { resolve, sep } from 'node:path';
 export const name = 'strata-skills';
-export const inject = ['tools', 'skills', 'workingDirectory'];
-
-// Use the same package instances as the running Harness, including a source-checkout Harness.
-const harnessRequire = () => createRequire(process.argv[1]);
-
-export function apply(ctx) {
-  const require = harnessRequire();
-  const { isModelInvocable, isSkillName, isUserInvocable, renderSkillContent } = require('@deepseek-ai/dsh-skill');
-  const { createUserMessage } = require('@deepseek-ai/dsh-llm');
-  const scopeFor = async (agent, signal) => ({
-    cwd: agent ? await ctx.workingDirectory.ensure(agent, signal) : undefined,
-    signal,
-    scope: agent,
-  });
-  const response = {
-    schema: { type: 'object', additionalProperties: true },
-    render: (_args, value) => [{ type: 'text', text: value.content ?? JSON.stringify(value) }],
-  };
-
-  ctx.tools.register({
-    name: 'skills_list',
-    description: 'Find relevant saved workflow skills when a task may match one. Search by name or description, then call skill with an exact name to read the instructions.',
-    parameters: { type: 'object', additionalProperties: false, properties: {
-      query: { type: 'string', maxLength: 128, description: 'Keywords from the skill name or description. Omit to browse.' },
-      offset: { type: 'integer', minimum: 0, description: 'Use the nextOffset from the previous page with the same query.' },
-    } },
-    output: response,
-    async execute({ query = '', offset = 0 }, { agent, signal }) {
-      const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-      const summaries = await ctx.skills.list(await scopeFor(agent, signal));
-      const matches = summaries.filter(skill => {
-        if (!isModelInvocable(skill)) return false;
-        const metadata = `${skill.name} ${skill.description}`.toLowerCase();
-        return words.every(word => metadata.includes(word));
-      }).sort((a, b) => a.name.localeCompare(b.name));
-      const limit = 12;
-      return {
-        skills: matches.slice(offset, offset + limit).map(({ name, description }) => ({
-          name, description: description.replace(/\s+/g, ' ').trim().slice(0, 140),
-        })),
-        nextOffset: offset + limit < matches.length ? offset + limit : null,
-      };
-    },
-    isConcurrencySafe: () => true,
-  });
-  ctx.tools.register({
-    name: 'skill',
-    description: 'Load the complete instructions for a named skill. Use skills_list to discover relevant skills if the name is unknown.',
-    parameters: { type: 'object', additionalProperties: false, required: ['name'], properties: { name: { type: 'string', maxLength: 64 } } },
-    output: response,
-    async execute(args, { agent, signal }) {
-      if (!isSkillName(args.name)) throw new Error('Invalid skill name.');
-      const lookup = await scopeFor(agent, signal);
-      const summary = (await ctx.skills.list(lookup)).find(skill => skill.name === args.name);
-      const skill = summary && isModelInvocable(summary) ? await ctx.skills.get(args.name, lookup) : undefined;
-      if (!skill || !isModelInvocable(skill)) throw new Error(`Skill ${args.name} is unavailable for model invocation.`);
-      return { name: skill.name, provider: skill.provider, resourceBase: skill.resourceBase, content: renderSkillContent(skill) };
-    },
-    presentCall: args => ({ card: 'generic', title: `Load skill ${args.name}`, kind: 'read', rawInput: args.name }),
-  });
-
-  // Keep deliberate /skill-name invocations, including skills hidden from model discovery.
-  ctx.on('agent/pre-step', async ({ agent, messages, signal }, next) => {
-    const decision = await next();
-    if (decision.kind === 'reject') return decision;
-    const names = new Set();
-    for (const message of messages) {
-      if (message.source.kind !== 'user') continue;
-      for (const block of message.content) {
-        if (block.type !== 'text') continue;
-        for (const [, skillName] of block.text.matchAll(/(?:^|\s)\/([a-z0-9]+(?:-[a-z0-9]+)*)(?=\s|$)/g)) names.add(skillName);
-      }
-    }
-    if (!names.size) return decision;
-    const lookup = await scopeFor(agent, signal);
-    const injections = [];
-    for (const skillName of names) {
-      const skill = await ctx.skills.get(skillName, lookup);
-      signal.throwIfAborted();
-      if (!skill || !isUserInvocable(skill)) continue;
-      injections.push(createUserMessage({
-        content: [{ type: 'text', text: renderSkillContent(skill) }],
-        source: { kind: 'skill-invocation', name: skillName, form: 'instructions' },
-      }));
-    }
-    return injections.length ? { ...decision, messages: [...decision.messages, ...injections] } : decision;
-  });
+export const inject = ['skills'];
+const form = p => { const s = resolve(p); return process.platform === 'win32' ? s.toLowerCase() : s; };
+const inside = (path, root) => { const at = form(path), top = form(root); return at === top || at.startsWith(top.endsWith(sep) ? top : top + sep); };
+/** `strata-only-in`: the folder of the skill's project. `strata-not-in`: other projects that lie inside that folder.
+ * `strata-also-in`: folders elsewhere that chats of the project chose to work in. */
+export function inScope(candidate, cwd) {
+  const only = candidate.metadata?.['strata-only-in'];
+  if (typeof only !== 'string' || !only) return true;
+  const list = key => { try { return JSON.parse(candidate.metadata[key] ?? '[]'); } catch { return []; } };
+  if (!cwd) return false;
+  return (inside(cwd, only) && !list('strata-not-in').some(root => inside(cwd, root))) || list('strata-also-in').some(root => form(root) === form(cwd));
 }
-
-// Retire only old automatic lists from the active surface, keeping their original events on disk.
-// Use the request hook, after the step opens, so the replacement is also valid on disk.
-export function retireSkillCatalogues(ctx) {
-  const { createSystemMessage } = harnessRequire()('@deepseek-ai/dsh-llm');
-  ctx.on('agent/request', ({ agent, turn, step, signal }, next) => {
-    signal.throwIfAborted();
-    const session = agent.session;
-    for (const seq of session.surface.nodes) {
-      const event = session.eventAt(seq);
-      if (event?.type !== 'user/message' || event.data.source.kind !== 'skill-catalog') continue;
-      session.append('system/message', { turn, step, message: createSystemMessage('') }, {
-        surfaceOp: { op: 'replace', startSeq: seq, endSeq: seq }, sourceEventSeqs: [seq],
-      });
-    }
-    return next();
-  });
+export function apply(ctx) {
+  const skills = ctx.skills[Symbol.for('cordis.original')] ?? ctx.skills;
+  const original = skills.listLayerCandidates;
+  if (typeof original !== 'function') throw new Error('strata-skills: the skill registry changed');
+  skills.listLayerCandidates = async function (layer, options) {
+    const result = await original.call(this, layer, options);
+    // The session's own folder, not the current one: the model can move that with working_directory. (The registry caches per agent.)
+    const cwd = options.scope?.session?.header?.cwd ?? options.cwd;
+    const entries = result.entries.filter(e => inScope(e.candidate, cwd));
+    // A skill switched off in the app must not hide one of the same name from another folder.
+    return { ...result, entries: entries.filter(e => e.candidate.invocation?.modelInvocable !== false || e.candidate.invocation?.userInvocable !== false) };
+  };
 }

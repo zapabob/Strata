@@ -35,6 +35,8 @@ Get-FileHash .\Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip -Algorithm SHA2
 
 独立的 FP64 解码器抽查文件中已经存储的权重。这项检查无法衡量与量化前原始权重的偏差。完整推理还需要引擎支持模型的架构和变换。对于需要旋转激活向量的 Gyro 或 Prism 模型，请使用支持相应变换的专用引擎。
 
+合并 [Strata 0.2.45](https://github.com/Niko1221/Strata/releases/tag/v0.2.45) 的更新后，可以将基准测试结果导出为 PNG。在统一引擎中，使用 `--tp 0` 按层拆分 Muse-Glimmer。我们将 Hakua 的 C11、C++20 和 CUDA 13.5 实现[与 Strata 和 FP64 参考实现进行比对](engine/tests/muse_glimmer/strata_oracle/README.md)，其中 FP64 覆盖 37 种格式，Strata 官方 CPU 实现覆盖 26 种。
+
 [格式与限制](engine/src/universal_gguf/ORACLE_LAYERS.md) · [复现 FP64 检查](engine/tests/muse_glimmer/FP64_AUDIT.md)
 
 ## 终端

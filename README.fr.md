@@ -35,6 +35,8 @@ Le décodeur Universal compilé avec CMake lit **37 formats de stockage des tens
 
 Un décodeur FP64 indépendant vérifie des échantillons des poids enregistrés. Ce test ne mesure pas l’écart avec les poids d’origine. L’inférence exige aussi un moteur compatible avec l’architecture et les transformations du modèle. Les modèles Gyro ou Prism qui appliquent une rotation aux activations nécessitent un moteur spécialisé.
 
+Les nouveautés de [Strata 0.2.45](https://github.com/Niko1221/Strata/releases/tag/v0.2.45) permettent d’exporter les résultats des tests de performance en PNG. Dans le moteur intégré, `--tp 0` répartit Muse-Glimmer par couches. La [comparaison avec Strata et FP64](engine/tests/muse_glimmer/strata_oracle/README.md) porte sur le code C11, C++20 et CUDA 13.5 de Hakua. Elle couvre 37 formats avec FP64 et 26 avec la version CPU de Strata.
+
 [Formats et limites](engine/src/universal_gguf/ORACLE_LAYERS.md) · [Reproduire la vérification FP64](engine/tests/muse_glimmer/FP64_AUDIT.md)
 
 ## Terminal

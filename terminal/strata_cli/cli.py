@@ -197,6 +197,7 @@ def parser() -> argparse.ArgumentParser:
                                help="inspect only; adoption requires a qualified model workflow")
     models_import_mode.add_argument("--native-dense", action="store_true", help="register a local dense Qwen3.8-27B native trial without copying weights")
     models_import.add_argument("--install-dir")
+    models_import.add_argument("--custom-label", metavar="NAME", help="with --native-dense, list the local model under this display name")
     models_import.add_argument("--context", type=int)
     models_import.add_argument("--kv", choices=("auto", "f16", "k8v4", "spin8_k8v4", "f16_turbo2", "f16_turbo3", "f16_turbo4"))
     models_import.add_argument("--output-language", choices=("ja", "model-default"))
@@ -385,6 +386,8 @@ def parser() -> argparse.ArgumentParser:
     bench_run.add_argument("--telemetry-credential-env", default=None)
     bench_run.add_argument("--output", choices=("human", "json"), default="human")
     standard = bench_run.add_argument_group("standard suite (docs/BENCHMARK_PROTOCOL.md)")
+    standard.add_argument("--engine", choices=("strata", "other"), default="strata",
+                          help="N10: 'strata' (default) uses engine timings; 'other' measures any OpenAI-compatible server using client wall-clock timing")
     standard.add_argument("--optional-concurrency", action="store_true",
                           help="also run the optional stage: four short requests released together, three rounds")
     standard.add_argument("--no-start", action="store_true",
@@ -641,8 +644,10 @@ def _models(a: argparse.Namespace) -> int:
         if a.native_dense:
             from strata_control.qwen38_dense import register
             result = register(a.path, directory=models.resolve_install(a.install_dir)[0] if a.install_dir else None,
-                              context=a.context, kv=a.kv, language=a.output_language)
+                              context=a.context, kv=a.kv, language=a.output_language, custom_label=getattr(a, "custom_label", None))
             return _success(result, machine=a.output == "json", human=f"Registered native trial {result['model']}: {result['config']}. Native load and quality remain unverified.")
+        if getattr(a, "custom_label", None) is not None:
+            return _error("--custom-label requires --native-dense for models import", 2, a.output == "json")
         result = models.plan_import(a.path)
         if result["issues"]:
             if a.output == "json":
@@ -1557,7 +1562,8 @@ def _bench_standard(a: argparse.Namespace, machine: bool) -> int:
             doc, out_dir = bench_standard.run(target, out, out_root=out_root, optional_concurrency=a.optional_concurrency,
                                               declared=declared, plan=plan, engine_log=engine_log, command=command, log=log,
                                               engine_run_log=(run_log, log_start) if proc is not None else None,
-                                              started_engine=proc is not None, hash_model=not a.skip_model_hash, profile=a.profile)
+                                              started_engine=proc is not None, hash_model=not a.skip_model_hash, profile=a.profile,
+                                              engine_mode=getattr(a, "engine", "strata"))
     finally:
         stop_problem = bench_standard.stop_engine(proc)
         if not isinstance(stop_problem, str):

@@ -2,10 +2,14 @@
 // Compare Universal C and CUDA to an independent per-coordinate FP64 oracle.
 // Also use the Glimmer and Hy4 host decoders on their supported formats.
 #include "fp64_weight.hpp"
+#ifdef HAKUA_REFERENCE_REV
+#include "strata_oracle/reference_rows.hpp"
+#else
 #include "../../src/glimmer/glimmer_host_dequant.hpp"
+#include "strata/hy4flash_gguf/fp8.hpp"
+#endif
 #include "../../src/universal_gguf/universal_quant_cuda.cuh"
 #include "../../src/universal_gguf/universal_cpu_isa.h"
-#include "strata/hy4flash_gguf/fp8.hpp"
 #include <iostream>
 #include <charconv>
 
@@ -74,7 +78,13 @@ struct Error {
 }
 
 int main(int argc,char** argv) try {
+#ifdef HAKUA_REFERENCE_REV
+    check(argc==7,"usage: hakua_compare DEVICE SPEC DATA OUTPUT.csv OFFICIAL.bin COMPARISON.csv");
+    hakua::audit::ReferenceRows reference(argv[5], argv[6]);
+    int official_errors = 0;
+#else
     check(argc==5,"usage: fp64_samples DEVICE SPEC DATA OUTPUT.csv");
+#endif
     int device=-1;
     const std::string number=argv[1];
     auto result=std::from_chars(number.data(),number.data()+number.size(),device);
@@ -117,12 +127,16 @@ int main(int argc,char** argv) try {
         std::vector<__half> halves(n);
         check(w.bytes.size()<=8192, "payload too large");
         check(strata_cpu_dequant_row(type,w.bytes.data(),cpu.data(),n)!=0,"unsupported C format");
+#ifndef HAKUA_REFERENCE_REV
         const bool glimmer=type<=30 || type==39 || type==40 || type==42;
         if (glimmer)
             check(strata::glimmer::dequant_row(type,w.bytes.data(),extra.data(),n),
                   "unsupported Glimmer format");
         else if (type==43)
             strata::hy4_flash::dequant_f8_e4m3_row(w.bytes.data(),n,extra.data());
+#else
+        const bool glimmer=false;
+#endif
         cuda_ok(cudaMemcpy(src.data,w.bytes.data(),w.bytes.size(),cudaMemcpyHostToDevice));
         cuda_ok(cudaMemset(dest.data,0xff,n*sizeof(float)));
         check(strata::universal::cuda::dequant_f32(type,src.data,dest.data,n,nullptr),"unsupported GPU format");
@@ -141,7 +155,9 @@ int main(int argc,char** argv) try {
             a.add(ref,cpu[i],i);
             b.add(ref,gpu[i],i);
             diff+=cpu[i]!=gpu[i];
+#ifndef HAKUA_REFERENCE_REV
             if (glimmer || type==43) extra_diff+=extra[i]!=float(ref);
+#endif
             // Production half kernels use FP32 conversion followed by RN-even.
             const auto target=__float2half_rn(float(ref));
             half_diff+=__half2float(halves[i])!=__half2float(target) ||
@@ -153,7 +169,9 @@ int main(int argc,char** argv) try {
         // A synthetic 1 x n matrix from contiguous weights, no inference.
         cuda_ok(cudaMemcpy(vx.data,x.data(),n*sizeof(float),cudaMemcpyHostToDevice));
         cuda_ok(cudaMemset(vy.data,0xff,sizeof(float)));
-        check(strata::universal::cuda::gemv_f32(type,src.data,vx.data,vy.data,1,n,nullptr,nullptr),
+        check(!uq::gemv_checked_f32(type,src.data,w.bytes.size()-1,vx.data,vy.data,1,n,nullptr,nullptr),
+              "short GPU GEMV input accepted");
+        check(uq::gemv_checked_f32(type,src.data,w.bytes.size(),vx.data,vy.data,1,n,nullptr,nullptr),
               "unsupported GPU dot product");
         cuda_ok(cudaGetLastError());
         float got=NAN;
@@ -161,7 +179,12 @@ int main(int argc,char** argv) try {
         const double nu=(n+2)*0x1p-24;
         const double bound=nu/(1-nu)*absolute+(n+2)*double(std::numeric_limits<float>::denorm_min());
         const double err=std::abs(sum-got);
-        const float host=strata_cpu_vec_dot_q(type,w.bytes.data(),x.data(),n);
+        float host=NAN;
+        check(hakua_gemv_f32(type,w.bytes.data(),w.bytes.size(),x.data(),n,&host,1)!=0,
+              "unsupported CPU dot product");
+#ifdef HAKUA_REFERENCE_REV
+        official_errors += reference.compare(index, w, x, cpu, gpu, sum, bound);
+#endif
         const double host_error=std::abs(sum-host);
         const bool host_failed=!std::isfinite(host_error) || host_error>bound;
         const bool failed=!std::isfinite(err) || err>bound;
@@ -171,10 +194,20 @@ int main(int argc,char** argv) try {
         out<<index++<<','<<w.kind.name<<','<<n;
         a.report(out); b.report(out);
         out<<','<<diff<<','<<sum<<','<<err<<','<<bound<<','<<int(failed)
-           <<','<<host_error<<','<<int(host_failed)<<','<<(glimmer ? "glimmer" : type==43 ? "hy4" : "none")
+           <<','<<host_error<<','<<int(host_failed)<<','
+#ifdef HAKUA_REFERENCE_REV
+           <<"separate"
+#else
+           <<(glimmer ? "glimmer" : type==43 ? "hy4" : "none")
+#endif
            <<','<<extra_diff<<','<<half_diff<<'\n';
     }
     out.close();
+#ifdef HAKUA_REFERENCE_REV
+    reference.finish();
+    std::cout << "official_compare_failures=" << official_errors << '\n';
+    errors += official_errors;
+#endif
     std::cout<<"windows="<<list.size()<<" elements="<<total<<" decode_failures="<<errors
              <<" dot_failures="<<dot_errors<<'\n';
     return errors||dot_errors ? 1 : 0;

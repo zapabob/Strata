@@ -9,27 +9,27 @@ globalThis.__monitorUI = {};
 globalThis.window = {location: {origin: 'http://127.0.0.1:12345'}};
 globalThis.localStorage = {getItem: () => null};
 const boundary = {
-  store: `export const selectRemoteModel=()=>{},setChatPreferences=()=>{}; const c=globalThis.__monitorUI; export const useStore=fn=>fn(c.store),liveChatIds=()=>c.working;
+  store: `export const startNewChat=()=>{},answerChatTool=()=>{},recoverChatCopy=()=>{},reviewChat=()=>{},retryChatHistory=()=>{},setSettingsSection=()=>{},changeTrash=()=>{},ensureFullChat=async()=>{},TRASH_RETENTION_MS=7*86400000,openEngineReview=()=>{},openModelHelp=()=>{},refreshMonitor=async()=>{}; export const selectRemoteModel=()=>{},setChatPreferences=()=>{}; const c=globalThis.__monitorUI; export const useStore=fn=>fn(c.store),liveChatIds=()=>c.working;
     export const bootstrap=()=>{c.retries++;return Promise.resolve()};
     export const bootOnce=()=>{},setNavOpen=()=>{},setFocus=()=>{},addWorkspace=()=>{},deleteSession=()=>{},deleteWorkspaceSessions=()=>{},moveSession=()=>{},newSession=()=>{},toggleArchive=()=>{},go=()=>{},isUnread=()=>false,pickWorkspace=()=>{},pushToast=()=>{},renameSession=()=>{},removeWorkspace=()=>{},renameWorkspace=()=>{},selectSession=()=>{},setActiveWorkspace=()=>{},togglePin=()=>{},toggleRail=()=>{},setTheme=()=>{},
     getState=()=>c.store,loopChatIds=()=>[],flushSessions=async()=>({}),markAutoUpdateChecked=()=>{},deleteSelectedSessions=async()=>true,deleteDamagedChat=async()=>{};`,
-  native: `export const useNative=selector=>selector?selector(globalThis.__monitorUI.native):globalThis.__monitorUI.native;export const nativeRouting=()=>null;export const nativeState=()=>globalThis.__monitorUI.native;export const nativeAction=async()=>{};`,
-  router: `export const useLocation=()=>({route:'monitor',query:new URLSearchParams()}),href=()=> '#/models',closeSettings=()=>{};`,
+  native: `export const refreshNative=async()=>{},subscribeNative=()=>()=>{};export const useNative=selector=>selector?selector(globalThis.__monitorUI.native):globalThis.__monitorUI.native;export const nativeRouting=()=>null;export const nativeState=()=>globalThis.__monitorUI.native;export const nativeAction=async()=>{};`,
+  router: `export const guardRoute=()=>()=>{},parseLocation=()=>({route:'monitor',query:new URLSearchParams()}),navigate=()=>{}; export const useLocation=()=>({route:'monitor',query:new URLSearchParams()}),href=()=> '#/models',closeSettings=()=>{};`,
   ui: `import React from 'react'; export const Btn=props=>{globalThis.__monitorUI.buttons.push(props);return React.createElement('button',{disabled:props.disabled},props.children)};
     export const Dialog=()=>null,Icon=()=>null,IconBtn=()=>null,Toasts=()=>null,Select=()=>null,Bar=()=>null,ErrorNotice=()=>null,Empty=()=>null,Seg=()=>null;`,
   Brand: `export const Brand=()=>null;`,
   layout: `import React from 'react';export const Screen=props=>React.createElement('main',null,React.createElement('h1',null,props.title),props.children);`,
-  charts: `export const Gauge=()=>null,ReferenceSpark=()=>null;`,
+  charts: `export const MonitorHistory=()=>null,MonitorSpark=()=>null,Gauge=()=>null,ReferenceSpark=()=>null;`,
   responsive: `export const useMedia=()=>false;`,
-  focus: `export const useSurfaceFocus=()=>{};`,
+  focus: `export const isTopSurface=()=>true,useSurfaceFocus=()=>{};`,
   commands: `export const MOD='Ctrl',handleAppShortcut=()=>{},runCommand=()=>{};`,
   'shortcut-bindings': `export const useBindings=()=>{},bindingFor=()=>null,bindingKeys=()=>[];`,
   'use-copy': `export const useCopy=()=>({copied:false,copy:()=>{}});`,
-  'app-mode': `export const useAppMode=()=>({canQuit:false});`,
+  'app-mode': `export const appModeKnown=()=>false,loadAppMode=async()=>({}),useAppMode=()=>({canQuit:false});`,
   'kept-state': `import {useState} from 'react';export const useKept=(_key,initial)=>useState(initial);`,
   money: `export const useMoney=()=>({format:String});`,
   client: `export const api={get:async()=>({}),post:async()=>({})};`,
-  snapshot: `export const monitorPng=async()=>'';`,
+  snapshot: `export const captureSnapshot=async()=>{}, monitorPng=async()=>'';`,
 };
 const empty = {WorkspaceFiles:'WorkspaceFiles',TaskTree:'TaskTree',FloatingMenu:'FloatingMenu',QuitStrata:'QuitStrataDialog',HakuaLlamaChat:'HakuaLlamaChat',SnapshotDialog:'SnapshotDialog',CommandPalette:'CommandPalette',Shortcuts:'ShortcutsDialog',FolderPathDialog:'FolderPathDialog',Setup:'SetupScreen',Chat:'ChatScreen',ModelRun:'ModelRunScreen',Serving:'ServingScreen',Tasks:'TasksScreen',Skills:'SkillsScreen',Settings:'SettingsScreen'};
 for (const [file, name] of Object.entries(empty)) boundary[file] = `export const ${name}=()=>null;`;
@@ -50,11 +50,11 @@ const compiled = await build({
   }}],
 });
 const module={exports:{}};
-new Function('require','module','exports',compiled.outputFiles[0].text)(createRequire(import.meta.url),module,module.exports);
+new Function('require','module','exports',compiled.outputFiles[0].text)(id=>{const require=createRequire(import.meta.url);return id==='react'?{...require(id),useSyncExternalStore:(_,get)=>get()}:require(id)},module,module.exports);
 const {render,tr,setTranslationLanguage,LANGUAGES}=module.exports;
 const text=html=>html.replace(/<[^>]*>/g,'').replace(/&#x27;/g,"'").replace(/&amp;/g,'&');
 function setup(phase='unloaded',status='ready',error=null){
-  Object.assign(__monitorUI,{retries:0,buttons:[],working:['fictional-away'],native:{defaultId:'one',instances:[{id:'one',status,phase,error,label:'Fictional Swift',model:'swift',gpus:[],metrics:{hardware:{cpu:12,ram_used:8*1024**3,ram_total:32*1024**3},requests:[]}}]},store:{sessions:[{id:'fictional-away',title:'Garden notebook',messages:[]}],workspaces:[],damagedChats:[],newerChats:[],rail:false,navOpen:false,theme:'system',activeWorkspace:'root',activeSession:null,remoteModel:null,providers:[],liveChats:1,library:{loaded:null,variants:[]},monitor:null,hardware:null,connection:'offline'}});
+  Object.assign(__monitorUI,{retries:0,buttons:[],working:['fictional-away'],native:{defaultId:'one',jobs:[],fields:[],instances:[{id:'one',status,phase,error,label:'Fictional Swift',model:'swift',gpus:[],metrics:{hardware:{cpu:12,ram_used:8*1024**3,ram_total:32*1024**3},requests:[]}}]},store:{historyFailures:[],chatVersions:{},agentAsks:{},sessions:[{id:'fictional-away',title:'Garden notebook',messages:[]}],workspaces:[],damagedChats:[],newerChats:[],rail:false,navOpen:false,theme:'system',activeWorkspace:'root',activeSession:null,remoteModel:null,providers:[],liveChats:1,library:{loaded:null,variants:[]},monitor:null,hardware:null,connection:'offline'}});
   setTranslationLanguage('en');
 }
 const chip=html=>/<button[^>]*class="enginechip"[\s\S]*?<\/button>/.exec(html)?.[0]??'';
@@ -81,7 +81,7 @@ test('actual errors and unknown phases outrank workflow activity across the shel
 test('loaded and active phases retain ready/busy color and actual workflow context',()=>{
   for(const [phase,color] of [['idle','ready'],['reading','busy'],['thinking','busy'],['generating','busy'],['loading','busy']]){
     setup(phase);assert.match(chip(render('Sidebar')),new RegExp(`data-state="${color}"`));
-    if(phase==='generating')assert.match(text(chip(render('Sidebar'))),/Working/);
+    if(phase==='generating')assert.match(text(chip(render('Sidebar'))),/1 chat working/i);
   }
 });
 test('connection banner describes app/live updates, uses real retry handler and hides while connecting or live',async()=>{

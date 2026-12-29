@@ -6,6 +6,8 @@ The owned Q38 CUDA runner includes attributed PrismML 0.4.1 PQ2_0 and ggml packe
 
 The upstream source attribution for libstrix's workgroup barrier is included as libstrix-NOTICE.md. Its original author and licence link are retained.
 
+The offline benchmark renderer includes Basalt Desktop artwork and model icons. See `cards/basalt-desktop-MIT.txt` for the licence and `cards/model-icons-NOTICE.txt` for trademark attribution.
+
 Node's official licence contains its bundled dependency notices. Python's licence and the locked Python distributions' available licence files accompany this package. Harness keeps its own licence and dependency notices inside its runtime directory. The GUI includes React, React DOM, Scheduler, KaTeX, PrismJS, PDF.js and html-to-image notices. Public icons use the pinned Lucide ISC source and the repository's owned artwork; supplied GT Walsheim Pro fonts and unqualified supplied artwork are excluded.
 
 The unmodified NVIDIA CUDA/cuBLAS DLLs carry the supplied toolkit EULA and licence documents. The installed NVIDIA driver is supplied by Windows/the user and is not redistributed. Microsoft VC release CRT and OpenMP DLLs retain Microsoft terms. The original Community 2022, Diagnostic Build Tools 2022 and C Runtime 2015–2022 licence documents are copied from the vendor URLs pinned in microsoft-2022-notice-sources.json. These components are distributed as part of this application, not relicensed under MIT.

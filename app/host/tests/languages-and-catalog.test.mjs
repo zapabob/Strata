@@ -57,7 +57,7 @@ test('NemoChonk with a local engine is listed as available with its size, and ha
  const group=nativeCatalogModels([nc]).find(item=>item.family==='nemochonk');
  assert.equal(group.available,true);assert.equal(group.unavailable_reason,undefined);
  assert.deepEqual(group.sizes.map(s=>[s.id,s.sourceFamily]),[['nemochonk-local','nemochonk']]);
- assert.equal(hasKvChoice('nemochonk'),false);assert.equal(hasKvChoice('deepseek41'),true);
+ assert.equal(hasKvChoice('nemochonk'),false);assert.equal(hasKvChoice('deepseek41'),false);assert.equal(hasKvChoice('dsv41'),true);
 });
 test('NemoChonk packs retain pictures, order and availability in the same display group',()=>{
  const packs=family('nemochonk','NemoChonk-Nano-95B-A7B',true,[size('nemochonk-ultra','Ultra'),size('nemochonk-compact','Compact')]);

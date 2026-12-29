@@ -4,9 +4,11 @@
  * requests that change something; reads need nothing. A request to any other address never gets the secret.
  */
 export const TOKEN_HEADER = 'x-strata-token';
+/** In the app's own window the shell hands the secret over itself (desktop main.rs, window_token_script), and the page of the host carries none. */
+const windowToken = () => (globalThis as { __STRATA_WINDOW_TOKEN__?: string }).__STRATA_WINDOW_TOKEN__ ?? '';
 
 export function hostToken(doc: Pick<Document, 'querySelector'> | undefined = typeof document === 'undefined' ? undefined : document): string {
-  return doc?.querySelector('meta[name="strata-token"]')?.getAttribute('content') ?? '';
+  return doc?.querySelector('meta[name="strata-token"]')?.getAttribute('content') || windowToken();
 }
 
 /** True for a request this page sends to its own host's /api that is not a read. */
@@ -23,25 +25,44 @@ export function needsToken(input: RequestInfo | URL, init: RequestInit | undefin
 export function installHostToken(): void {
   if (typeof window === 'undefined' || (window.fetch as { strataToken?: boolean }).strataToken) return;
   const original = window.fetch.bind(window);
-  // A link from another site opens the app without its launch token. Once
-  // loaded, the page itself can request a fresh copy from its own origin.
-  // Share that read across simultaneous actions. Never replay a write.
-  let pending: Promise<string> | undefined;
-  async function readOwnPage(): Promise<string> {
-    const page = await original('/index.html', { mode: 'same-origin', redirect: 'error', cache: 'no-store' });
-    if (!page.ok || !page.headers.get('content-type')?.startsWith('text/html')) return '';
-    return /<meta name="strata-token" content="([a-f0-9]{64})">/.exec(await page.text())?.[1] ?? '';
+  // The host can restart independently of the WebView. Renew through its
+  // existing same-origin page handshake, once for all outstanding requests.
+  let refreshing: Promise<string> | undefined;
+  let recovered = '';
+  const current = () => hostToken() || recovered;
+  async function renew(path: '/' | '/index.html') {
+    try {
+      const page = await original(path, { cache: 'no-store', mode: 'same-origin', redirect: 'error', signal: AbortSignal.timeout(3000) });
+      if (!page.ok || !page.headers.get('content-type')?.startsWith('text/html')) return '';
+      const next = /<meta name="strata-token" content="([a-f0-9]{64})">/.exec(await page.text())?.[1] ?? '';
+      if (next) {
+        recovered = next;
+        document.querySelector('meta[name="strata-token"]')?.setAttribute('content', next);
+      }
+      return next;
+    } catch { return ''; }
   }
+  const refresh = (path: '/' | '/index.html') => refreshing ??= renew(path).finally(() => { refreshing = undefined; });
   const wrapped = (async (input: RequestInfo | URL, init?: RequestInit) => {
     if (!needsToken(input, init, window.location.href)) return original(input, init);
-    const token = hostToken() || await (pending ??= readOwnPage().catch(() => ''));
-    if (!token) {
-      pending = undefined;
-      return original(input, init);
-    }
+    // An external launch can omit the meta tag. Share one same-origin read
+    // before dispatch, without resending a model, file or tool action.
+    const token = current() || await refresh('/index.html');
+    if (!token) return original(input, init);
     const headers = new Headers(init?.headers ?? (typeof Request !== 'undefined' && input instanceof Request ? input.headers : undefined));
     headers.set(TOKEN_HEADER, token);
-    return original(input, { ...init, headers });
+    const res = await original(input, { ...init, headers });
+    if (res.status !== 403 || res.redirected || !res.headers.get('content-type')?.includes('application/json')) return res;
+    const refusal = await res.clone().json().catch(() => null);
+    if (refusal?.code !== 'bad-token') return res;
+    const fresh = current() !== token ? current() : await refresh('/');
+    // A bad-token refusal happened before dispatch. Retry only revision-checked
+    // storage writes with a reusable body, never model, file or tool actions.
+    if (!fresh || fresh === token || init?.method !== 'PUT' || typeof init.body !== 'string' || input instanceof Request) return res;
+    const path = new URL(input, window.location.href).pathname;
+    if (path !== '/api/ui-resume' && !(/^\/api\/chats\/[\w.-]+$/.test(path) && headers.has('x-strata-base-rev'))) return res;
+    headers.set(TOKEN_HEADER, fresh);
+    return original(input, { ...init, headers, redirect: 'error' });
   }) as typeof window.fetch & { strataToken?: boolean };
   wrapped.strataToken = true;
   window.fetch = wrapped;

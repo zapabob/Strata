@@ -37,6 +37,8 @@ def main():
         shutil.copy2(source,target)
         entries[name]=sha(target)
     copy(ROOT/"LICENSE","Strata-MIT.txt")
+    for name in ("basalt-desktop-MIT.txt", "model-icons-NOTICE.txt"):
+        copy(ROOT / "app/cards/licenses" / name, "cards/" + name)
     copy(ENGINE/"third_party/strata-ggml/LICENSE","ggml-MIT.txt")
     copy(ENGINE/"third_party/libstrix/NOTICE.md","libstrix-NOTICE.md")
     q38=ENGINE/"q38/src"

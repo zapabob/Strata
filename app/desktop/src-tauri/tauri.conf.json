@@ -39,7 +39,8 @@
       "resources/node": "node",
       "resources/control": "control",
       "resources/harness": "harness",
-      "resources/notices": "notices"
+      "resources/notices": "notices",
+      "resources/cards": "cards"
     },
     "linux": {
       "appimage": {

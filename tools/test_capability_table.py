@@ -44,11 +44,12 @@ class CapabilityTable(unittest.TestCase):
         self.assertIn("intel_win", [c["id"] for c in self.cap["columns"]])
         self.assertEqual(ct.column_for("windows", "x86_64", "sycl"), "intel_win")
         fam = {f["id"]: f for f in self.cap["families"]}["qwen38"]
-        ev = next(a.split("-")[2] for a in self.release["assets"] if a.startswith("strata-engine-") and a.endswith("-windows-x86_64-sycl.tar.gz"))   # 0.2.35: the strata-engine rows may be carried at their 0.1.84 packages (not rebuilt): the version the asset list names
+        assets = self.release["upstream"]["assets"]
+        ev = next(a.split("-")[2] for a in assets if a.startswith("strata-engine-") and a.endswith("-windows-x86_64-sycl.tar.gz"))   # 0.2.35: the strata-engine rows may be carried at their 0.1.84 packages (not rebuilt): the version the asset list names
         self.assertEqual(ct.packages(self.release, fam)["intel_win"], [("sycl", ev)])
-        self.assertIn("strata-engine-%s-windows-x86_64-sycl.tar.gz" % ev, self.release["assets"])
+        self.assertIn("strata-engine-%s-windows-x86_64-sycl.tar.gz" % ev, assets)
         for fam_pkg in ("strata-inkling", "strata-ling32"):        # 0.2.34: these families are carried at their 0.1.83 packages (not rebuilt), so any version
-            self.assertTrue(any(a.startswith(fam_pkg + "-") and a.endswith("-windows-x86_64-sycl.tar.gz") for a in self.release["assets"]), fam_pkg)
+            self.assertTrue(any(a.startswith(fam_pkg + "-") and a.endswith("-windows-x86_64-sycl.tar.gz") for a in assets), fam_pkg)
 
     def test_the_version_line_names_carried_packages(self):
         rel = {"product_version": "0.2.14", "control_version": "0.1.60", "engine_version": "0.1.60",
@@ -69,15 +70,24 @@ class CapabilityTable(unittest.TestCase):
 
     def test_carried_sycl_package_is_present_without_current_hardware_qualification(self):
         family = next(f for f in self.cap['families'] if f['id'] == 'qwen38')
-        self.assertEqual(family['cells']['intel_linux']['supported'], 'untested')
-        self.assertEqual(ct.packages(self.release, family)['intel_linux'], [('sycl', '0.1.59')])
-        self.assertIn('archive was not downloaded or executed', family['cells']['intel_linux']['limits'])
+        self.assertEqual(family['cells']['intel_linux']['supported'], 'yes')
+        self.assertIn('INTEL_ARC.md', family['cells']['intel_linux']['measured'])
+        self.assertEqual(family['cells']['intel_win']['supported'], 'untested')
+        self.assertFalse(family['cells']['intel_win']['measured'])
+        self.assertIn('no run of this engine on Windows', family['cells']['intel_win']['limits'])
         self.assertEqual(ct.validate(self.cap, self.release), [])
+        # Retain the old carry-forward case when the current release includes new assets.
+        prior = copy.deepcopy(self.release)
+        assets = prior['upstream']['assets']
+        prior['upstream']['assets'] = [
+            a for a in assets if not (a.startswith('strata-engine-') and a.endswith('-linux-x86_64-sycl.tar.gz'))
+        ] + ['strata-engine-0.1.59-linux-x86_64-sycl.tar.gz']
+        self.assertEqual(ct.packages(prior, family)['intel_linux'], [('sycl', '0.1.59')])
 
     def test_source_route_does_not_invent_a_current_package_or_remove_the_backend(self):
         cap = copy.deepcopy(self.cap)
         release = copy.deepcopy(self.release)
-        release['upstream']['assets'] = [a for a in release['upstream']['assets'] if '-sycl.' not in a]
+        release['upstream']['assets'] = [a for a in release['upstream']['assets'] if not a.endswith('-linux-x86_64-sycl.tar.gz')]
         family = next(f for f in cap['families'] if f['id'] == 'qwen38')
         family['cells']['intel_linux']['supported'] = 'source-only'
         self.assertEqual(family['cells']['intel_linux']['supported'], 'source-only')

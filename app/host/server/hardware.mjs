@@ -2,9 +2,10 @@
  * Hardware detection.
  *
  * Real probes, cross-platform, never fatal: if a command is missing we fall back
- * to Node's os module and a CPU-only verdict. The onboarding wizard shows exactly
+ * to Node's os module and a missing GPU verdict. The onboarding wizard shows exactly
  * what was found.
  */
+import { sharesMemory } from './model-devices.mjs';
 import os from 'node:os';
 import { readFile } from 'node:fs/promises';
 import { parseNvidiaDevices, detectDrmGpus } from './device-probes.mjs';
@@ -24,6 +25,10 @@ export function invalidate() {
   cached = null;
   detectionSequence++;
 }
+/** The second look, with more time, that follows one in which a probe ran out of time. */
+let second = null;
+/** What is known once a second look that is under way has ended. */
+export const settled = async () => (await second) ?? cached;
 
 /**
  * The last detected hardware, synchronously.
@@ -43,12 +48,14 @@ function testHardware() {
   try { const value = JSON.parse(raw); return value && typeof value === 'object' ? value : null; } catch { return null; }
 }
 
-export async function detect({ force = false } = {}) {
+export async function detect({ force = false, patient = false } = {}) {
   const binding = cpuDetector.bindingKey(process.platform);
   if (cachedBinding !== binding) cached = null;
   if (!force && cached && cachedBinding === binding && Date.now() - cachedAt < 30_000) return cached;
   const request = ++detectionSequence;
 
+  const late = {};   // the parts with a question that ran out of time
+  const asker = part => (cmd, args, timeout = 4000) => probe(cmd, args, patient ? Math.max(timeout, 10_000) : timeout, () => { late[part] = true; });
   const platform = process.platform;
   const arch = process.arch;
   // Tests only: STRATA_TEST_HARDWARE='{"totalGb":128,"freeGb":100,"gpus":[...]}' stands in for the probes, so a
@@ -58,13 +65,13 @@ export async function detect({ force = false } = {}) {
   // os.freemem() ignores reclaimable pages, which reads as "0 GB free" on macOS.
   const freeGb = forced?.freeGb ?? (await availableMemoryGb(platform)) ?? os.freemem() / 1024 ** 3;
 
-  const [cpu,gpus] = await Promise.all([
-    cpuDetector.detect(platform), forced?.gpus ?? detectGpus(platform, totalGb),
-  ]);
+  let [cpu, gpus] = await Promise.all([cpuDetector.detect(platform, asker('cpu')), forced?.gpus ?? detectGpus(platform, totalGb, asker('gpus'))]);
+  // No answer in time is not an answer: a card is not gone, and the known processor stays.
+  if (late.gpus && cached?.gpus.length >= gpus.length) gpus = cached.gpus;
+  if (late.cpu && cached?.cpu.topologyKnown) cpu = cached.cpu;
   const accelerator = pickAccelerator(gpus, cpu, totalGb);
 
   const hw = {
-    probedAt: new Date().toISOString(),
     host: {
       name: os.hostname().replace(/\.local$/, ''),
       platform: platformLabel(platform),
@@ -88,9 +95,7 @@ export async function detect({ force = false } = {}) {
     },
     gpus,
     accelerator,
-    checks: [],
-    verdict: { ok: true, headline: '', detail: '' },
-    recommendedVariantId: '',
+    probedAt: new Date().toISOString(),
   };
 
   hw.checks = buildChecks(hw);
@@ -100,6 +105,7 @@ export async function detect({ force = false } = {}) {
   if (request !== detectionSequence) return cached ?? hw;
   cached = hw;
   cachedBinding = binding;
+  if ((late.cpu || late.gpus) && !patient) second ??= detect({ force: true, patient: true }).finally(() => { second = null; });
   cachedAt = Date.now();
   return hw;
 }
@@ -119,7 +125,7 @@ export async function availableMemoryGb(platform) {
   return (reclaimable * pageSize) / 1024 ** 3;
 }
 
-async function detectGpus(platform, totalGb) {
+async function detectGpus(platform, totalGb, probe) {
   const gpus = [];
 
   if (platform === 'darwin') {
@@ -182,7 +188,8 @@ async function detectGpus(platform, totalGb) {
   // Keep nvidia-smi indices even if an adapter is missing from the probe.
   let nextIndex = gpus.reduce((next, gpu) => Math.max(next, (gpu.sensorIndex ?? -1) + 1), 0);
   for (const gpu of gpus) {
-    if (gpu.sensorIndex == null) gpu.index = nextIndex++;
+    gpu.index = gpu.sensorIndex ?? nextIndex++;
+    gpu.unified = sharesMemory(gpu);
   }
 
   return gpus;
@@ -202,9 +209,9 @@ function pickAccelerator(gpus, cpu, totalGb) {
   }
   return {
     backend: 'cpu',
-    label: `${cpu.model.split('@')[0].trim()} (CPU only)`,
-    usableVramGb: round(totalGb * 0.5, 1),
-    unified: true,
+    label: 'No compatible GPU detected',
+    usableVramGb: 0,
+    unified: false,
   };
 }
 
@@ -217,8 +224,8 @@ function buildChecks(hw) {
       ? {
           id: 'gpu',
           label: 'GPU and driver',
-          state: 'warn',
-          detail: 'No GPU accelerator found — Strata will run on the CPU',
+          state: 'fail',
+          detail: 'Local inference requires a compatible GPU.',
           value: accel.label,
         }
       : {

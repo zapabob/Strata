@@ -215,8 +215,9 @@ def arguments(cfg: dict) -> list[str]:
         cfg["user_args"] = owned
     return [part for pair in values.items() for part in pair] + tail
 
-def register(path: str, *, directory: Path | None = None, context: int | None = None, kv: str | None = None, language: str | None = None) -> dict:
-    from strata_control import models
+def register(path: str, *, directory: Path | None = None, context: int | None = None, kv: str | None = None,
+             language: str | None = None, custom_label: str | None = None) -> dict:
+    from strata_control import custom_models, models
     from strata_cli.launch.runner import write_private
     plan = models.plan_import(path)
     if plan.get("issues") or (plan.get("candidate_selection") or {}).get("family") != ARCH:
@@ -235,6 +236,15 @@ def register(path: str, *, directory: Path | None = None, context: int | None = 
     for key, value in (("max_context", context), ("dense_kv", kv), ("output_language", language)):
         if value is not None:
             cfg[key] = value
+    if custom_label is not None:
+        label = custom_models.clean_label(custom_label)
+        if not label:
+            raise ValueError("--custom-label needs a name to list your build under.")
+        # The host ties its file review to the original selection, including
+        # directory imports. The execution path and model ID still refer to
+        # the checked GGUF and stay stable when only the display name changes.
+        cfg.update(custom_models.run_fields(label, ARCH, "local", plan.get("total_bytes") or Path(model).stat().st_size,
+                                            Path(path).resolve()))
     arguments(cfg)
     write_private(target, cfg)
     return {"model": ident, "config": str(target), "execution_compatibility": "unverified", "acquires": False}

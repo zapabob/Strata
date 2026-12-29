@@ -102,7 +102,7 @@ test('F07: stream EOF without done/error clears message streaming and keeps part
   const msg = store.getState().sessions[0].messages.find(m => m.role === 'assistant');
   assert.equal(msg.streaming, false);
   assert.match(msg.content, /partial answer/);
-  assert.match(String(msg.error ?? ''), /cut off|partial/i);
+  assert.equal(msg.error, 'Response interrupted. The connection closed before the reply finished.');
 });
 
 test('F06: Stop schedules the abort deadline before the Stop HTTP call resolves', async () => {

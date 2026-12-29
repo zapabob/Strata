@@ -90,6 +90,12 @@ void  strata_cpu_axpy_f32(float* y, const float* x, float alpha, int64_t n);
 // Fused quantized row dot product: sum_{i=0..n-1} dequant(w_row)[i] * x[i].
 float strata_cpu_vec_dot_q(int qtype, const void* w_row, const float* x, int64_t n);
 
+// A contiguous GGUF matrix, one complete block-aligned row per output.
+// Inputs and output are disjoint. Invalid dimensions or a byte-length mismatch
+// return zero without writing to y. Initialize the ISA before starting workers.
+int hakua_gemv_f32(int qtype, const void* raw, size_t raw_bytes,
+                   const float* x, size_t columns, float* y, size_t rows);
+
 // Neural network primitives in C with ISA acceleration.
 void strata_cpu_rmsnorm_f32(const float* x, const float* w, float* y, int64_t n, float eps, int add_one);
 void strata_cpu_layernorm_f32(const float* x, const float* w, const float* b, float* y, int64_t n, float eps);

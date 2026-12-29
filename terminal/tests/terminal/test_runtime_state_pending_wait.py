@@ -75,10 +75,11 @@ class StartWaitsForItsOwner(unittest.TestCase):
         if os.name != "nt":
             os.chmod(runtime._paths(NAME)[0].parent, 0o700)
         self.addCleanup(runtime._STARTED_HOSTS.pop, NAME, None)
-        for target, value in (("_refuse_deepseek", None), ("_engine_preflight", None)):
-            patch = mock.patch.object(runtime, target, return_value=value)
-            patch.start()
-            self.addCleanup(patch.stop)
+        # DeepSeek 4.1 is a supported native family in this build. Only the
+        # hardware preflight needs isolating for these process-state tests.
+        patch = mock.patch.object(runtime, "_engine_preflight", return_value=None)
+        patch.start()
+        self.addCleanup(patch.stop)
         for target, value in (("_repair_config_paths", (None, None)), ("_check_start_candidate", ({"profile_revision": "0" * 16}, "d"))):
             patch = mock.patch.object(runtime, target, return_value=value)
             patch.start()

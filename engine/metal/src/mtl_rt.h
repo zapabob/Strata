@@ -141,10 +141,15 @@ public:
     uint64_t max_buffer_length() const;
     // Keeps the GPU out of its low-clock idle state while dispatches keep coming (DS4_KEEPALIVE=1).
     void start_keepalive();
+    // Pauses/resumes the #6078 idle GPU keep-alive (window.cpp stream_release/stream_refill: do not re-wire
+    // released buffers 250 ms after madvise gave them back to macOS).  Pausing waits for any in-flight keep-alive CB.
+    void set_keepalive_paused(bool paused);
     // Opt-in macOS 15+ MTLResidencySet attached to the command queue (zero effect unless called).
     void enable_residency_set();
     // Opt-in untracked shared buffer (MTLResourceHazardTrackingModeUntracked) for explicit-barrier scratch.
     Buffer alloc_untracked(size_t bytes);
+    // Fallible shared buffer allocation: returns empty Buffer (handle == nullptr) on Metal OOM instead of exit(4).
+    Buffer try_alloc(size_t bytes, bool tracked = true);
     // Opt-in zero-malloc concurrent command-buffer submission over a flat dispatch tape.
     double run_graph_flat(const FlatDispatch* ds, size_t count);
     // Zero-copy weights: the GPU address of host memory [p, p + bytes) (file-backed pages of the model, RAM slots) through a
@@ -152,6 +157,9 @@ public:
     // ours).  The first dispatch that reads cold pages waits for them (the buffer is wired on use).
     uint64_t zc_map(const void* p, size_t bytes);
     Pipeline pipeline_uncached(int lib, const std::string& fn, const Constants& c);
+    // Optional accelerators may fall back when the OS rejects a pipeline.
+    // A null handle means no work was queued. Required pipelines still fail fast.
+    Pipeline try_pipeline(int lib, const std::string& fn, const Constants& c, std::string* why);
     size_t zc_count() const;
     uint64_t allocated() const { return allocated_; }   // bytes of alloc() + wrap() buffers so far
 

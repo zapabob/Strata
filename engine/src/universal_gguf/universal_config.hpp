@@ -8,6 +8,7 @@
 
 #include "strata/artifact/gguf_reader.hpp"
 #include "universal_cpu_isa.h"
+#include "hakua_matrix.hpp"
 
 #include <algorithm>
 #include <cmath>

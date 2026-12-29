@@ -1655,6 +1655,14 @@ static bool matrix_layout(int type, int64_t rows, int64_t cols, int& width, int&
            cols % width == 0 && cols / width <= (INT64_MAX / rows) / bytes;
 }
 
+bool gemv_checked_f32(int qtype, const void* raw, size_t raw_bytes, const float* x, float* y,
+                      int64_t rows, int64_t cols, const float* bias, cudaStream_t stream) {
+    int width, bytes;
+    if (!matrix_layout(qtype, rows, cols, width, bytes) ||
+        uint64_t(raw_bytes) != uint64_t(rows * (cols / width) * bytes)) return false;
+    return gemv_f32(qtype, raw, x, y, rows, cols, bias, stream);
+}
+
 bool gemv_f32(int qtype, const void* W_raw, const float* x, float* y,
               int64_t rows, int64_t cols, const float* bias, cudaStream_t stream) {
     int width, bytes;

@@ -43,21 +43,26 @@ test('with nothing picked and nothing loaded the line is shown for typed text or
 });
 
 test('a local model or a ready native instance alone is also a model to chat with', () => {
+  assert.equal(hasModelToChat({ remote: null, remoteSelected: true, localLoaded: { id: 'x' }, nativeReady: true }), false);
   assert.equal(hasModelToChat({ remote: null, localLoaded: { id: 'x' }, nativeReady: false }), true);
   assert.equal(hasModelToChat({ remote: null, localLoaded: null, nativeReady: true }), true);
 });
 
 test('the composer and the sidebar chip use the shared helpers', () => {
   const chat = src('screens/Chat.tsx'), side = src('app/Sidebar.tsx');
-  assert.ok(chat.includes('hasModelToChat({ remote: chosenRemote(remoteProviders, remotePick), localLoaded: loaded,'), 'the composer asks the picked API model itself');
+  assert.ok(chat.includes('const connection = chosenRemote(remoteProviders, remotePick);'));
+  assert.ok(!chat.includes('className="composer-destination"'), 'omits redundant external API destination banner inside chat');
+  assert.ok(chat.includes('hasModelToChat({ remote: connection, localLoaded: loaded,'), 'the composer asks the picked API model itself');
   assert.ok(chat.includes('showNoModelHint({ streaming, canChat,'), 'the line uses the helper');
   // A loopback API selection can coexist with an idle native instance.
   // Check the same precedence as the chat header, including local fallbacks.
   assert.ok(side.includes('const remoteChosen = chosenRemote(remoteProviders, remoteChoice);'));
-  assert.ok(side.includes('const modelName = remoteChosen?.model.name ?? nativeFamily?.title ?? nativeCurrent?.label ??'),
-    'the picked model takes precedence over a native instance');
-  assert.ok(side.includes("const modelQuant = remoteChosen?.connection.name ?? nativeSecond ?? current?.quant ?? tr('View model versions');"),
-    'the connection appears under the selected model');
-  assert.ok(side.includes('projectedModelState(nativeCurrent, monitor, !!current || !!remoteChosen)'),
-    'the status accounts for a selected API model');
+  assert.match(side, /const current = remoteChoice \? undefined : library\?\.variants\.find/);
+  assert.match(side, /const nativeCurrent = remoteChoice \? null : forMemory;/);
+  assert.match(side, /const nativeFamily = nativeCurrent \? native\?\.catalog\?\.families\.find/);
+  assert.match(side, /const nativeSecond = nativeCurrent \?.+ : null;/);
+  assert.match(side, /const modelName = apiIssue \? tr\(apiIssue\.title\) : nativeFamily\?\.title \?\? nativeCurrent\?\.label \?\? \(current\?\.local \? current\.name : current\?\.family\) \?\? remoteChosen\?\.model\.name/, 'the selected API name is used when both local sources are suppressed');
+  assert.match(side, /const phase = apiIssue \? 'unavailable' : remoteChosen \? 'idle' :/);
+  assert.match(side, /nativeSecond \?\? current\?\.quant \?\? remoteChosen\?\.connection\.name/, 'the connection appears under the selected model');
+  assert.match(side, /projectedModelState\(nativeCurrent, \{ phase: monitorPhase, phaseLabel \}, !!current \|\| !!remoteChosen\)/, 'the status accounts for a selected API model');
 });

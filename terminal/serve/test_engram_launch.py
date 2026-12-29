@@ -62,6 +62,14 @@ class BridgeLaunch(unittest.TestCase):
                 if dtype == "hf-q8":
                     self.assertNotIn(self.q8, engine)
 
+    def test_reference_url_stays_pinned_and_the_engine_only_gets_a_selector(self):
+        self.assertEqual(bridge.UNSLOTH_ENGRAM_Q8_URL,
+                         "https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1214-GGUF/resolve/"
+                         "d84dcdef7b153330554f89c54070152486b12b8f/engram/" + bridge.UNSLOTH_ENGRAM_Q8_FILENAME)
+        model = ["--model", "fixture-1214.gguf"]
+        args = bridge.launch_args({"arch": "deepseek41", "dsv41_engram_dtype": "hf-q8"}, model)
+        self.assertEqual(args, [*model, "--engram", bridge.HF_Q8_SOURCE])
+
     def test_off_removes_stale_values_and_does_not_enable_network_from_env(self):
         with patch.dict(os.environ, {"STRATA_DSV41_ENGRAM_DTYPE": "hf-q8"}):
             self.assertEqual(self.render(self.base), self.base["args"])

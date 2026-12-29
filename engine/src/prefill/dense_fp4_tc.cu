@@ -18,6 +18,8 @@
 #include <cuda_runtime.h>
 
 #include <algorithm>
+#include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -212,7 +214,7 @@ template <bool ROW_SCALE = false>
 __global__ void __launch_bounds__(NT, 2) dense_fp4_tc_kernel(const uint8_t* __restrict__ w_base,
                                                              const uint8_t* __restrict__ x_act,
                                                              float* __restrict__ Y, int N, int T, int K,
-                                                             int ldy, float beta,
+                                                             int ldy, float beta, float weight_scale_2,
                                                              const float* __restrict__ g_row = nullptr) {
 #if defined(STRATA_DENSE_FP4_DEV)
     __shared__ alignas(16) uint8_t s_wqs[2][BM * W_STRIDE]; // 2 * 6,144 = 12,288 B
@@ -392,12 +394,12 @@ __global__ void __launch_bounds__(NT, 2) dense_fp4_tc_kernel(const uint8_t* __re
                         const float s0 = ROW_SCALE ? g_row[tok0] : 1.0f;
                         if (row_lo < N) {
                             float* dst = Y + (size_t) tok0 * (size_t) ldy + row_lo;
-                            const float v = ROW_SCALE ? (acc[i][n][0] * s0) : acc[i][n][0];
+                            const float v = (ROW_SCALE ? (acc[i][n][0] * s0) : acc[i][n][0]) * weight_scale_2;
                             *dst = (beta == 0.0f) ? v : fmaf(beta, *dst, v);
                         }
                         if (row_hi < N) {
                             float* dst = Y + (size_t) tok0 * (size_t) ldy + row_hi;
-                            const float v = ROW_SCALE ? (acc[i][n][2] * s0) : acc[i][n][2];
+                            const float v = (ROW_SCALE ? (acc[i][n][2] * s0) : acc[i][n][2]) * weight_scale_2;
                             *dst = (beta == 0.0f) ? v : fmaf(beta, *dst, v);
                         }
                     }
@@ -405,12 +407,12 @@ __global__ void __launch_bounds__(NT, 2) dense_fp4_tc_kernel(const uint8_t* __re
                         const float s1 = ROW_SCALE ? g_row[tok1] : 1.0f;
                         if (row_lo < N) {
                             float* dst = Y + (size_t) tok1 * (size_t) ldy + row_lo;
-                            const float v = ROW_SCALE ? (acc[i][n][1] * s1) : acc[i][n][1];
+                            const float v = (ROW_SCALE ? (acc[i][n][1] * s1) : acc[i][n][1]) * weight_scale_2;
                             *dst = (beta == 0.0f) ? v : fmaf(beta, *dst, v);
                         }
                         if (row_hi < N) {
                             float* dst = Y + (size_t) tok1 * (size_t) ldy + row_hi;
-                            const float v = ROW_SCALE ? (acc[i][n][3] * s1) : acc[i][n][3];
+                            const float v = (ROW_SCALE ? (acc[i][n][3] * s1) : acc[i][n][3]) * weight_scale_2;
                             *dst = (beta == 0.0f) ? v : fmaf(beta, *dst, v);
                         }
                     }
@@ -420,6 +422,7 @@ __global__ void __launch_bounds__(NT, 2) dense_fp4_tc_kernel(const uint8_t* __re
     }
 #else
     (void) w_base; (void) x_act; (void) Y; (void) N; (void) T; (void) K; (void) ldy; (void) beta; (void) g_row;
+    (void) weight_scale_2;
 #endif
 }
 
@@ -461,6 +464,8 @@ DevState& dev_state(int dev) {
     return g_dev[dev];
 }
 
+std::atomic<int> g_enabled_override{-1};
+
 }  // namespace
 
 bool built() { return true; }
@@ -474,7 +479,13 @@ bool available() {
     return dev_state(dev).ok;
 }
 
+void set_enabled_override(int mode) {
+    g_enabled_override.store(mode < 0 ? -1 : (mode != 0 ? 1 : 0), std::memory_order_relaxed);
+}
+
 bool enabled() {
+    const int ov = g_enabled_override.load(std::memory_order_relaxed);
+    if (ov >= 0) return ov != 0 && available();
     static const int env = [] {
         const char* v = std::getenv("STRATA_PF_DENSE_FP4");
         if (v == nullptr || v[0] == '\0') return 1;
@@ -484,8 +495,9 @@ bool enabled() {
 }
 
 bool gemm_f16_nvfp4(const uint16_t* X_f16, const void* W_nvfp4, float* Y, int64_t T, int64_t N, int64_t K,
-                    int64_t ldy, float beta, void* stream) {
+                    int64_t ldy, float beta, void* stream, float weight_scale_2) {
     if (!enabled()) return false;
+    if (!std::isfinite(weight_scale_2) || weight_scale_2 <= 0.0f) return false;
     if (T < 32 || N < 64 || K < 64 || (K & 63) != 0) return false;
     if (ldy <= 0) ldy = N;
 
@@ -497,29 +509,49 @@ bool gemm_f16_nvfp4(const uint16_t* X_f16, const void* W_nvfp4, float* Y, int64_
     DevState& st = dev_state(dev);
     if (!st.ok) return false;
 
+    const cudaStream_t cs = static_cast<cudaStream_t>(stream);
     const int64_t nblk = T * (K / K_STEP);
     const size_t g_row_bytes = (((size_t) T * sizeof(float)) + 255u) & ~(size_t) 255u;
     const size_t need = (size_t) nblk * ACT_BLK + g_row_bytes;
     uint8_t* x_act = nullptr;
-    {
-        std::lock_guard<std::mutex> lk(g_mu);
-        if (need > st.act_cap || st.act_buf == nullptr) {
-            if (st.act_buf != nullptr) {
-                cudaFree(st.act_buf);
-                st.act_buf = nullptr;
-                st.act_cap = 0;
+    for (;;) {
+        uint8_t* old_buf = nullptr;
+        {
+            std::lock_guard<std::mutex> lk(g_mu);
+            if (need <= st.act_cap && st.act_buf != nullptr) {
+                x_act = st.act_buf;
+                break;
             }
-            const size_t alloc = (need + 65535u) & ~(size_t) 65535u;
-            if (cudaMalloc((void**) &st.act_buf, alloc) != cudaSuccess) {
-                (void) cudaGetLastError();
-                return false;
-            }
-            st.act_cap = alloc;
+            old_buf = st.act_buf;
+            st.act_buf = nullptr;
+            st.act_cap = 0;
         }
-        x_act = st.act_buf;
+        if (old_buf != nullptr) {
+            (void) cudaStreamSynchronize(cs);
+            cudaFree(old_buf);
+        }
+        const size_t alloc = (need + 65535u) & ~(size_t) 65535u;
+        uint8_t* new_buf = nullptr;
+        if (cudaMalloc((void**) &new_buf, alloc) != cudaSuccess) {
+            (void) cudaGetLastError();
+            return false;
+        }
+        std::lock_guard<std::mutex> lk(g_mu);
+        if (st.act_buf == nullptr) {
+            st.act_buf = new_buf;
+            st.act_cap = alloc;
+            x_act = new_buf;
+            break;
+        }
+        if (need <= st.act_cap) {
+            x_act = st.act_buf;
+            cudaFree(new_buf);
+            break;
+        }
+        // Another thread installed a smaller buffer; discard our unlaunched allocation and retry.
+        cudaFree(new_buf);
     }
 
-    const cudaStream_t cs = static_cast<cudaStream_t>(stream);
     static const bool row_scale_on = [] {
         const char* v = std::getenv("STRATA_PF_DENSE_FP4_ROW");
         return v != nullptr && v[0] == '1';
@@ -531,12 +563,12 @@ bool gemm_f16_nvfp4(const uint16_t* X_f16, const void* W_nvfp4, float* Y, int64_
         float* g_row = reinterpret_cast<float*>(x_act + (size_t) nblk * ACT_BLK);
         quant_f16_to_nvfp4_row_kernel<<<(unsigned) T, 256, 0, cs>>>(X_f16, T, (int) K, x_act, g_row);
         dense_fp4_tc_kernel<true><<<dgrid, NT, 0, cs>>>(static_cast<const uint8_t*>(W_nvfp4), x_act, Y, (int) N, (int) T,
-                                                        (int) K, (int) ldy, beta, g_row);
+                                                        (int) K, (int) ldy, beta, weight_scale_2, g_row);
     } else {
         const unsigned qgrid = (unsigned) std::min<int64_t>((nblk + 7) / 8, 0x7fffffffLL);
         quant_f16_to_nvfp4_kernel<<<qgrid, 256, 0, cs>>>(X_f16, nblk, x_act);
         dense_fp4_tc_kernel<false><<<dgrid, NT, 0, cs>>>(static_cast<const uint8_t*>(W_nvfp4), x_act, Y, (int) N, (int) T,
-                                                         (int) K, (int) ldy, beta, nullptr);
+                                                         (int) K, (int) ldy, beta, weight_scale_2, nullptr);
     }
     if (cudaGetLastError() != cudaSuccess) return false;
 

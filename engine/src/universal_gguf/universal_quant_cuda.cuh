@@ -20,6 +20,10 @@ bool dequant_f16(int qtype, const void* src, __half* dst, int64_t n_elems, cudaS
 bool gemv_f32(int qtype, const void* W_raw, const float* x, float* y,
               int64_t rows, int64_t cols, const float* bias, cudaStream_t stream);
 
+// Validate the byte count of the exact matrix slice before enqueueing a kernel.
+bool gemv_checked_f32(int qtype, const void* raw, size_t raw_bytes, const float* x, float* y,
+                      int64_t rows, int64_t cols, const float* bias, cudaStream_t stream);
+
 // Sliced batched GEMV for per-head 3-D weights (one launch instead of n_slices):
 //   y[s * y_stride + r] = dot(W_bytes[s * slice_bytes + r*row : +row], x[s * x_stride : +cols])
 // for every slice s < n_slices. Unsupported layouts return false for the

@@ -35,6 +35,8 @@ CMakeでビルドしたUniversalの復号器は、**37種類のテンソル格�
 
 独立したFP64復号器で格納済みの重みを抜き取り検証します。量子化前の重みとの差は測れません。モデルを動かすには構造や演算にも対応したエンジンが必要です。活性の回転を伴うGyroやPrismには、該当する変換を扱える専用エンジンを使います。
 
+[Strata 0.2.45](https://github.com/Niko1221/Strata/releases/tag/v0.2.45) の更新を取り込み、ベンチマーク結果をPNG画像に書き出せるようになりました。統合エンジンでMuse-Glimmerを層単位で分割するときは `--tp 0` を指定します。HakuaのC11・C++20・CUDA 13.5実装を[公式StrataとFP64参照で照合](engine/tests/muse_glimmer/strata_oracle/README.md)しました。FP64とは37形式、公式CPU実装とは対応する26形式を比較しています。
+
 [形式別の仕様と制約](engine/src/universal_gguf/ORACLE_LAYERS.md) · [FP64検証手順](engine/tests/muse_glimmer/FP64_AUDIT.md)
 
 ## ターミナルから使う

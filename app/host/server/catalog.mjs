@@ -44,11 +44,6 @@ export function downloadUrl(v) {
   return `https://huggingface.co/${v.source.repo}/resolve/main/${encodeURIComponent(v.source.file)}?download=true`;
 }
 
-/** Local path a variant's weights live at. */
-export function modelFile(v) {
-  return `${v.id}/${v.source.file}`;
-}
-
 /**
  * Memory footprint at a given context: weights + KV cache + runtime overhead.
  * KV grows linearly with context, which is why context length is the first
@@ -74,7 +69,7 @@ export function expertParams(cores = null) {
   return [
     // Context & memory
     { id: 'runtime.backend', group: 'Context & memory', label: Object.keys(LOCAL_BACKENDS).length ? 'llama-server backend' : 'Native engine', effect: 'Select an installed local inference runtime', type: 'select', options: ['Automatic', ...Object.keys(LOCAL_BACKENDS)], value: 'Automatic', recommended: 'Automatic' },
-    { id: 'gpu.layers', group: 'Context & memory', label: 'GPU / layer split', effect: 'Which GPUs hold the model', type: 'select', options: ['Automatic', 'All layers', 'Half', 'Quarter', 'CPU only'], value: 'Automatic', recommended: 'Automatic' },
+    { id: 'gpu.layers', group: 'Context & memory', label: 'GPU / layer split', effect: 'Which GPUs hold the model', type: 'select', options: ['Automatic', 'All layers', 'Half', 'Quarter'], value: 'Automatic', recommended: 'Automatic' },
     { id: 'gpu.cpuMoeLayers', group: 'Context & memory', label: 'MoE layers in CPU memory', effect: 'Keep experts from this many layers in RAM to leave GPU memory for long context; 0 keeps the existing placement', type: 'number', value: 0, recommended: 0, advanced: true },
     { id: 'ctx.length', group: 'Context & memory', label: 'Context length', effect: 'Maximum prompt length', type: 'text', value: '128K', recommended: '128K' },
     { id: 'ctx.kvMode', group: 'Context & memory', label: 'KV mode', effect: 'Context memory format', type: 'select', options: ['INT8', 'FP16', 'Q8_0', 'Q4_0'], value: 'INT8', recommended: 'INT8' },

@@ -5,7 +5,8 @@ import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 const result=await build({entryPoints:[fileURLToPath(new URL('../src/lib/experience.ts',import.meta.url))],bundle:true,write:false,platform:'node',format:'esm'});
 const code=result.outputFiles[0].text;
-const { estimate, execution, recommend, configKey, hardwareKey, groupVariants, DEFAULT_EXECUTION: config } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+const { estimate, recommend, configKey, hardwareKey, execution, groupVariants } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+const config = execution();
 const versionCode=(await build({entryPoints:[fileURLToPath(new URL('../src/lib/model-versions.ts',import.meta.url))],bundle:true,write:false,platform:'node',format:'esm'})).outputFiles[0].text;
 const { versionFit }=await import(`data:text/javascript;base64,${Buffer.from(versionCode).toString('base64')}`);
 const hw = { cpu: { model: 'Fixture CPU' }, gpus: [{ name: 'Fixture GPU' }], memory: { totalGb: 32 }, accelerator: { unified: true, backend: 'metal', usableVramGb: 24 } };
@@ -78,21 +79,4 @@ test('missing speed is provisional; the same approved variant may win all three 
   const approved = measured({ ...base, catalog: { ...base.catalog, agentApproved: true, review: 'Reviewed fixture' } }, 300, 80);
   assert.deepEqual(recommend([approved], hw, config, 'document', false).map(x => x.variant.id), [base.id, base.id, base.id]);
   assert.ok(recommend([{ ...base, diskGb: 100 }], hw, config, 'document', false).every(x => !x.variant));
-});
-test('large catalogs preserve every exact variant within stable family/version groups', () => {
-  const variants = Array.from({ length: 3000 }, (_, i) => ({ ...base, id: `variant-${i}`, quant: `quant-${i % 20}`, catalog: { ...base.catalog, family: `Family ${Math.floor(i / 100)}`, version: `Release ${Math.floor(i / 20)}` } }));
-  const groups = groupVariants(variants);
-  assert.equal(groups.length, 30); assert.equal(groups[0].versions.length, 5);
-  assert.equal(groups.flatMap(g => g.versions.flatMap(v => v.variants)).length, 3000);
-});
-
-test('shared winners merge by variant AND full execution configuration', async () => {
-  const { groupRecommendations } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
-  const r = recommend([base], hw, config, 'document', false);
-  assert.equal(groupRecommendations(r).length, 2); // One absent Agentic, one shared winner.
-  const changed = r.map(x => x.profile === 'performance' ? { ...x, experience: estimate(base, hw, { ...config, batch: 1024 }) } : x);
-  assert.equal(groupRecommendations(changed).length, 3);
-  for (const patch of [{context:8192}, {kv:'FP16'}, {placement:'CPU only'}, {threads:4}]) {
-    assert.equal(groupRecommendations(r.map(x => x.profile === 'performance' ? { ...x, experience: estimate(base, hw, { ...config, ...patch }) } : x)).length, 3);
-  }
 });

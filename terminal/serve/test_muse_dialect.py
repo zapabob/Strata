@@ -378,10 +378,13 @@ class MuseAnswerRoomTest(unittest.TestCase):
                 e, content, n = self.exercise(cap=cap)
                 self.assertEqual(content, "OK")
                 self.assertEqual(len(e.prompts), 2)
-                self.assertTrue(e.prompts[1].endswith(D.WRAP_UP))
+                # The character tokenizer charges 44 tokens for the reopened
+                # assistant header, so short caps use the compact bridge.
+                bridge = D.WRAP_UP_SHORT if cap in (64, 128, 256) else D.WRAP_UP
+                self.assertTrue(e.prompts[1].endswith(bridge))
                 room = max(32, cap // 4)
-                self.assertEqual(e.limits[1], room - len(D.WRAP_UP))
-                self.assertEqual(n, cap - room + len(D.WRAP_UP) + 2)
+                self.assertEqual(e.limits[1], room - len(bridge))
+                self.assertEqual(n, cap - room + len(bridge) + 2)
 
     def test_no_wrap_for_explicit_zero_or_other_request_contracts(self):
         variants = [{"enabled": False}, {"thinking": False}, {"configured": True}, {"cap": 63},
@@ -1041,6 +1044,11 @@ class UnclosedTagBoundaryTest(unittest.TestCase):
         p = MuseOutputParser(declared_only=True, tools=zero_arg_tool)
         ev = p.feed(' to=get_time' + MSG + '<function name="get_time"></function><|eot|>') + p.finish("stop")
         self.assertEqual([(e.call.name, e.call.arguments) for e in ev if e.kind == "tool_call"], [("get_time", {})])
+
+    def test_wrap_up_reopens_assistant_header(self):
+        """#11555: normal budget wrap must include <|start|>assistant to match the template on turn N+1."""
+        self.assertEqual(D.WRAP_UP, "<|eom|><|start|>assistant to=user<|message|>")
+        self.assertEqual(D.WRAP_UP_SHORT, "<|eom|> to=user<|message|>")
 
 
 if __name__ == "__main__":

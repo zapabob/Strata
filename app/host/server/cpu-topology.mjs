@@ -18,7 +18,7 @@ export function createCpuDetector({ cpus = () => os.cpus(), run = probe, read = 
   let binding = null, generation = 0, sequence = 0, applied = 0, verified = null, latest = null;
   const key = (platform, arch, logical) => JSON.stringify([platform, arch, logical.length, logical.map(p => p.model?.trim() ?? '').sort()]);
   const bindingKey = platform => key(platform, architecture(), cpus());
-  async function detect(platform) {
+  async function detect(platform, ask = run) {
     const logical = cpus(), arch = architecture(), nextBinding = key(platform, arch, logical);
     if (nextBinding !== binding) { binding = nextBinding; generation++; verified = null; latest = null; applied = 0; }
     const visit = generation, request = ++sequence, threads = logical.length;
@@ -26,19 +26,19 @@ export function createCpuDetector({ cpus = () => os.cpus(), run = probe, read = 
     const ghz = round((logical[0]?.speed ?? 0) / 1000, 2);
     try {
       if (platform === 'win32') {
-        const raw = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', utf8Script('Get-CimInstance Win32_Processor | Select-Object DeviceID,SocketDesignation,Name,NumberOfCores,NumberOfLogicalProcessors,MaxClockSpeed | ConvertTo-Json -Compress')]);
+        const raw = await ask('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', utf8Script('Get-CimInstance Win32_Processor | Select-Object DeviceID,SocketDesignation,Name,NumberOfCores,NumberOfLogicalProcessors,MaxClockSpeed | ConvertTo-Json -Compress')]);
         processors = parseWindowsProcessors(raw, arch);
       } else if (platform === 'darwin') {
         const [brand, physical, threadCount, packages] = await Promise.all([
-          run('sysctl', ['-n', 'machdep.cpu.brand_string']), run('sysctl', ['-n', 'hw.physicalcpu']),
-          run('sysctl', ['-n', 'hw.logicalcpu']), run('sysctl', ['-n', 'hw.packages']),
+          ask('sysctl', ['-n', 'machdep.cpu.brand_string']), ask('sysctl', ['-n', 'hw.physicalcpu']),
+          ask('sysctl', ['-n', 'hw.logicalcpu']), ask('sysctl', ['-n', 'hw.packages']),
         ]);
         if (brand?.trim()) model = brand.trim();
         const cores = Number(physical), count = Number(packages), totalThreads = Number(threadCount);
         if (Number.isSafeInteger(count) && count > 0 && cores > 0 && cores % count === 0 && totalThreads > 0 && totalThreads % count === 0)
           processors = Array.from({ length: count }, (_, i) => ({ id: `socket-${i}`, socket: String(i), model, cores: cores / count, threads: totalThreads / count, arch, ghz, ...(count === 1 ? { logicalIds: logical.map((_, index) => index) } : {}) }));
       } else if (platform === 'linux') {
-        const raw = await run('lscpu', ['-b', '-p=CPU,CORE,SOCKET']), names = new Map();
+        const raw = await ask('lscpu', ['-b', '-p=CPU,CORE,SOCKET']), names = new Map();
         try {
           for (const block of (await read('/proc/cpuinfo', 'utf8')).split(/\n\s*\n/)) {
             const fields = Object.fromEntries(block.split('\n').filter(l => l.includes(':')).map(l => { const i = l.indexOf(':'); return [l.slice(0, i).trim(), l.slice(i + 1).trim()]; }));

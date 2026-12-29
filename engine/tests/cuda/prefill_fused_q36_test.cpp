@@ -684,7 +684,11 @@ int main(int argc, char** argv) {
             {GGML_TYPE_Q4_K, GGML_TYPE_Q5_K, "Q4_K / Q5_K", true},
             {GGML_TYPE_Q4_K, GGML_TYPE_Q6_K, "Q4_K / Q6_K", true},
             {GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, "Q5_K / Q6_K", true},
-            {GGML_TYPE_Q5_K, GGML_TYPE_Q5_K, "Q5_K / Q5_K", true}
+            {GGML_TYPE_Q5_K, GGML_TYPE_Q5_K, "Q5_K / Q5_K", true},
+            // X2 (#10909): Qwen4-35B-A3B UD-IQ3_XXS pairs; only when --only names them (STRATA_PF_FUSED_IQD=1 on gfx12)
+            {GGML_TYPE_IQ3_XXS, GGML_TYPE_IQ3_S, "IQD IQ3_XXS / IQ3_S"},
+            {GGML_TYPE_IQ4_XS, GGML_TYPE_Q4_K, "IQD IQ4_XS / Q4_K"},
+            {GGML_TYPE_IQ3_S, GGML_TYPE_IQ4_XS, "IQD IQ3_S / IQ4_XS"}
 #if !defined(__HIPCC__) && !defined(__HIP_PLATFORM_AMD__)
             ,
             {GGML_TYPE_IQ2_S, GGML_TYPE_IQ4_NL, "IQ2_S / IQ4_NL"},
@@ -717,7 +721,7 @@ int main(int argc, char** argv) {
         ck(cudaStreamCreateWithFlags(&s, cudaStreamNonBlocking), "stream");
         for (const Pair& p : pairs) {
             if (spill_ww4 && p.gu != GGML_TYPE_IQ2_S && p.gu != GGML_TYPE_IQ2_XS && p.gu != GGML_TYPE_NVFP4) continue;
-            if (only && std::string(p.name).find(only) == std::string::npos) continue;
+            if (only ? std::string(p.name).find(only) == std::string::npos : std::strncmp(p.name, "IQD ", 4) == 0) continue;
             if (!fq::native_supported_ext((int) p.gu, (int) p.d)) {
                 if (p.optional) { std::printf("%s: not covered by this build of the Qwen3.6 kernels (skipped)\n", p.name); continue; }
                 throw std::runtime_error(std::string(p.name) + ": not covered by the Qwen3.6 copy of the kernels");

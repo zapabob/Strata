@@ -35,6 +35,8 @@ El decodificador Universal compilado con CMake lee **37 formatos de almacenamien
 
 Un decodificador FP64 independiente comprueba muestras de los pesos almacenados. No mide la pérdida respecto a los pesos originales. Para la inferencia, el motor debe admitir la arquitectura y sus transformaciones. Los modelos Gyro o Prism que requieran rotar las activaciones necesitan un motor específico compatible.
 
+Con los cambios de [Strata 0.2.45](https://github.com/Niko1221/Strata/releases/tag/v0.2.45) puedes exportar los resultados del banco de pruebas en PNG. El motor integrado permite repartir Muse-Glimmer por capas con `--tp 0`. En la [comparación con Strata y FP64](engine/tests/muse_glimmer/strata_oracle/README.md) comprobamos el código de Hakua en C11, C++20 y CUDA 13.5 para 37 formatos con FP64 y 26 con la implementación de Strata para CPU.
+
 [Formatos y límites](engine/src/universal_gguf/ORACLE_LAYERS.md) · [Reproducir la comprobación FP64](engine/tests/muse_glimmer/FP64_AUDIT.md)
 
 ## Terminal

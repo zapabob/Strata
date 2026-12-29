@@ -1,34 +1,20 @@
-import { fileURLToPath } from 'node:url';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+// Runs before every desktop build (tauri.conf.json, beforeBuildCommand). A stale or partly patched Harness in resources/harness must never reach an installer:
+// all pinned patches, the Strata layer and the browser packages are compared with harness-pin.json, not one patch of them.
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
-import { prepareStagedHarnessBudget } from './harness-budget.mjs';
-import { HARNESS_SEARCH_PATCH, patchStagedHarnessSearch } from './harness-search-partial.mjs';
-import { HARNESS_MCP_SESSION_PATCH, patchStagedHarnessMcpSession } from './harness-mcp-session.mjs';
+import { fileURLToPath } from 'node:url';
+import { verifyStage } from './stage-strata-harness.mjs';
 
-const staged = fileURLToPath(new URL('../src-tauri/resources/harness/', import.meta.url));
-const patch = prepareStagedHarnessBudget(staged);
-if (patch) console.log(`Verified ${patch.id}: ${patch.afterSha256}`);
-const bundlePath = join(staged, 'BUNDLE.json');
-if (existsSync(bundlePath)) {
-  const bundle = JSON.parse(readFileSync(bundlePath, 'utf8'));
-  const patches = bundle.patches ?? [];
-  for (const [specification, apply] of [
-    [HARNESS_SEARCH_PATCH, patchStagedHarnessSearch],
-    [HARNESS_MCP_SESSION_PATCH, patchStagedHarnessMcpSession],
-  ]) {
-    let recorded = patches.find(item => item.id === specification.id);
-    if (recorded) {
-      const actual = createHash('sha256').update(readFileSync(join(staged, specification.file))).digest('hex');
-      if (Object.entries(specification).some(([key, value]) => recorded[key] !== value)
-          || recorded.afterSha256 !== actual) {
-        throw new Error(`Harness ${specification.id}: staged bytes do not match their provenance. Stage the Harness again.`);
-      }
-    } else {
-      recorded = apply(staged);
-      patches.push(recorded);
-    }
-    console.log(`Verified ${recorded.id}: ${recorded.afterSha256}`);
+const staged = process.argv[2] ?? fileURLToPath(new URL('../src-tauri/resources/harness/', import.meta.url));
+const pin = JSON.parse(readFileSync(new URL('../harness-pin.json', import.meta.url), 'utf8'));
+if (!existsSync(join(staged, 'BUNDLE.json')) && !existsSync(join(staged, 'node_modules'))) {
+  console.log('No Harness is staged: this desktop build carries none.');   // development without a bundled Harness
+} else {
+  try {
+    const bundle = verifyStage(staged, pin);
+    console.log(`Verified Harness ${bundle.version}: ${bundle.patches.length} patches, Strata layer ${bundle.strata.version}.`);
+  } catch (error) {
+    console.error(`The staged Harness is not the pinned one: ${error.message}\nStage it again: node app/desktop/scripts/stage-harness.mjs --src <built Harness checkout>`);
+    process.exit(1);
   }
-  writeFileSync(bundlePath, JSON.stringify({ ...bundle, patches }, null, 2) + '\n');
 }

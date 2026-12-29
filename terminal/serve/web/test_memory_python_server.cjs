@@ -9,10 +9,13 @@ const {spawn} = require('node:child_process');
 const {setTimeout: pause} = require('node:timers/promises');
 
 test('real Python chat page reaches real Hakua writer with two synthetic principals', {timeout:30000}, async t => {
-  const chrome = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-  if (!existsSync(chrome)) return t.skip('Chrome unavailable');
+  const chrome = [
+    'C:/Program Files/Google/Chrome/Application/chrome.exe',
+    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  ].find(existsSync);
+  if (!chrome) return t.skip('Chrome and Edge unavailable');
   const root = resolve(__dirname, '../..');
-  const py = spawn('py', ['-3','-u','-m','serve.test_memory_browser_fixture'],
+  const py = spawn(process.env.PYTHON || 'python', ['-u','-m','serve.test_memory_browser_fixture'],
     {cwd:root,stdio:['pipe','pipe','pipe'],windowsHide:true});
   let port = 0, counts = null, stderr = '', stdout = '';
   py.stdout.setEncoding('utf8');
@@ -38,6 +41,8 @@ test('real Python chat page reaches real Hakua writer with two synthetic princip
   assert.equal(health.service,'strata');
   const profile=mkdtempSync(join(tmpdir(),'strata-memory-python-browser-'));
   const child=spawn(chrome,['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check',
+    '--disable-background-networking','--disable-sync',
+    '--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE localhost,EXCLUDE 127.0.0.1',
     '--remote-debugging-port=0',`--user-data-dir=${profile}`,origin],{stdio:'ignore',windowsHide:true});
   t.after(async()=>{
     if(child.exitCode===null){child.kill();await Promise.race([new Promise(done=>child.once('exit',done)),pause(2000)]);}
@@ -63,15 +68,15 @@ test('real Python chat page reaches real Hakua writer with two synthetic princip
     if(value.error||value.result?.exceptionDetails)throw new Error(JSON.stringify(value.error||value.result.exceptionDetails));
     return value.result.result.value;
   }
-  await until(()=>evaluate('typeof send === "function"'));
+  await until(()=>evaluate('typeof send === "function" && !chatsLoading && draftReady'));
   await evaluate('settings.thinking="none"'); // MockEngine emits plain text only in this mode.
   assert.equal(await evaluate('document.querySelector("#memory-read").checked'),false);
   await evaluate('document.querySelector("#memory-read").click();document.querySelector("#api-key").value="synthetic-browser-a";document.querySelector("#api-key").dispatchEvent(new Event("input"));document.querySelector("#memory-read").click();document.querySelector("#memory-store").click();document.querySelector("#input").value="synthetic A request";document.querySelector("#composer").requestSubmit()');
-  try {await until(()=>evaluate('document.querySelector("#chat .st-msg--assistant .st-bubble")?.textContent.includes("synthetic visible answer") && !document.querySelector("#send-btn").disabled'));}
+  try {await until(()=>evaluate('document.querySelector("#chat .st-msg--assistant .st-bubble")?.textContent.includes("synthetic visible answer") && !busy && !chatsLoading && !document.querySelector("#api-key").disabled'));}
   catch(error){throw new Error(`${error.message}; page=${await evaluate('document.querySelector("#chat")?.textContent.slice(-500)')}; log=${stdout.slice(-600)}; err=${stderr.slice(-300)}`);}
   assert.equal(await evaluate('document.querySelector("#memory-read").checked||document.querySelector("#memory-store").checked'),false);
   await evaluate('document.querySelector("#api-key").value="synthetic-browser-b";document.querySelector("#api-key").dispatchEvent(new Event("input"));document.querySelector("#memory-read").click();document.querySelector("#input").value="synthetic B request";document.querySelector("#composer").requestSubmit()');
-  await until(()=>evaluate('document.querySelector("#chat .st-msg--assistant .st-bubble")?.textContent.includes("synthetic visible answer") && !document.querySelector("#send-btn").disabled'));
+  await until(()=>evaluate('document.querySelector("#chat .st-msg--assistant .st-bubble")?.textContent.includes("synthetic visible answer") && !busy && !chatsLoading && !document.querySelector("#api-key").disabled'));
   py.stdin.end('\n');
   await until(()=>counts);
   assert.deepEqual(counts,{a:1,b:0});

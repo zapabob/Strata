@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { startScriptedWorker } from './helpers/scripted-worker.mjs';
 import { createAgentBridge } from '../server/agent/agent-bridge.mjs';
 import { resolveHarness } from '../server/agent/harness-runtime.mjs';
+import { apply } from '../server/agent/plugins/strata-gate.mjs';
 import { buildProfile } from '../server/agent/profile.mjs';
 import { createAgentTools } from '../server/agent/tools-settings.mjs';
 import { harnessFixtureEnvironment } from './helpers/harness-environment.mjs';
@@ -49,6 +50,17 @@ test('writing a skill refuses a duplicate and an empty name, and materializing m
     materializeSkills(live, list.slice(0, 1));
     assert.ok(!existsSync(join(live, 'commit-messages')), 'a removed skill disappears from the agent folder');
     assert.ok(existsSync(join(live, 'old-one')), 'a folder the person put there is not Strata\'s to remove (#6857)');
+  } finally { cleanup(dir); }
+});
+
+test('an edit of a skill copy that Strata writes again is refused and names the lasting place; what the person put there may be changed', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'strata-skill-gate-'));
+  try {
+    materializeSkills(dir, [{ id: 'notes', name: 'Notes', description: 'd', body: 'b', enabled: true }]); mkdirSync(join(dir, 'own-one'));
+    let gate; apply({ on: (event, f) => { if (event === 'tools/pre-execute') gate = f; }, inject: () => {}, sessions: new Map(), permissionPresets: { current: () => 'strata-bypass' }, approval: { overrideOf: () => 'never' } }, { skillCopies: dir });
+    const ask = (name, ...path) => gate({ name, arguments: { file_path: join(dir, ...path) }, agent: { session: { header: { origin: 'user' }, log: [] } } }, async () => ({ kind: 'allow' }));
+    for (const name of ['write', 'edit']) { const no = await ask(name, 'notes', 'SKILL.md'); assert.equal(no.kind, 'deny', name); assert.match(no.reason, /\.agents\/skills\/<name>\/SKILL\.md/); }
+    for (const call of [['read', 'notes', 'SKILL.md'], ['write', 'own-one', 'SKILL.md'], ['write', 'notes', 'mine.txt']]) assert.equal((await ask(...call)).kind, 'allow', call.join(' '));
   } finally { cleanup(dir); }
 });
 
@@ -135,15 +147,23 @@ test('real Harness: on-demand discovery replaces a resumed catalogue and remains
     return worker.requests.at(-1);
   };
 
+  // With the 32K profile, helpers and goals enter the tool list on first lookup.
+  const requireTool = async (request, name) => {
+    if (request.toolNames.includes(name)) return;
+    assert.ok(request.toolNames.includes('find_tools'), name + ' must be discoverable');
+    const enabled = await run('resumed', 'SCRIPT:call find_tools ' + JSON.stringify({ query: name }));
+    assert.ok(enabled.toolNames.includes(name), name + ' available by name');
+  };
   const classic = await run('resumed', 'SCRIPT:say first');
   assert.ok(classic.raw.includes(catalogueMarker));
-  assert.ok(classic.toolNames.includes('subagent'));
+  await requireTool(classic, 'subagent');
   assert.equal(settings.update({ skillsOnDemand: true, groups: { helpers: false } }).skillsOnDemand, true);
   const resumed = await run('resumed', 'SCRIPT:say second');
   assert.ok(resumed.raw.includes('SCRIPT:say first'), 'the old user message still reaches the model');
   assert.ok(!resumed.raw.includes(catalogueMarker), 'the historical catalogue no longer reaches the model');
   assert.ok(!resumed.raw.includes(bodyMarker));
-  for (const tool of ['skills_list', 'skill', 'read', 'write', 'create_goal']) assert.ok(resumed.toolNames.includes(tool), tool);
+  for (const tool of ['skills_list', 'skill', 'read', 'write']) assert.ok(resumed.toolNames.includes(tool), tool);
+  await requireTool(resumed, 'create_goal');
   assert.ok(!resumed.toolNames.includes('subagent'));
   assert.ok(!resumed.raw.includes('To continue delegated work'));
 
@@ -169,7 +189,8 @@ test('real Harness: on-demand discovery replaces a resumed catalogue and remains
   settings.update({ groups: { skills: false, helpers: true } });
   const off = await run('resumed', 'SCRIPT:say skills off');
   for (const tool of ['skills_list', 'skill']) assert.ok(!off.toolNames.includes(tool), tool);
-  for (const tool of ['subagent', 'read', 'write', 'create_goal']) assert.ok(off.toolNames.includes(tool), tool);
+  for (const tool of ['read', 'write']) assert.ok(off.toolNames.includes(tool), tool);
+  for (const tool of ['subagent', 'create_goal']) await requireTool(off, tool);
   assert.ok(!off.raw.includes(catalogueMarker));
   settings.update({ skillsOnDemand: false, groups: { skills: true } });
   const restored = await run('resumed', 'SCRIPT:say classic again');

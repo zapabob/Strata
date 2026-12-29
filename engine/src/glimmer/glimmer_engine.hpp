@@ -102,6 +102,8 @@ struct GlimmerEngineOptions {
     std::string engram_corr;                // Optional DSV4.1-1214 DSE1 N-gram + 4-stream mHC-Q8 standalone GGUF/MGEC0001
     std::string dsv41_shard3;               // Optional DSV4.1-Flash-1214 shard-3 Q8_0 Engram table override
     std::string qsa_index;                  // Optional QSA Sparse Attention Indexer sidecar (FILE | "auto" | "off")
+    int slot_cache_mib = 0;                 // Host-RAM conversation slot KV cache budget in MiB (0 = off; #11341/#11286)
+    int tp_mode = -1;                       // Dual-GPU mode: -1 = auto, 0 = layer-split, 1 = 2-GPU tensor parallel
 };
 
 struct BatchSlotStep {
@@ -135,6 +137,9 @@ struct EngineRuntimeInfo {
     bool engram_ranked = false;
     bool qsa_index_active = false;
     bool qsa_guarded = false;
+    bool tp_active = false;
+    bool kv_headmajor_fp16 = false;
+    int slot_cache_mib = 0;
     size_t vram_bytes[2] = {0, 0};
     size_t host_ffn_bytes = 0;
 };

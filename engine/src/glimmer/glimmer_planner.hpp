@@ -279,9 +279,17 @@ inline double kv_bytes_per_token_per_layer(GlimmerKvFormat fmt) noexcept {
 }
 
 // WDDM / Linux driver safety reserve for discrete GPUs.
-inline uint64_t glimmer_vram_safety_reserve(uint64_t vram_bytes, bool is_uma) noexcept {
+inline uint64_t glimmer_vram_safety_reserve(uint64_t vram_bytes, bool is_uma, bool is_windows = false) noexcept {
     if (is_uma) return 6ull * kGiB; // UMA uses MemAvailable - 6 GiB
     const double gib = static_cast<double>(vram_bytes) / static_cast<double>(kGiB);
+    if (is_windows) {
+        // Windows WDDM reserves DWM + VidMm + cuBLASLt/graph overhead; keeping extra headroom on
+        // 8-12 GB cards prevents 4+ GiB Shared GPU Memory spillover and VidMm stalls (#11509).
+        if (gib <= 8.5)  return 960ull * kMiB;
+        if (gib <= 10.5) return 1280ull * kMiB;
+        if (gib <= 12.5) return 1536ull * kMiB;
+        return 1280ull * kMiB; // 16-32 GB+
+    }
     if (gib <= 8.5)  return 640ull * kMiB;
     if (gib <= 10.5) return 920ull * kMiB;
     if (gib <= 12.5) return 960ull * kMiB;
@@ -304,6 +312,31 @@ constexpr GlimmerSoloRoute plan_glimmer_solo(bool resident, bool tp2_eligible,
                                              bool mapped_fallback) noexcept {
     if (resident) return {false, false, false};
     return {tp2_eligible, mapped_fallback, true};
+}
+
+// Full TP and Hakua's asynchronous FFN split own different workspaces and
+// peer barriers. Pick exactly one before sizing or loading either replica.
+enum class GlimmerSplit { Layer, Full, Ffn, Invalid };
+constexpr GlimmerSplit choose_glimmer_split(int mode, int gpus, int slots, int layer,
+                                           bool cpu_ffn, bool resident, bool indexed,
+                                           bool engram, bool twin_sm120, bool allow_ffn) noexcept {
+    if (mode < -1 || mode > 1) return GlimmerSplit::Invalid;
+    const bool eligible = gpus == 2 && slots == 1 && !cpu_ffn && !resident && !engram;
+    if (mode == 1)
+        return eligible && layer == 0 && !indexed ? GlimmerSplit::Full : GlimmerSplit::Invalid;
+    if (mode == 0 || !eligible) return GlimmerSplit::Layer;
+    if (!indexed && !layer && twin_sm120) return GlimmerSplit::Full;
+    return allow_ffn ? GlimmerSplit::Ffn : GlimmerSplit::Layer;
+}
+
+// Parked KV does not include the auxiliary selector, cold history or Engram tokens.
+constexpr bool glimmer_can_park(bool resident, bool indexed, bool engram) noexcept {
+    return !resident && !indexed && !engram;
+}
+
+constexpr int glimmer_swa_slack(int chunk, int slots, bool gpu_only, int sw, int max_draft) noexcept {
+    const int writes = chunk > max_draft ? chunk : max_draft;
+    return gpu_only && chunk >= 256 && sw >= 256 && slots == 1 && writes < 2048 ? 2048 : writes;
 }
 
 struct GlimmerPlacementRequest {
@@ -498,16 +531,20 @@ inline GlimmerPlacementPlan plan_glimmer_placement(const GlimmerPlacementRequest
 
     // 1. Usable VRAM / UMA budget.
     if (req.is_uma) {
-        const uint64_t base = req.host_ram_available_bytes > 0
-                                  ? req.host_ram_available_bytes
-                                  : req.vram_bytes[0];
+        // On UMA systems with a large BIOS GPU carve-out (e.g. Strix Halo 96 GB GPU / 32 GB OS RAM, #11297),
+        // vram_bytes[0] reflects the dedicated carved-out GPU pool which is separate from Linux host RAM.
+        // On shared/uncarved UMA (e.g. GB10 128 GB), keep host_ram_available_bytes - 6 GiB for OS safety.
+        const bool has_bios_carveout = (req.vram_bytes[0] > req.host_ram_available_bytes + 6ull * kGiB);
+        const uint64_t base = (has_bios_carveout || req.host_ram_available_bytes == 0)
+                                  ? req.vram_bytes[0]
+                                  : req.host_ram_available_bytes;
         plan.vram_safety_reserve_bytes = 6ull * kGiB;
         plan.usable_vram_bytes[0] =
             (base > plan.vram_safety_reserve_bytes) ? (base - plan.vram_safety_reserve_bytes) : 0;
     } else {
-        plan.vram_safety_reserve_bytes = glimmer_vram_safety_reserve(req.vram_bytes[0], false);
+        plan.vram_safety_reserve_bytes = glimmer_vram_safety_reserve(req.vram_bytes[0], false, req.is_windows);
         for (int d = 0; d < n_gpus; ++d) {
-            const uint64_t res = glimmer_vram_safety_reserve(req.vram_bytes[d], false);
+            const uint64_t res = glimmer_vram_safety_reserve(req.vram_bytes[d], false, req.is_windows);
             plan.usable_vram_bytes[d] = (req.vram_bytes[d] > res) ? (req.vram_bytes[d] - res) : 0;
         }
     }
@@ -629,7 +666,7 @@ inline GlimmerPlacementPlan plan_glimmer_placement(const GlimmerPlacementRequest
     if (plan.parallel == 1) {
         const uint64_t base_need = fixed_vram + sum_ffn + plan.global_kv_total_bytes;
         const uint64_t base_headroom = (total_usable_vram > base_need) ? (total_usable_vram - base_need) : 0ull;
-        constexpr int kCandidates[4] = {4096, 2048, 1024, 256};
+        constexpr int kCandidates[5] = {4096, 2048, 1024, 512, 256};
         int wddm_chunk_cap = 4096;
         if (req.is_windows && glimmer_arch_is_hip(plan.arch)) {
             wddm_chunk_cap = (plan.arch == GlimmerArchClass::Rdna4) ? 1024
@@ -640,9 +677,11 @@ inline GlimmerPlacementPlan plan_glimmer_placement(const GlimmerPlacementRequest
         for (int cand : kCandidates) {
             if (cand > wddm_chunk_cap) continue;
             const uint64_t min_headroom =
-                (cand == 4096) ? ((plan.arch == GlimmerArchClass::Ampere) ? (6ull * kGiB) : (10ull * kGiB)) :
-                (cand == 2048) ? (6ull * kGiB)  :
-                (cand == 1024) ? (2560ull * kMiB) : 0ull;
+                (cand == 4096) ? ((plan.arch == GlimmerArchClass::BwSmall) ? (2560ull * kMiB) :
+                                  (plan.arch == GlimmerArchClass::Ampere)  ? (6ull * kGiB) : (10ull * kGiB)) :
+                (cand == 2048) ? ((plan.arch == GlimmerArchClass::BwSmall) ? (1536ull * kMiB) : (6ull * kGiB)) :
+                (cand == 1024) ? (2560ull * kMiB) :
+                (cand == 512)  ? (1024ull * kMiB) : 0ull;
             if (base_headroom < min_headroom) continue;
             const uint64_t cand_swa = estimate_swa_kv_bytes(kGlimmerSwaWindow + cand, 1, plan.swa_kv_format);
             const uint64_t cand_scratch = estimate_prefill_scratch_bytes(cand);

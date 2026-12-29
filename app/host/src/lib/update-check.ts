@@ -11,8 +11,8 @@ import type { UpdateCheckResult } from './types';
 export function useInstalledVersions(): InstalledVersions {
   const nativeKey = useNative(n => `${n?.available ? '1' : '0'}|${n?.version ?? ''}|${n?.installed?.engine?.version ?? ''}`);
   const [avail, controlVer, instEngineVer] = nativeKey.split('|');
-  const storeEngineVersion = useStore(s => s.engine?.engine.version);
-  const setupAppVersion = useStore(s => s.setup?.app.version);
+  const storeEngineVersion = useStore(s => s.engine?.engine?.version);
+  const setupAppVersion = useStore(s => s.setup?.app?.version);
   const appVersion = appVersionLabel(setupAppVersion, controlVer || null) ?? null;
   const engineVersion = shownEngineVersion(
     avail === '1' || controlVer || instEngineVer ? { available: avail === '1', installed: { engine: { version: instEngineVer || null } } } : null,

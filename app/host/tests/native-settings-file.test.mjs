@@ -14,7 +14,7 @@ async function cleanup(f) {
   await f.cleanup();
 }
 
-for (const packaged of [false, true]) for (const validFirst of [true, false]) test(`${packaged ? 'packaged' : 'source'} load ${validFirst ? 'uses a valid' : 'refuses an invalid'} captured config even if the file changes after reading`, async t => {
+for (const packaged of [false, true]) for (const validFirst of [true, false]) test(`${packaged ? 'packaged' : 'source'} load ${validFirst ? 'refuses a replaced valid' : 'refuses an invalid'} captured config even if the file changes after reading`, async t => {
   const f = nativeFixture({ packaged, draftingPlan: async () => null });
   try {
     await f.control.refresh(true);
@@ -42,9 +42,10 @@ for (const packaged of [false, true]) for (const validFirst of [true, false]) te
     syncBuiltinESMExports();
     if (validFirst) {
       const done = await finishJob(f.control, f.control.operation('load', { model: 'iq2_xs' }).id);
-      assert.equal(done.state, 'done', done.error);
-      const instance = f.control.resolveInstance(done.result.instanceId);
-      assert.equal(JSON.parse(read(instance.configPath, 'utf8')).parallel, 2);
+      assert.equal(done.state, 'error');
+      assert.match(done.error, /changed/);
+      assert.equal(f.control.state().instances.length, 0);
+      assert.equal(f.calls.some(c => c.args.some(a => /serve[/\\]server\.py$/.test(String(a)))), false);
     } else {
       const jobs = f.control.state().jobs.length, journal = read(join(f.directory, 'native-jobs.json'), 'utf8');
       assert.throws(() => f.control.operation('load', { model: 'iq2_xs' }), /"parallel" must be a whole number/);

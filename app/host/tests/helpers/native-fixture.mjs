@@ -6,7 +6,7 @@ import {tmpdir as osTmpdir} from 'node:os';
 const tmpdir=()=>realpathSync(osTmpdir());
 import {NATIVE_FIELDS} from '../../server/native-settings.mjs';
 import {createNativeControl} from '../../server/native-control.mjs';
-export function nativeFixture({modelsDirectory,apiKey,tuneHandler,engineStatus,q36CapabilityProbe,refusalCapabilityProbe,resolveInklingScratch,draftingPlan,splitEngine,observationProbe,packagedStartError,packaged=false,genericEngineUsable=true}={}){
+export function nativeFixture({modelsDirectory,statfsImpl,installPlan,readMetrics,apiKey,tuneHandler,engineStatus,q36CapabilityProbe,refusalCapabilityProbe,resolveInklingScratch,draftingPlan,splitEngine,observationProbe,packagedStartError,packaged=false,genericEngineUsable=true}={}){
  const root=mkdtempSync(join(tmpdir(),'strata-native-test-')),repo=join(root,'repo'),directory=join(root,'data');
  const venvBin=process.platform==='win32'?'.venv/Scripts':'.venv/bin',venvPython=process.platform==='win32'?'.venv/Scripts/python.exe':'.venv/bin/python';
  for(const path of ['tools','serve',venvBin,'engine/.previous'])mkdirSync(join(repo,path),{recursive:true});
@@ -29,7 +29,7 @@ export function nativeFixture({modelsDirectory,apiKey,tuneHandler,engineStatus,q
    else if(message.method==='tools/list')result={tools:['strata_models','strata_status','strata_install'].map(name=>({name}))};
    else if(message.params.name==='strata_models')result={structuredContent:catalog};
    else if(message.params.name==='strata_status')result={structuredContent:{installed,hardware,running:external,summary:'Fixture installation',...(engineStatus?{engine:engineStatus}:{})}};
-   else result={structuredContent:{summary:'Ready to prepare',plan:{download_gb:68},install:{running:false,exit_code:0}}};
+   else result={structuredContent:{summary:'Ready to prepare',plan:installPlan?.(message.params.arguments)??{download_gb:68},install:{running:false,exit_code:0}}};
    queueMicrotask(()=>child.stdout.emit('data',Buffer.from(JSON.stringify({jsonrpc:'2.0',id:message.id,result})+'\n')));
   }};
   else queueMicrotask(()=>{if(command==='git')child.stdout.emit('data',Buffer.from(args[0]==='describe'?'v0.1.40\n':args[0]==='status'?' M local.py\n':'https://github.com/Niko1221/Strata\n'));if(command==='git'||args[0]==='-c'&&!programWait){child.exitCode=0;child.emit('exit',0);}});
@@ -38,6 +38,7 @@ export function nativeFixture({modelsDirectory,apiKey,tuneHandler,engineStatus,q
  let benchmarkWait=false,healthWait=false,releaseHealth=null,healthStatus=200,metricsStatus=200,runtimeStatus={state:'ready'},stopError=null,announcedContext=null;
  const fetcher=async(url,options)=>{
   if(url.endsWith('/health')&&healthWait)await new Promise(resolve=>releaseHealth=resolve);
+  if(url.includes('/metrics') && readMetrics)return Response.json(await readMetrics());
   if(url.includes('/metrics'))return Response.json({engine:{max_context:32768},live:{state:'idle'},hardware:{cpu:12,ram_used:48*1024**3,ram_total:128*1024**3},requests:[{time:Date.now()/1000,decode_tok_s:41,prompt_tokens:120,reused:20,prompt_ms:100,output_tokens:80,duration_s:2}],history:{tok_s:[40,41]}},{status:metricsStatus});
   if(url.endsWith('/v1/models')&&announcedContext!==null)return Response.json({object:'list',data:[{id:'m',context_length:announcedContext,meta:{n_ctx:announcedContext}}]});
   if(url.endsWith('/mcp'))return Response.json({tools:1,servers:[{name:'files',status:'ready',tools:[{name:'read_file'}]}]});
@@ -54,7 +55,7 @@ export function nativeFixture({modelsDirectory,apiKey,tuneHandler,engineStatus,q
   async stop(){effects.push('stop');if(stopError)throw stopError;return {};},async status(){return typeof runtimeStatus==='function'?runtimeStatus():runtimeStatus;},async saveProfile(_id,path){effects.push('persist-profile');launchConfigs.push(path);return {};},async start(){effects.push('start');packagedStarts.push(true);const error=typeof packagedStartError==='function'?packagedStartError(packagedStarts.length):packagedStartError;if(error)throw error;return {ok:true,state:'ready'};},
  }:null;
  if(packagedControl){mkdirSync(directory,{recursive:true});writeFileSync(join(directory,'native-host.json'),JSON.stringify({installDir:repo}));}
-  const control=createNativeControl({directory,apiKey,defaultRepo:repo,spawnProcess,fetcher,modelsDirectory,observationProbe,beforeLoad:async()=>{effects.push('before-load');},requests:()=>requests,control:packagedControl,q36CapabilityProbe,refusalCapabilityProbe,resolveInklingScratch});
+  const control=createNativeControl({directory,statfsImpl,apiKey,defaultRepo:repo,spawnProcess,fetcher,modelsDirectory,observationProbe,beforeLoad:async()=>{effects.push('before-load');},requests:()=>requests,control:packagedControl,q36CapabilityProbe,refusalCapabilityProbe,resolveInklingScratch});
  return {control,repo,directory,catalog,installed,requests,calls,rpcCalls,children,packagedStarts,effects,launchConfigs,setMetricsStatus:value=>metricsStatus=value,setRuntimeStatus:value=>runtimeStatus=value,setStopError:value=>stopError=value,setExternal:value=>external=value,setHardware:value=>hardware=value,setBenchmarkWait:value=>benchmarkWait=value,setProgramWait:value=>programWait=value,setHealthStatus:value=>healthStatus=value,setHealthWait:value=>healthWait=value,setAnnouncedContext:value=>announcedContext=value,hasPendingHealth:()=>!!releaseHealth,releaseHealth:()=>{healthWait=false;releaseHealth?.();releaseHealth=null;},cleanup:async()=>{await control.close();rmSync(root,{recursive:true,force:true});}};
 }
 export async function finishJob(control,id){

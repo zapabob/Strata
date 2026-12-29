@@ -14,7 +14,7 @@ function installDom() {
   globalThis.window ??= globalThis;
   globalThis.document ??= {
     addEventListener() {},
-    visibilityState: 'visible',
+    visibilityState: 'visible', hasFocus: () => true,
     documentElement: { dataset: {}, style: { setProperty() {} }, classList: { toggle() {}, add() {}, remove() {} } },
   };
   globalThis.navigator ??= { language: 'en' };
@@ -48,7 +48,7 @@ async function loadStore({ photoGate, capture, streamScript }) {
           export class ApiError extends Error {}
           const reject = async () => { throw new Error('offline'); };
           export const api = {
-            get: async () => ({ path: '', entries: [] }),
+            get: async path => path === '/api/model-providers' ? ${JSON.stringify(providers)} : ({ path: '', entries: [] }),
             post: async () => ({}),
             put: reject, patch: reject, del: reject, delete: reject,
           };
@@ -56,7 +56,7 @@ async function loadStore({ photoGate, capture, streamScript }) {
           export async function streamPost(path, body, onFrame) {
             globalThis.__streamBodies.push({ path, body: structuredClone(body) });
             onFrame({ type: 'start', model: 'm', contextMax: 8192, requestId: 'r1' });
-            onFrame({ type: 'done', tokensIn: 1, tokensOut: 1, durationMs: 1, usageSource: 'reported' });
+            onFrame({ type: 'done', finishReason: 'stop', tokensIn: 1, tokensOut: 1, durationMs: 1, usageSource: 'reported' });
           }`,
       }));
     },
@@ -68,6 +68,9 @@ async function loadStore({ photoGate, capture, streamScript }) {
       b.onLoad({ filter: /.*/, namespace: 'photos' }, () => ({
         loader: 'js',
         contents: `
+          export function attachChatPhoto() { throw new Error('Unexpected photo attachment.'); }
+          export function photoBlob() { throw new Error('Unexpected direct photo read.'); }
+          export function retainChatPhotos() {}
           export function takeChatPhotos() { return []; }
           export function pendingChatPhotos() { return []; }
           export async function uploadChatPhotos() { return []; }
@@ -104,7 +107,10 @@ async function loadStore({ photoGate, capture, streamScript }) {
     loader: { '.json': 'json' },
     plugins: photoGate ? [mockClient, mockPhotos] : [mockClient],
   });
-  return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`);
+  const store = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`);
+  await store.refreshModelProviders();
+  assert.deepEqual(store.getState().providers, providers);
+  return store;
 }
 
 async function waitFor(predicate, label, ms = 2000) {
@@ -118,6 +124,7 @@ async function waitFor(predicate, label, ms = 2000) {
 
 const remoteA = { connectionId: 'conn-a', modelId: 'model-a' };
 const remoteB = { connectionId: 'conn-b', modelId: 'model-b' };
+const providers = { catalog: [], connections: [remoteA, remoteB].map(({connectionId,modelId}) => ({ id: connectionId, protocol: 'openai-chat', models:[{id:modelId,reads:true}] })) };
 const now = () => new Date().toISOString();
 
 test('F01: mid-await chat switch keeps session A remoteModel and workspace on the request', async () => {
@@ -213,19 +220,20 @@ test('F02: queued-release resends to the owning session, not the open chat', asy
     export class ApiError extends Error {}
     const reject = async () => { throw new Error('offline'); };
     export const api = {
-      get: async () => ({ path: '', entries: [] }),
+      get: async path => path === '/api/model-providers' ? ${JSON.stringify(providers)} : ({ path: '', entries: [] }),
       post: async () => ({}),
-      put: reject, patch: reject, del: reject, delete: reject,
+      put: async () => ({ ok: true, revision: 1 }), patch: reject, del: reject, delete: reject,
     };
     export function onEvent() { return () => {}; }
     export async function streamPost(path, body, onFrame) {
       globalThis.__streamBodies.push({ path, body: structuredClone(body) });
-      onFrame({ type: 'start', model: 'm', contextMax: 8192, requestId: 'r1' });
+      onFrame({ type: 'start', model: 'm', contextMax: 8192, requestId: body.requestId });
+      onFrame({ type: 'delta', text: 'Synthetic answer.' });
       if (!globalThis.__releasedOnce) {
         globalThis.__releasedOnce = true;
-        onFrame({ type: 'queued-release', messages: [{ text: 'queued for A' }] });
+        onFrame({ type: 'queued-release', messages: [{ id:'queue-A', text: 'queued for A' }] });
       }
-      onFrame({ type: 'done', tokensIn: 1, tokensOut: 1, durationMs: 1, usageSource: 'reported' });
+      onFrame({ type: 'done', finishReason: 'stop', tokensIn: 1, tokensOut: 1, durationMs: 1, usageSource: 'reported' });
     }`;
   globalThis.__releasedOnce = false;
   const store = await loadStore({ photoGate: false, capture, streamScript });
