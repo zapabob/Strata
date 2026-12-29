@@ -102,6 +102,24 @@ test('the Q4 package has its own component identity and capability flags',()=>{
     assert.throws(()=>checkGeometryManifest({...q4,...change},'q4_lite'));
 });
 
+test('an nvcc host failure in the selected MSVC headers requires a separate image recheck',()=>{
+  const file='CMakeFiles/k.dir/qsa.cu.obj';
+  const sdk=resolveTestFolder('Compiler');
+  const tail='ninja: build stopped: cannot make progress due to previous errors.\n';
+  const fatal=sdk+'/include/zmmintrin.h(4122): fatal error C1001: compiler crashed\n';
+  const died="nvcc error   : 'cl.exe' died with status 0xC0000005 (ACCESS_VIOLATION)\n";
+  const msg=body=>'FAILED: '+file+'\n'+body+tail;
+  const check={vcTools:sdk+'/',files:[]};
+  assert.deepEqual(crashedCudaObjects(msg(fatal+died),''),[]);
+  assert.deepEqual(crashedCudaObjects(msg(fatal+died),'',check),[file]);
+  assert.deepEqual(check.files,[file]);
+  for(const text of [fatal,died,died+fatal,fatal+died+died,fatal.replace('C1001','C1100')+died,
+    fatal.replace('include/','include/../')+died,fatal.replace('include','user')+died,
+    fatal.replace('zmmintrin.h','test.cu')+died,fatal+'[3/4] C++\n'+died,
+    fatal+died+'x.cu(1): error: bad argument\n',fatal+died.replace('0005','9999')])
+    assert.deepEqual(crashedCudaObjects(msg(text),'',{vcTools:sdk,files:[]}),[]);
+});
+
 test('partial-architecture PTX diagnostics all belong to one compiler temporary',()=>{
   const file='CMakeFiles/k.dir/sm120_backend.cu.obj';
   const temp=resolveTestFolder('temporary').replaceAll('\\','/');

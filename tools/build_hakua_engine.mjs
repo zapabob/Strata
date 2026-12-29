@@ -386,6 +386,21 @@ export function fatbinDigest(data) {
   return digest;
 }
 
+// A C1001 inside a compiler-supplied header needs both an nvcc host crash
+// and a verified replay. Source diagnostics or a cl.exe exit alone never count.
+function sdkCompilerCrash(failure,vcTools) {
+  if(!vcTools||!isAbsolute(vcTools)||slash(vcTools).split('/').includes('..'))return false;
+  const header=/^(.+?)\([1-9]\d*\): fatal error C1001:[^\n]*$/im.exec(failure);
+  if(!header)return false;
+  const prefix=slash(vcTools).replace(/\/+$/,'').toLowerCase()+'/include/';
+  const path=slash(header[1]).toLowerCase();
+  if(!path.startsWith(prefix)||!/^[\w-]+(?:\.h|\.hpp)?$/.test(path.slice(prefix.length)))return false;
+  const death=/^nvcc error[ \t]*:[ \t]*'cl\.exe' died with status 0xC0000005 \(ACCESS_VIOLATION\)[ \t]*$/m.exec(failure);
+  if(!death||death.index<header.index||/^\[\d+\/\d+\b/m.test(failure.slice(0,death.index)))return false;
+  const rest=failure.replace(header[0],'').replace(death[0],'');
+  return !/(?:\berror\b|\bfatal\b|\bLNK\d+|^FAILED:|^ptxas\b)/im.test(rest);
+}
+
 function replayGenerated(build,files,env,verifyInputs) {
   const folder=join(build,'hakua-recheck');
   mkdirSync(folder);
@@ -429,7 +444,7 @@ export function crashedCudaObjects(log,history,recheck) {
     // nvcc's LLVM verifier may abort before a host object is emitted.
     const gep=/^GEP is not of right type for indices!\n[ \t\n]*%\S+ = getelementptr [^\n]+\n[ \t\n]*halfBroken module found, compilation aborted!$/m;
     if(!nvcc.test(failure)&&!msvc.test(failure)&&!gep.test(failure)){
-      if(!recheck||!generatedPtxFailure(failure,file,recheck.temp))return [];
+      if(!recheck||(!generatedPtxFailure(failure,file,recheck.temp)&&!sdkCompilerCrash(failure,recheck.vcTools)))return [];
       recheck.files.push(file);
       files.push(file);
       continue;
@@ -472,7 +487,7 @@ function buildFreshNative(build,parallel,native,verifyInputs) {
     for(const [path,pin] of outputs)if(!existsSync(path)||sha256(path)!==pin)
       throw Error('Previously built input changed during retry: '+basename(path));
     const log=text(logfile);
-    const recheck={temp:env.TEMP&&env.TEMP===env.TMP?env.TEMP:null,files:[]};
+    const recheck={temp:env.TEMP&&env.TEMP===env.TMP?env.TEMP:null,vcTools:env.VCToolsInstallDir,files:[]};
     const failed=result.status===1&&existsSync(history)?crashedCudaObjects(log,text(history),attempt===1?recheck:null):[];
     evidence.push({jobs,exit:result.status,logSHA256:sha256(logfile),failed});
     if(result.status===0){

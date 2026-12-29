@@ -53,3 +53,14 @@ work is not imported. The b81f directory remains available for diagnosis.
 Run node --test app/host/tests/build-hakua-engine.test.mjs and examine the
 candidate's build record before installation. This update changes the
 builder and its tests, leaving the engine tree unchanged.
+
+## Host compiler diagnostics
+
+A later first pass in b83f stopped qualifying when CL reported C1001 in its
+own zmmintrin.h and nvcc recorded an access violation. Keep the failed
+attempt for diagnosis. For CUDA objects only, require the selected VC
+toolchain's direct include directory, the internal error and matching host
+process failure in order, no extra errors, a fresh serial replay and the same
+embedded GPU image check. A failed source compilation or an unexplained
+host exit still blocks the release. The full builder suite tests the
+positive and negative cases. Do not reuse any failed build directory.
