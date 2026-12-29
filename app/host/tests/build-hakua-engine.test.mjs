@@ -108,6 +108,11 @@ test('retry only unfinished CUDA objects after a recognized compiler crash',()=>
   const two='FAILED: '+second+'\r\nnvcc error   : \'""%CICC_PATH%\\cicc"\' died with status 0xC0000374 \r\n';
   const tail='ninja: build stopped: cannot make progress due to previous errors.\r\n';
   assert.deepEqual(crashedCudaObjects(one+two+tail,''),[obj,second]);
+  assert.deepEqual(crashedCudaObjects(one.replace('ptxas','cudafe++')+tail,''),[obj]);
+  const symbols="llvm-symbolizer.exe: error: 'C:\\Windows\\system32\\ntdll.dll': 'ntdll.pdb': no such file or directory\n";
+  assert.deepEqual(crashedCudaObjects(two+symbols+tail,''),[second]);
+  assert.deepEqual(crashedCudaObjects(two+symbols+'foo.cu(7): error: invalid operand\n'+tail,''),[]);
+  assert.deepEqual(crashedCudaObjects('FAILED: '+obj+'\n'+symbols+tail,''),[]);
   const fatal='FAILED: '+obj+'\nfoo.fatbin.c(8941): fatal error C1001: compiler failed.\n';
   assert.deepEqual(crashedCudaObjects(fatal+tail,''),[obj]);
   const gep='FAILED: '+second+'\nGEP is not of right type for indices!\n  %p = getelementptr inbounds half, ptr %q, i32 %s\n halfBroken module found, compilation aborted!\n';

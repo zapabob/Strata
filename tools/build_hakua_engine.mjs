@@ -340,12 +340,15 @@ export function crashedCudaObjects(log,history) {
     const file=slash(failure.split('\n',1)[0].trim());
     if(!/^(?:[\w.-]+\/)*CMakeFiles\/[\w.-]+\.dir\/(?:[\w.-]+\/)*[\w.-]+\.cu\.obj$/.test(file)||
        file.split('/').includes('..')||done.has(file.toLowerCase())||files.includes(file))return [];
-    const nvcc=/^nvcc error\s*:\s*'[^'\n]*(?:cicc|ptxas)(?:\.exe)?"?' died with status 0xC000(?:0005|0374)(?:\s|$)/im;
+    const nvcc=/^nvcc error\s*:\s*'[^'\n]*(?:cicc|ptxas|cudafe\+\+)(?:\.exe)?"?' died with status 0xC000(?:0005|0374)(?:\s|$)/im;
     const msvc=/^.*\.fatbin\.c\(\d+\): fatal error C1001:/im;
     // nvcc's LLVM verifier may abort before a host object is emitted.
     const gep=/^GEP is not of right type for indices!\n[ \t\n]*%\S+ = getelementptr [^\n]+\n[ \t\n]*halfBroken module found, compilation aborted!$/m;
     if(!nvcc.test(failure)&&!msvc.test(failure)&&!gep.test(failure))return [];
-    const rest=failure.replace(nvcc,'').replace(msvc,'');
+    // Stack symbolization after a crash may lack the Windows SDK PDBs.
+    // Require the crash signature above and still reject compiler diagnostics.
+    const rest=failure.replace(nvcc,'').replace(msvc,'').replace(
+      /^llvm-symbolizer\.exe: error: '[^'\r\n]+\.dll': '[^'\r\n]+\.pdb': no such file or directory$/gim,'');
     if(/(?:\berror\s*(?:[A-Z]+\d+)?\s*:|fatal error|\bLNK\d+|^ninja: error|^FAILED:)/im.test(rest))return [];
     files.push(file);
   }
