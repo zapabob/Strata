@@ -12,6 +12,24 @@ __global__ void test_mhc_lightcone_kernel(float* out4, float* out_score, int* ou
     mhc_guard_4(a0, a1, a2, a3, 0);
     out_flags[0] = (a0 == 123.5f && a1 == -456.25f && a2 == 32768.0f && a3 == -32768.0f) ? 1 : 0;
 
+    // Reconstruct all four columns of the linear mix before clipping.
+    for (int num = 1; num <= 256; num *= 256) {
+        float rows[4] = {};
+        for (int col = 0; col < 4; ++col) {
+            float x[4] = {};
+            x[col] = 1.f;
+            mhc_guard_4(x[0], x[1], x[2], x[3], num);
+            float total = 0;
+            for (int row = 0; row < 4; ++row) {
+                rows[row] += x[row];
+                total += x[row];
+                float expected = float(num) / 4096 + (col == row ? 1 - float(num) / 1024 : 0);
+                if (x[row] != expected || x[row] < 0) out_flags[0] = 0;
+            }
+            if (total != 1.f) out_flags[0] = 0;
+        }
+        for (float v : rows) if (v != 1.f) out_flags[0] = 0;
+    }
     // 2. Soft-clamp + NaN/Inf sanitization + L2 norm cap
     float b0 = NAN, b1 = INFINITY, b2 = -INFINITY, b3 = 500000.0f;
     mhc_guard_4(b0, b1, b2, b3, 1);
@@ -35,7 +53,13 @@ __global__ void test_mhc_lightcone_kernel(float* out4, float* out_score, int* ou
     out_flags[2] = (pruned && kept && s1 == 1 && st.has_prev_q == 0 && st.failopen_resets == 1) ? 1 : 0;
 }
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 4) {
+        const bool light = hp_lightcone_enabled(), residual = hp_residual_enabled();
+        if (light != bool(std::atoi(argv[2])) || residual != bool(std::atoi(argv[3]))) return 2;
+        if (cudaSetDevice(std::atoi(argv[1])) != cudaSuccess) return 3;
+        std::printf("GPU %s lightcone=%d residual=%d mix=%d\n", argv[1], light, residual, hp_residual_mix_num());
+    } else if (argc != 1) return 4;
     float *d_out4 = nullptr, *d_score = nullptr;
     int* d_flags = nullptr;
     cudaMalloc(&d_out4, 4 * sizeof(float));

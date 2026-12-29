@@ -5,7 +5,7 @@
 //
 // Integrates:
 //   1. Normed Triality Spin(8) 8D-block orthogonal rotation (7 Clifford generators, det=+1, norm-preserving)
-//   2. Light-Cone causal horizon decay + Sinkhorn-Knopp Doubly Stochastic (Birkhoff polytope) projection
+//   2. Light-cone distance penalties and approximate Sinkhorn-Knopp balancing
 //   3. NKAT-URT-CIK calibrated expected-acceptance budget certificate for GPU-internal token decision
 //   4. MoE probability-mass scaling correction
 //   5. FlashAttention-4 (fa4_primitives.cuh) + SM120/SM86 PDL (pdl.hpp) primitives
@@ -38,8 +38,8 @@ STRATA_ROPT_HD void triality_rot8_inplace(float v[8], const float ctx7[7]) {
     }
 }
 
-// 2. Light-Cone causal decay + 6-iteration Sinkhorn-Knopp projection onto the Birkhoff
-// doubly stochastic polytope (all rows sum to 1, all cols sum to 1, non-negative, spectral norm <= 1).
+// 2. The cone softly penalizes future slots. Six balancing steps approach a doubly
+// stochastic matrix, with a residual that depends on the input and rounding.
 template <int B>
 STRATA_ROPT_HD void lightcone_sinkhorn_project(const float* raw_bxb, float out_ds[B][B], int step_idx) {
     const float cone_radius = float(2 + 2 * step_idx);

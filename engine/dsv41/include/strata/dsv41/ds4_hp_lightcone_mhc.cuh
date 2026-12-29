@@ -4,10 +4,10 @@
  * (causal-cone sparse indexer pruning + consecutive fail-open auto-reset)
  * ported to the DeepSeek-V4.1-Flash (dsv41 / GSQ-RCO) CUDA engine.
  *
- * Opt-in environment controls (zero overhead & bit-identical when disabled):
- *   STRATA_HP_RESIDUAL=1          Enable mHC 4-stream soft-clamp + L2 norm cap + non-finite guard
+ * Default-on research guards. Set either switch to 0 to opt out independently.
+ *   STRATA_HP_RESIDUAL=1 (default) Enable mHC 4-stream soft-clamp + L2 norm cap + non-finite guard
  *   STRATA_HP_RESIDUAL_MIX_NUM=N  Cross-lane doubly-stochastic shrinkage numerator (0..256, default 1)
- *   STRATA_HP_LIGHTCONE=1         Enable Light-Cone v2.3 causal-cone indexer guard + fail-open reset
+ *   STRATA_HP_LIGHTCONE=1 (default) Enable the Light-Cone indexer score guard
  */
 
 #include <cmath>
@@ -30,7 +30,12 @@ constexpr int kFailOpenResetThreshold = 2;
 
 inline bool env_flag_on(const char* name) {
     const char* v = std::getenv(name);
-    if (!v || !*v) return false;
+    if (!v) {
+        // A direct component launch has no surrounding Control process.
+        const char* master = std::getenv("STRATA_HAKUA_EVOLVE");
+        return !master || master[0] != '0' || master[1] != '\0';
+    }
+    if (!*v) return false;
     return v[0] == '1' || v[0] == 't' || v[0] == 'T' || v[0] == 'y' || v[0] == 'Y';
 }
 

@@ -126,14 +126,14 @@ __global__ void k_dflash2_triality_rot(float* __restrict__ z, int block_len, int
 
 // Step 2a: Light-Cone constrained + Sinkhorn-Knopp Doubly Stochastic (Birkhoff polytope)
 // 7x7 block diffusion mixing + SiLU FFN up-projection.
-// Guarantees spectral norm <= 1 (exact row/col sum == 1, non-negative) and causal light-cone decay.
+// Finite Sinkhorn steps balance the draft slots approximately. Target attention remains causal.
 __global__ void k_dflash2_mix_up(const float* __restrict__ z_in,
                                  const float* __restrict__ b_attn,
                                  const float* __restrict__ ff_up,
                                  float* __restrict__ ff_buf,
                                  int block_len, int rank, int ffn_dim, int step_idx) {
     muse_pdl_wait();
-    // Compute 7x7 Light-Cone + Sinkhorn-Knopp doubly stochastic matrix once per block in shared memory
+    // Compute 7x7 light-cone weights with Sinkhorn-Knopp balancing once per block in shared memory
     __shared__ float ds[kBlockLen][kBlockLen];
     if (threadIdx.x == 0) {
         strata::kernels::research_opt::lightcone_sinkhorn_project<kBlockLen>(b_attn, ds, step_idx);
