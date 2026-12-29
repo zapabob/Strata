@@ -1,5 +1,5 @@
 #pragma once
-// A bounded, independent GGUF v3 reader for the Muse mixed-weight audit.
+// A bounded, independent GGUF v3 reader for the mixed-weight audit.
 // No external struct layouts or file-reader APIs are used. Validation finishes
 // before a model allocation or any call into the CUDA runtime.
 #include <algorithm>
@@ -35,9 +35,21 @@ inline u64 add(u64 a, u64 b) {
 inline u64 aligned(u64 x, u64 n) { return add(x, n-1) & ~(n-1); }
 
 struct Format { u32 id, width, bytes; const char* name; };
-constexpr Format types[] = {{0,1,4,"F32"}, {6,32,22,"Q5_0"}, {8,32,34,"Q8_0"},
-                            {30,1,2,"BF16"}, {12,256,144,"Q4_K"}, {13,256,176,"Q5_K"},
-                            {14,256,210,"Q6_K"}, {21,256,110,"IQ3_S"}, {23,256,136,"IQ4_XS"}};
+constexpr Format types[] = {
+    {0,1,4,"F32"}, {1,1,2,"F16"}, {2,32,18,"Q4_0"},
+    {3,32,20,"Q4_1"}, {6,32,22,"Q5_0"}, {7,32,24,"Q5_1"},
+    {8,32,34,"Q8_0"}, {10,256,84,"Q2_K"}, {11,256,110,"Q3_K"},
+    {12,256,144,"Q4_K"}, {13,256,176,"Q5_K"}, {14,256,210,"Q6_K"},
+    {16,256,66,"IQ2_XXS"}, {17,256,74,"IQ2_XS"}, {18,256,98,"IQ3_XXS"},
+    {19,256,50,"IQ1_S"}, {20,32,18,"IQ4_NL"}, {21,256,110,"IQ3_S"},
+    {22,256,82,"IQ2_S"}, {23,256,136,"IQ4_XS"}, {29,256,56,"IQ1_M"},
+    {30,1,2,"BF16"}, {34,256,54,"TQ1_0"}, {35,256,66,"TQ2_0"},
+    {39,32,17,"MXFP4"}, {40,64,36,"NVFP4"}, {41,128,18,"Q1_0"},
+    {42,64,18,"Q2_0"},
+    {43,1,1,"F8_E4M3"}, {142,128,34,"PQ2_0"}, {143,128,28,"PTQ1_0"},
+    {144,128,34,"TQ2_T"}, {145,128,26,"TQK6"}, {146,128,30,"TQK7"},
+    {147,128,42,"TQP5"}, {148,128,50,"TQP6"}, {149,128,58,"TQP7"},
+};
 inline Format format(u32 id) {
     for (const auto& f : types) if (id == f.id) return f;
     throw std::runtime_error("unsupported GGUF tensor type " + std::to_string(id));
@@ -167,7 +179,7 @@ public:
         check(size <= d.file_bytes && d.file_bytes <= INT64_MAX, "invalid declared length");
         check(get<u32>() == 0x46554747 && get<u32>() == 3, "expected little-endian GGUF v3");
         u64 nt = get<u64>(), nm = get<u64>();
-        check(nt && nt <= 65536 && nm <= 65536, "invalid GGUF counts");
+        check(nt <= 65536 && nm <= 65536, "invalid GGUF counts");
         room(add(mul(nt,33),mul(nm,14)));
         std::set<std::string> keys;
         for (u64 i=0;i<nm;++i) {
@@ -199,6 +211,14 @@ public:
             } catch(const std::exception& e) { throw std::runtime_error(a.name + ": " + e.what()); }
         }
         d.data_start = aligned(p, d.alignment);
+        // Some split files keep the model metadata in shard 0 with no tensor data.
+        // Never generalize that exception to a standalone file or a missing body.
+        if (!nt) {
+            check(!d.arch.empty() && d.meta.contains("split.no") && d.meta.at("split.no")==0 &&
+                  d.meta.contains("split.count") && d.meta.at("split.count")>1 &&
+                  d.meta.contains("split.tensors.count") && d.data_start==d.file_bytes,
+                  "invalid empty shard");
+        }
         if (declared) check(d.data_start==size, "inexact header range");
         std::vector<const Tensor*> order;
         for (auto& [name, a] : d.tensors) {
@@ -227,8 +247,10 @@ inline void validate_parts(const std::vector<Directory>& parts) {
     u64 expected=0;
     for (size_t i=0; i<parts.size(); ++i) {
         const auto& d=parts[i];
+        check(!d.tensors.empty() || (i==0 && d.meta.contains("split.count") &&
+              d.meta.at("split.count")>1 && d.file_bytes==d.data_start),
+              "invalid empty shard");
         check(d.arch.empty() || d.arch==head.arch, "architecture conflict");
-        check(!d.tensors.empty(), "empty shard");
         if (parts.size()==1 && !d.meta.count("split.no") && !d.meta.count("split.count") &&
             !d.meta.count("split.tensors.count")) return;
         auto field=[&](const std::string& key) {
@@ -269,7 +291,11 @@ inline void validate_muse(const Directory& d) {
         // Exporters may explicitly store trailing singleton dimensions.
         check(t.cols()==c && t.dims[1]==r && t.dims[2]==1 && t.dims[3]==1,
               "bad shape " + name);
-        check((r == 1) == (t.kind.id == 0) && t.kind.id != 30 && t.kind.id != 6 && t.kind.id != 8, "unexpected weight encoding " + name);
+        // The dense Muse graph only admits this subset even if a directory
+        // is readable by the general audit.
+        const auto id=t.kind.id;
+        const bool matrix=id==12 || id==13 || id==14 || id==21 || id==23;
+        check(r==1 ? id==0 : matrix, "unexpected weight encoding " + name);
     };
     shape("token_embd.weight",N,VOC);
     shape("output_norm.weight",N);

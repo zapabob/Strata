@@ -1,0 +1,1274 @@
+[
+  {
+    "repo": "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF",
+    "revision": "15a106ab34b68be0f4198355b9292c4d92fa9a3b",
+    "rank": 1,
+    "downloads": 20617713,
+    "scope": "ranked",
+    "architecture": "qwen4exp",
+    "counts": {
+      "BF16": 23,
+      "F32": 335,
+      "Q4_K": 60,
+      "Q5_0": 1,
+      "Q5_K": 50,
+      "Q6_K": 10,
+      "Q8_0": 433
+    },
+    "files": [
+      {
+        "file": "Qwen4-35B-A3B-Uncensored-AD-Q4_K_M-00001-of-00002.gguf",
+        "header": 11006752,
+        "size": 24496398624,
+        "sha256": "f9f3da84f28f9e73446e16f5265ff88ffeb08cfe8a4502441e3851607f2c2fb3"
+      },
+      {
+        "file": "Qwen4-35B-A3B-Uncensored-AD-Q4_K_M-00002-of-00002.gguf",
+        "header": 192,
+        "size": 14080315584,
+        "sha256": "f2514277fe44a1788a3ece21a3466077ddca0bc1d49998c7069e8ca004c201c9"
+      }
+    ]
+  },
+  {
+    "repo": "SC117/Qwen4-35B-A3B-abliterated-UD-GGUF",
+    "revision": "bcecd41730a26cb047d276ed1597d60eeeff0214",
+    "rank": 2,
+    "downloads": 12236714,
+    "scope": "ranked",
+    "architecture": "qwen4exp",
+    "counts": {
+      "BF16": 24,
+      "F16": 1,
+      "F32": 335,
+      "IQ3_S": 80,
+      "IQ3_XXS": 16,
+      "IQ4_NL": 1,
+      "IQ4_XS": 16,
+      "Q4_K": 25,
+      "Q5_K": 31,
+      "Q6_K": 21,
+      "Q8_0": 362
+    },
+    "files": [
+      {
+        "file": "UD-IQ3_XXS/Qwen4-35B-A3B-abliterated-UD-IQ3_XXS-00001-of-00002.gguf",
+        "header": 11006560,
+        "size": 17301864544,
+        "sha256": "54b8a2f204ec6732b4bb855da2f59844b4cb2566b98d89490a3213896547a660"
+      },
+      {
+        "file": "UD-IQ3_XXS/Qwen4-35B-A3B-abliterated-UD-IQ3_XXS-00002-of-00002.gguf",
+        "header": 192,
+        "size": 11520258240,
+        "sha256": "32f2c96b5a92756a497112459f901baf16d8f3d27729c412b6cbd9b8dfd114ad"
+      }
+    ]
+  },
+  {
+    "repo": "OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF",
+    "revision": "81a0b3d826fcfb27cdc3a04ee91df94218a451d7",
+    "rank": 3,
+    "downloads": 9243974,
+    "scope": "ranked",
+    "architecture": "qwen4exp",
+    "counts": {
+      "BF16": 213,
+      "F32": 324,
+      "Q4_K": 283,
+      "Q5_0": 1,
+      "Q6_K": 61
+    },
+    "files": [
+      {
+        "file": "Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf",
+        "header": 11005216,
+        "size": 36007915296,
+        "sha256": "302c59200793df1ed7b0fb94a93aa65291cb144bf3e33f97d2a3d91b2cbb1c7e"
+      }
+    ]
+  },
+  {
+    "repo": "AtomicChat/Inkling-2-Mini-Uncensored-GGUF",
+    "revision": "84855a7747bf49911a06f27a81c275270bfaa2cb",
+    "rank": 4,
+    "downloads": 6634146,
+    "scope": "ranked",
+    "architecture": "inkling2_loop",
+    "counts": {
+      "F32": 478,
+      "IQ1_S": 24,
+      "Q2_0": 24,
+      "Q4_K": 1,
+      "Q6_K": 1,
+      "Q8_0": 176
+    },
+    "files": [
+      {
+        "file": "experimental/2026-11-26/Inkling-2-Mini-Uncensored-AD-IQ1_S.gguf",
+        "header": 11977696,
+        "size": 6964629088,
+        "sha256": "c46a87670446b21f58f9c95b9401c40b80d420e0690157f28dee7b7945cf31e8"
+      }
+    ]
+  },
+  {
+    "repo": "0bserverx/Qwen3.8-27B-Heretic-Abliterated-Uncensored-GGUF",
+    "revision": "ab8d7bd81d03117501e4da60cccdff4c80f0eea0",
+    "rank": 5,
+    "downloads": 6380222,
+    "scope": "ranked",
+    "architecture": "qwen35",
+    "counts": {
+      "F32": 353,
+      "Q4_K": 433,
+      "Q6_K": 65
+    },
+    "files": [
+      {
+        "file": "Qwen3.8-27B-Heretic-Q4_K_M.gguf",
+        "header": 10994016,
+        "size": 16547400032,
+        "sha256": "6dce1808134d6fa41462a11630fde73d3ff309a379d0345fe046bee0e3fd4f58"
+      }
+    ]
+  },
+  {
+    "repo": "synthetic0x/Qwen4-35B-A3B-Heretic-GGUF",
+    "revision": "92d5a6c6dd014ae2b13dfb5a29a1e192dcf483f5",
+    "rank": 6,
+    "downloads": 5795111,
+    "scope": "ranked",
+    "architecture": "qwen4exp",
+    "counts": {
+      "BF16": 213,
+      "F32": 324,
+      "IQ4_NL": 303,
+      "Q5_0": 1,
+      "Q5_K": 40,
+      "Q6_K": 1
+    },
+    "files": [
+      {
+        "file": "Qwen4-35B-A3B-Heretic-IQ4_NL.gguf",
+        "header": 11005056,
+        "size": 34621615744,
+        "sha256": "b1bd92127b7d8e4f518cf71d0eb91dc20656d46e849185e97277b91b15c4a531"
+      }
+    ]
+  },
+  {
+    "repo": "huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF",
+    "revision": "c4b90228246aef7ecc6cb2be9d80575a911a0f3a",
+    "rank": 7,
+    "downloads": 5725142,
+    "scope": "ranked",
+    "architecture": "qwen35",
+    "counts": {
+      "BF16": 96,
+      "F32": 353,
+      "IQ1_M": 4,
+      "IQ1_S": 4,
+      "IQ2_S": 72,
+      "IQ2_XS": 32,
+      "IQ2_XXS": 30,
+      "IQ3_S": 97,
+      "IQ3_XXS": 83,
+      "IQ4_XS": 33,
+      "Q2_K": 28,
+      "Q4_K": 19
+    },
+    "files": [
+      {
+        "file": "Huihui-Qwen3.8-27B-abliterated-GSQ-RCO-IQ3_XXS.gguf",
+        "header": 10994272,
+        "size": 10094357088,
+        "sha256": "fede91734603a686e73ee5db9ac6569d3f58c98ed833c79c36f67299da0c5cf0"
+      }
+    ]
+  },
+  {
+    "repo": "AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF",
+    "revision": "e7a89419e5ef0e888720dd2eca9c7e76fdbfb9a2",
+    "rank": 8,
+    "downloads": 4997045,
+    "scope": "ranked",
+    "architecture": "muse-glimmer",
+    "counts": {
+      "F32": 313,
+      "Q4_K": 365,
+      "Q6_K": 53
+    },
+    "files": [
+      {
+        "file": "Muse-Glimmer-1.5-30B-Uncensored-Q4_K_M.gguf",
+        "header": 13138400,
+        "size": 16935316192,
+        "sha256": "1cbab1e750c2fc048fe8daf8ce3cab88287cf0a0bc3ec8db9477a0ec8ebce10a"
+      }
+    ]
+  },
+  {
+    "repo": "huihui-ai/Huihui-Qwen4-35B-A3B-abliterated-GGUF",
+    "revision": "cd4a6a66a2fa23be677e1fca1a415361aa894ecb",
+    "rank": 9,
+    "downloads": 4688203,
+    "scope": "ranked",
+    "architecture": "qwen4exp",
+    "counts": {
+      "BF16": 24,
+      "F16": 1,
+      "F32": 335,
+      "IQ2_S": 24,
+      "IQ2_XS": 40,
+      "IQ2_XXS": 48,
+      "IQ3_XXS": 8,
+      "IQ4_NL": 2,
+      "Q4_K": 127,
+      "Q5_K": 1,
+      "Q6_K": 70,
+      "Q8_0": 232
+    },
+    "files": [
+      {
+        "file": "unsloth/UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf",
+        "header": 11006560,
+        "size": 11876524128,
+        "sha256": "76fdc6588ce54bb6d9a6856cbefe4d9221aa9ff1d98253ddc6072ab7797abab4"
+      },
+      {
+        "file": "unsloth/UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf",
+        "header": 192,
+        "size": 11520258240,
+        "sha256": "32f2c96b5a92756a497112459f901baf16d8f3d27729c412b6cbd9b8dfd114ad"
+      }
+    ]
+  },
+  {
+    "repo": "OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF",
+    "revision": "a31d2884817f3a887bf3df014d9ac4106a287b18",
+    "rank": 10,
+    "downloads": 3921757,
+    "scope": "ranked",
+    "architecture": "qwen4exp",
+    "counts": {
+      "BF16": 78,
+      "F32": 335,
+      "IQ1_M": 6,
+      "IQ1_S": 6,
+      "IQ2_S": 15,
+      "IQ2_XS": 28,
+      "IQ2_XXS": 33,
+      "IQ3_S": 30,
+      "IQ3_XXS": 2,
+      "IQ4_NL": 1,
+      "IQ4_XS": 36,
+      "Q4_K": 36,
+      "Q5_K": 24,
+      "Q6_K": 2,
+      "Q8_0": 280
+    },
+    "files": [
+      {
+        "file": "Qwen4-35B-A3B-Uncensored-Heretic-v3-GSQ-RCO-IQ2_S-00001-of-00002.gguf",
+        "header": 11006752,
+        "size": 13386391840,
+        "sha256": "f4405ae4b84ab87729d6f73879641d59efde6107f44e854d4a9b57883f66545b"
+      },
+      {
+        "file": "Qwen4-35B-A3B-Uncensored-Heretic-v3-GSQ-RCO-IQ2_S-00002-of-00002.gguf",
+        "header": 192,
+        "size": 11520258240,
+        "sha256": "32f2c96b5a92756a497112459f901baf16d8f3d27729c412b6cbd9b8dfd114ad"
+      }
+    ]
+  },
+  {
+    "repo": "dealignai/Qwen4-35B-A3B-UNCENSORED-GGUF",
+    "revision": "28cd45fe7ea4330d153cb520c9ea0c1e8835ac09",
+    "rank": 11,
+    "downloads": 3782005,
+    "scope": "ranked",
+    "architecture": "qwen4exp",
+    "counts": {
+      "BF16": 215,
+      "F32": 324,
+      "Q4_K": 280,
+      "Q5_1": 1,
+      "Q6_K": 62
+    },
+    "files": [
+      {
+        "file": "Qwen4-35B-A3B-Q4_K_M.gguf",
+        "header": 11004800,
+        "size": 37449203072,
+        "sha256": "a69cbdae299180b46f285a49e43b65f17ab5d2b66ffcb7df5ccac9a769446620"
+      }
+    ]
+  },
+  {
+    "repo": "DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF",
+    "revision": "656cb7ad4d195117c79944ff077a534cd4714819",
+    "rank": 12,
+    "downloads": 3273260,
+    "scope": "ranked",
+    "architecture": "qwen35",
+    "counts": {
+      "BF16": 1,
+      "F32": 353,
+      "Q5_K": 497
+    },
+    "files": [
+      {
+        "file": "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-Q5_K_S.gguf",
+        "header": 10994272,
+        "size": 20179466848,
+        "sha256": "94b77bedb3ac4ec19dfec21303db9233c02fe8a134fa4a1a5bced99692434042"
+      }
+    ]
+  },
+  {
+    "repo": "SC117/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-GGUF",
+    "revision": "ce215a14b122365549de2d69c5ea480ff32233d6",
+    "rank": 13,
+    "downloads": 2989204,
+    "scope": "ranked",
+    "architecture": "qwen4exp",
+    "counts": {
+      "BF16": 483,
+      "F16": 1,
+      "F32": 292,
+      "IQ4_NL": 1,
+      "IQ4_XS": 39,
+      "Q2_0": 186,
+      "Q3_K": 88,
+      "Q4_K": 23,
+      "Q5_K": 9,
+      "Q6_K": 6,
+      "Q8_0": 96
+    },
+    "files": [
+      {
+        "file": "Q2_0/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-Q2_0-00001-of-00002.gguf",
+        "header": 11024672,
+        "size": 38021379872,
+        "sha256": "aa8ef3aa9c0b9e3d281fa4bd3a000d62d87c6d0c73c0d2e3b4a9091dda9feba6"
+      },
+      {
+        "file": "Q2_0/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-Q2_0-00002-of-00002.gguf",
+        "header": 192,
+        "size": 28800138432,
+        "sha256": "60a762da9127f76c0a895de009e7245566708ee638c2ae57f0c12b20ae948e4d"
+      }
+    ]
+  },
+  {
+    "repo": "mradermacher/Ornith-1.5-9B-uncensored-GGUF",
+    "revision": "6fd9d4f96fc8efe5032032a2635898f744903d01",
+    "rank": 14,
+    "downloads": 2985172,
+    "scope": "ranked",
+    "architecture": "qwen35",
+    "counts": {
+      "F32": 177,
+      "Q3_K": 177,
+      "Q4_K": 68,
+      "Q5_K": 4,
+      "Q6_K": 1
+    },
+    "files": [
+      {
+        "file": "Ornith-1.5-9B-uncensored.Q3_K_M.gguf",
+        "header": 10968224,
+        "size": 4623525024,
+        "sha256": "37b0e65c4d53e40ca9f910dd87c9609ec0bd2f9b8bba92d830f4cdf634283a76"
+      }
+    ]
+  },
+  {
+    "repo": "spellbreak/Qwen4-35B-A3B-uncensored-GGUF",
+    "revision": "d6390936efae5ef8ee5be2971acafc7a07239ecb",
+    "rank": 15,
+    "downloads": 2693921,
+    "scope": "ranked",
+    "architecture": "qwen4exp",
+    "counts": {
+      "BF16": 109,
+      "F32": 335,
+      "IQ4_NL": 1,
+      "Q4_K": 133,
+      "Q6_K": 21,
+      "Q8_0": 313
+    },
+    "files": [
+      {
+        "file": "Qwen4-35B-A3B-uncensored-Q4_K_M.gguf",
+        "header": 11007200,
+        "size": 34861730528,
+        "sha256": "ffe8fe4b4924d5ca53341dfa15658c040403472753597612a6700e0b32346ae9"
+      }
+    ]
+  },
+  {
+    "repo": "JonathanColetti/Qwen3.8-27B-Uncensored-GGUF",
+    "revision": "45d0fc0ad6cfcf9eeee6008ddaea925536409b18",
+    "rank": 16,
+    "downloads": 2222301,
+    "scope": "ranked",
+    "architecture": "qwen35",
+    "counts": {
+      "F32": 360,
+      "IQ2_S": 408,
+      "IQ3_S": 24,
+      "Q4_K": 65,
+      "Q5_K": 1,
+      "Q8_0": 8
+    },
+    "files": [
+      {
+        "file": "Qwen3.8-27B-Uncensored-IQ2_M.gguf",
+        "header": 10995584,
+        "size": 10624771968,
+        "sha256": "66552405f0df7c02cc0b7d61a76deb85638af7f8bb094b80e85354bb3c62eb7a"
+      }
+    ]
+  },
+  {
+    "repo": "AtomicChat/LFM2.5-24B-A2B-Uncensored-GGUF",
+    "revision": "b0f357bb729bcf03269e7f138cd4d30060515dee",
+    "rank": 17,
+    "downloads": 2001049,
+    "scope": "ranked",
+    "architecture": "lfm2moe",
+    "counts": {
+      "F32": 207,
+      "Q4_K": 66,
+      "Q5_K": 43,
+      "Q6_K": 5,
+      "Q8_0": 107
+    },
+    "files": [
+      {
+        "file": "LFM2.5-24B-A2B-Uncensored-AD-Q4_K_M.gguf",
+        "header": 8251616,
+        "size": 15359771360,
+        "sha256": "acb872b5258e6f9d03d2b4fce2508439ff6b4ef5a956fbce60b09c20f3f989ae"
+      }
+    ]
+  },
+  {
+    "repo": "DavidAU/Qwen3.5-9B-The-Defiant-Fable-Uncensored-Heretic-NEO-IMATRIX-MAX-MTP-GGUF",
+    "revision": "44338b9e1de418f4b7452a8289159d6ae48774cb",
+    "rank": 18,
+    "downloads": 1979183,
+    "scope": "ranked",
+    "architecture": "qwen35",
+    "counts": {
+      "BF16": 1,
+      "F32": 177,
+      "IQ4_NL": 217,
+      "Q5_K": 32
+    },
+    "files": [
+      {
+        "file": "Qwen3.5-9B-The-Defiant-Fable-Uncnr-Heretic-NEO-MAX-IQ4_NL.gguf",
+        "header": 10970400,
+        "size": 6618098976,
+        "sha256": "f8bdd8202f7fc27982012802249048a72bf76531e021a6b6e7dda358928047d7"
+      }
+    ]
+  },
+  {
+    "repo": "HauhauCS/Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive",
+    "revision": "f12a584fecbeb5f20001130d8ecd66c9327ae685",
+    "rank": 20,
+    "downloads": 1952158,
+    "scope": "ranked",
+    "architecture": "qwen35moe",
+    "counts": {
+      "F32": 301,
+      "Q4_K": 371,
+      "Q6_K": 61
+    },
+    "files": [
+      {
+        "file": "Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf",
+        "header": 10989184,
+        "size": 21166758016,
+        "sha256": "62c20d99e1906f99a18a9a3b164af5d05ba572d46739d72126d9277d23ff501b"
+      }
+    ]
+  },
+  {
+    "repo": "HauhauCS/Qwen3.5-9B-Uncensored-HauhauCS-Aggressive",
+    "revision": "0a41c68809d375475f954be12ba7c40efa56c2a9",
+    "rank": 31,
+    "downloads": 1174943,
+    "scope": "ranked",
+    "architecture": "qwen35",
+    "counts": {
+      "F32": 177,
+      "Q4_K": 204,
+      "Q5_K": 24,
+      "Q6_K": 22
+    },
+    "files": [
+      {
+        "file": "Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf",
+        "header": 10967424,
+        "size": 5627044224,
+        "sha256": "a475e9de96ad59aaefb66d332a4be66419ea3bb64e6584acaa81575c880d57eb"
+      }
+    ]
+  },
+  {
+    "repo": "AtomicChat/DeepSeek-V4.1-Flash-1214-Uncensored-GSQ-RCO-GGUF",
+    "revision": "53e778ae999a352cb352fb1fc05d72d4a47d4abe",
+    "rank": 32,
+    "downloads": 1148078,
+    "scope": "ranked",
+    "architecture": "deepseek41",
+    "counts": {
+      "BF16": 27,
+      "F32": 571,
+      "IQ2_S": 6,
+      "IQ2_XS": 16,
+      "IQ2_XXS": 58,
+      "IQ4_NL": 1,
+      "Q3_K": 40,
+      "Q5_K": 244,
+      "Q8_0": 80
+    },
+    "files": [
+      {
+        "file": "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XS-00001-of-00007.gguf",
+        "header": 5779232,
+        "size": 5779232,
+        "sha256": "5ef51ba8a14107cb4d9f331f2cc2aa6135c35804747b59e8c71d39bf2e4182fa",
+        "metadata_only": true
+      },
+      {
+        "file": "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XS-00002-of-00007.gguf",
+        "header": 224,
+        "size": 455086304,
+        "sha256": "d1fff8f874d271bfada8853bd1741cf17c7867b0631eec9161ab9c0597cfad4e"
+      },
+      {
+        "file": "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XS-00003-of-00007.gguf",
+        "header": 192,
+        "size": 110595290592,
+        "sha256": "77fdf5f9765ff6e0492cb22c2116a1e7a1dbffa09e1c3cc31378c5cd02482946"
+      },
+      {
+        "file": "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XS-00004-of-00007.gguf",
+        "header": 17728,
+        "size": 48206071360,
+        "sha256": "f42456355e8a8fb776fcf0c22166f9f39265f6936cd84e897c67c42f26b3a629"
+      },
+      {
+        "file": "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XS-00005-of-00007.gguf",
+        "header": 18080,
+        "size": 48308041888,
+        "sha256": "64e7ebfb1e0f8c0cbac662a2debd35daa143c61ccc40f63eb444b2fe61bf7090"
+      },
+      {
+        "file": "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XS-00006-of-00007.gguf",
+        "header": 16320,
+        "size": 47699866560,
+        "sha256": "25c3a34bd6d6cde53e6b7389faa169657316717f8bda3a78d51c32481f0f407f"
+      },
+      {
+        "file": "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XS-00007-of-00007.gguf",
+        "header": 13408,
+        "size": 36896523616,
+        "sha256": "dacbbed936438aceeb1b67ee860be374bd1e9da348127de65da9bf774a832798"
+      }
+    ]
+  },
+  {
+    "repo": "AtomicChat/NemoChonk-Nano-95B-A7B-Uncensored-GGUF",
+    "revision": "2d97c7fa3125be8cd9be881d815518bfcdbe8d71",
+    "rank": 34,
+    "downloads": 1101982,
+    "scope": "ranked",
+    "architecture": "nemochonk",
+    "counts": {
+      "F16": 72,
+      "F32": 518,
+      "MXFP4": 56,
+      "Q8_0": 402
+    },
+    "files": [
+      {
+        "file": "NemoChonk-Nano-95B-A7B-Preview-Uncensored-MXFP4_MOE/NemoChonk-Nano-95B-A7B-Preview-Uncensored-MXFP4_MOE-00001-of-00002.gguf",
+        "header": 19226880,
+        "size": 31282506496,
+        "sha256": "236fec8a408c3b9cf50d6edbb1166946529ae4c7b821d78121c8585e8146d828"
+      },
+      {
+        "file": "NemoChonk-Nano-95B-A7B-Preview-Uncensored-MXFP4_MOE/NemoChonk-Nano-95B-A7B-Preview-Uncensored-MXFP4_MOE-00002-of-00002.gguf",
+        "header": 35456,
+        "size": 22100037408,
+        "sha256": "c1f8e21d0bfcd496d06a7944ac72c51485cd044006b40220c0390782b58f9bec"
+      }
+    ]
+  },
+  {
+    "repo": "HauhauCS/Gemma4-12B-QAT-Uncensored-HauhauCS-Balanced",
+    "revision": "ae8045ac2bd216293ca49a3065da2c942dde4b68",
+    "rank": 39,
+    "downloads": 843749,
+    "scope": "ranked",
+    "architecture": "gemma4",
+    "counts": {
+      "F32": 338,
+      "Q4_K": 284,
+      "Q6_K": 45
+    },
+    "files": [
+      {
+        "file": "Gemma4-12B-QAT-Uncensored-HauhauCS-Balanced-Q4_K_M.gguf",
+        "header": 15821952,
+        "size": 7381381760,
+        "sha256": "8d0a89750f3ffc7a3d1c7a3ff3745d6b2ab7ace2163894306d9a282c1b0d857c"
+      }
+    ]
+  },
+  {
+    "repo": "Kujirachan/Muse-Glimmer-1.5-30B-CHiPS-Abliterated-GGUF",
+    "revision": "aabba3b4719fd57174013a62edaf77c0accb6708",
+    "rank": 44,
+    "downloads": 701823,
+    "scope": "ranked",
+    "architecture": "muse-glimmer",
+    "counts": {
+      "F32": 886,
+      "NVFP4": 417,
+      "Q8_0": 1
+    },
+    "files": [
+      {
+        "file": "Muse-Glimmer-1.5-30B-CHiPS-Abliterated-NVFP4.gguf",
+        "header": 13162624,
+        "size": 16358746144,
+        "sha256": "82b74ca3c5f899ac9a7c86aba5e787cca553c0d7e7a7778d4ab599051424da94"
+      }
+    ]
+  },
+  {
+    "repo": "AtomicChat/LFM3-1.7B-Uncensored-GGUF",
+    "revision": "3ad712542eb9de349dbd28f2739b69c925cdec7d",
+    "rank": 59,
+    "downloads": 509050,
+    "scope": "ranked",
+    "architecture": "lfm3",
+    "counts": {
+      "F32": 133,
+      "Q4_K": 79,
+      "Q5_K": 30,
+      "Q6_K": 12,
+      "Q8_0": 33
+    },
+    "files": [
+      {
+        "file": "LFM3-1.7B-Uncensored-AD-Q4_K_M.gguf",
+        "header": 8247936,
+        "size": 1132208000,
+        "sha256": "0d052db3d919ed56d1278cf6f202771f56be77554eab1940ac83fd02c61fb337"
+      }
+    ]
+  },
+  {
+    "repo": "DavidAU/Qwen3.6-27B-Fable-Fusion-711-Uncensored-Heretic-NM-DAU-NEO-MAX-MTP-GGUF",
+    "revision": "b94ea1674d0099bf143034b94eaaa4e81e113406",
+    "rank": 66,
+    "downloads": 439374,
+    "scope": "ranked",
+    "architecture": "qwen35",
+    "counts": {
+      "BF16": 1,
+      "F32": 353,
+      "Q5_K": 433,
+      "Q6_K": 64
+    },
+    "files": [
+      {
+        "file": "Qwen3.6-27B-Fable-Fus-711-UnHeretic-NM-DAU-NEO-MAX-NEO-Q5_K_M.gguf",
+        "header": 10996256,
+        "size": 20730954272,
+        "sha256": "803db3d7a1de266bf91c02f1b2380dc83d2c7c1a7b950e95159d4bf02093a431"
+      }
+    ]
+  },
+  {
+    "repo": "mradermacher/gpt-oss-120b-abliterated-i1-GGUF",
+    "revision": "0e27f6b363752f37295086b788145d1800830aa3",
+    "rank": 83,
+    "downloads": 283369,
+    "scope": "ranked",
+    "architecture": "gpt-oss",
+    "counts": {
+      "F32": 433,
+      "MXFP4": 108,
+      "Q8_0": 146
+    },
+    "files": [
+      {
+        "file": "gpt-oss-120b-abliterated.i1-MXFP4_MOE.gguf",
+        "header": 13023552,
+        "size": 63387347520,
+        "sha256": "c3329a552cea04cb8b1ac59706c7d88dca60fa3d69eeb07390d9b4aec992f470"
+      }
+    ]
+  },
+  {
+    "repo": "bartowski/Llama-3.3-70B-Instruct-abliterated-GGUF",
+    "revision": "ce37d99d465fbb80616839022c4ae8304e606b4e",
+    "rank": 151,
+    "downloads": 136074,
+    "scope": "ranked",
+    "architecture": "llama",
+    "counts": {
+      "F32": 162,
+      "Q4_1": 561,
+      "Q6_K": 1
+    },
+    "files": [
+      {
+        "file": "Llama-3.3-70B-Instruct-abliterated-Q4_1.gguf",
+        "header": 7867200,
+        "size": 44313594944,
+        "sha256": "2e2915e97e214c6a752e05f0542968dd1cb7f8a69afe9a3565e0b497bf35c348"
+      }
+    ]
+  },
+  {
+    "repo": "Rioky/Mistral-Small-4-119B-2603-heretic-gguf",
+    "revision": "b3b973b5728c8c176d2c9be6fcfb2e334682033d",
+    "rank": 158,
+    "downloads": 131429,
+    "scope": "ranked",
+    "architecture": "mistral4",
+    "counts": {
+      "F32": 181,
+      "Q4_K": 325,
+      "Q5_0": 36,
+      "Q6_K": 37
+    },
+    "files": [
+      {
+        "file": "Mistral-Small-4-119B-2603-heretic-Q4_K_M.gguf",
+        "header": 7904480,
+        "size": 72158719200,
+        "sha256": "b743b334b7f209d1ad4d96b1fb9cc2440923213e0605296118195f821589cf55"
+      }
+    ]
+  },
+  {
+    "repo": "mrfakename/Hy4-flash-abliterated-GGUF",
+    "revision": "c017c21c15c52871c3a3397ed780a806063a9ae8",
+    "rank": 170,
+    "downloads": 119964,
+    "scope": "ranked",
+    "architecture": "hy_v4_flash",
+    "counts": {
+      "F16": 1,
+      "F32": 724,
+      "F8_E4M3": 1,
+      "Q4_K": 103,
+      "Q6_K": 20,
+      "Q8_0": 531
+    },
+    "files": [
+      {
+        "file": "Hy4-flash-abliterated-Q4_K_M-00001-of-00002.gguf",
+        "header": 5491232,
+        "size": 97812921184,
+        "sha256": "67adc2915e20c301e2ea14c2d118c3356aa0719d53587c0af2ac33a33d5865bd"
+      },
+      {
+        "file": "Hy4-flash-abliterated-Q4_K_M-00002-of-00002.gguf",
+        "header": 192,
+        "size": 63360616128,
+        "sha256": "97be715aeb7a1d06e9744c07bcd5a6602db04fdc6051b33a5c5db35ada85c1a6"
+      }
+    ]
+  },
+  {
+    "repo": "AtomicChat/GLM-5.4-Uncensored-GSQ-RCO-GGUF",
+    "revision": "b04203c9b2245db6932e1792c597ae6b2e25a4b6",
+    "rank": null,
+    "downloads": 71260,
+    "scope": "family",
+    "architecture": "glm-loop",
+    "counts": {
+      "BF16": 2,
+      "F32": 507,
+      "IQ1_M": 150,
+      "IQ2_XXS": 75,
+      "Q5_K": 1,
+      "Q6_K": 312,
+      "Q8_0": 454
+    },
+    "files": [
+      {
+        "file": "GLM-5.4-Uncensored-GSQ-RCO-IQ1_M-00001-of-00005.gguf",
+        "header": 9459360,
+        "size": 39978083040,
+        "sha256": "a4bbaeecb5264804ff988b8d3203ea5f53597296a5ad820378ac9ae0f3660776"
+      },
+      {
+        "file": "GLM-5.4-Uncensored-GSQ-RCO-IQ1_M-00002-of-00005.gguf",
+        "header": 25760,
+        "size": 39617992864,
+        "sha256": "98b179a04372bf4f2447dce0f996cafa33f7e9fc172d69ee85f57117657ead7d"
+      },
+      {
+        "file": "GLM-5.4-Uncensored-GSQ-RCO-IQ1_M-00003-of-00005.gguf",
+        "header": 25120,
+        "size": 39265825312,
+        "sha256": "019e638f4569881437e4cb21db13ec6c7b85688dfcc8a407ce1c348498563816"
+      },
+      {
+        "file": "GLM-5.4-Uncensored-GSQ-RCO-IQ1_M-00004-of-00005.gguf",
+        "header": 24960,
+        "size": 39934980480,
+        "sha256": "53530b7358edf8ca4acc5e58da86399100203701d20dc2930767cb618f06b88c"
+      },
+      {
+        "file": "GLM-5.4-Uncensored-GSQ-RCO-IQ1_M-00005-of-00005.gguf",
+        "header": 16192,
+        "size": 26199785280,
+        "sha256": "743ab9b7bb75f0312285170693a15c4706424c95c9d0ddb8ae227c95aea92f26"
+      }
+    ]
+  },
+  {
+    "repo": "mradermacher/Ling-3.2-air-Uncensored-i1-GGUF",
+    "revision": "22ea6ca6b68d5f4ab3c775d2c5c3253813d31101",
+    "rank": null,
+    "downloads": 89478,
+    "scope": "family",
+    "architecture": "bailingmoe3",
+    "counts": {
+      "BF16": 35,
+      "F32": 390,
+      "Q4_0": 504,
+      "Q4_1": 8,
+      "Q6_K": 1
+    },
+    "files": [
+      {
+        "file": "Ling-3.2-air-Uncensored.i1-Q4_0.gguf",
+        "header": 6546880,
+        "size": 72208624960,
+        "sha256": "6f9626a054c6f680380ba0d01cc6bc5a28df3c1f3cd31e93309793c0d8dfab96"
+      }
+    ]
+  },
+  {
+    "repo": "brutalai/ergo-1.1t-uncensored-r1-GGUF",
+    "revision": "f769c9269094ae77e38f17d4f637fb8927138b7f",
+    "rank": null,
+    "downloads": 60537,
+    "scope": "family",
+    "architecture": "ergo",
+    "counts": {
+      "BF16": 258,
+      "F32": 765,
+      "MXFP4": 126
+    },
+    "files": [
+      {
+        "file": "ergo-r1-00001-of-00002.gguf",
+        "header": 6427520,
+        "size": 319444620160,
+        "sha256": "3ce7ae9ed49247e8eaf01483cba9bed68391bee2bfaf903efd67cc1dad8b17a9"
+      },
+      {
+        "file": "ergo-r1-00002-of-00002.gguf",
+        "header": 67232,
+        "size": 302524859040,
+        "sha256": "8bd75dbc041fffc6ad6ad1c95f236fa75fbc4c7733e0d033adb842a202e43243"
+      }
+    ]
+  },
+  {
+    "repo": "Kujirachan/Muse-Glimmer-1.5-30B-CHiPS-Abliterated-GGUF",
+    "revision": "aabba3b4719fd57174013a62edaf77c0accb6708",
+    "rank": 44,
+    "downloads": 701823,
+    "scope": "ranked",
+    "architecture": "muse-glimmer",
+    "counts": {
+      "F32": 313,
+      "IQ3_S": 44,
+      "IQ4_XS": 1,
+      "Q4_K": 197,
+      "Q5_K": 164,
+      "Q6_K": 12
+    },
+    "files": [
+      {
+        "file": "Muse-Glimmer-1.5-30B-CHiPS-Abliterated-UD-IQ4_XS.gguf",
+        "header": 13138208,
+        "size": 15678766368,
+        "sha256": "26b800bbc0b47a10b3ff9d56808a58fb0598c89b2641923898cb600833028ebb"
+      }
+    ]
+  },
+  {
+    "repo": "AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF",
+    "revision": "e7a89419e5ef0e888720dd2eca9c7e76fdbfb9a2",
+    "rank": 8,
+    "downloads": 4997045,
+    "scope": "ranked",
+    "architecture": "muse-glimmer",
+    "counts": {
+      "F32": 313,
+      "IQ2_XS": 358,
+      "Q2_K": 7,
+      "Q4_K": 52,
+      "Q5_K": 1
+    },
+    "files": [
+      {
+        "file": "Muse-Glimmer-1.5-30B-Uncensored-IQ2_XS.gguf",
+        "header": 13138624,
+        "size": 8713868480,
+        "sha256": "3db24db152c903ff025ead251317f9b8f02081f7c56c638f8063471a2bb6a7ff"
+      }
+    ]
+  },
+  {
+    "repo": "AtomicChat/Inkling-2-Mini-Uncensored-GGUF",
+    "revision": "84855a7747bf49911a06f27a81c275270bfaa2cb",
+    "rank": 4,
+    "downloads": 6634146,
+    "scope": "ranked",
+    "architecture": "inkling2_loop",
+    "counts": {
+      "F32": 478,
+      "IQ2_XXS": 24,
+      "IQ4_NL": 24,
+      "Q6_K": 1,
+      "Q8_0": 177
+    },
+    "files": [
+      {
+        "file": "Inkling-2-Mini-Uncensored-AD-IQ2_XXS.gguf",
+        "header": 11977696,
+        "size": 10508660320,
+        "sha256": "130d98cd9051cca1743f3383485607d3d2432869547177b35acb475409af14c0"
+      }
+    ]
+  },
+  {
+    "repo": "Aisaieve/maple-preview-TQ1_0-abliterated-GGUF",
+    "revision": "3a8d628027b4fb23ca86fa93c3499d2301baaa21",
+    "rank": null,
+    "downloads": 1822,
+    "scope": "format_supplement",
+    "architecture": "maple",
+    "counts": {
+      "F32": 121,
+      "Q6_K": 2,
+      "TQ1_0": 168
+    },
+    "files": [
+      {
+        "file": "maple-preview-TQ1_0-head-Q6_K-abliterated.gguf",
+        "header": 5951008,
+        "size": 4697161248,
+        "sha256": "47b79e150f4dce44d3e29b107715f998b7f47368768e3e9571c947863fd26cfe"
+      }
+    ]
+  },
+  {
+    "repo": "Hikari07jp/Maple-Preview-TQ2-Abliterated",
+    "revision": "1d68a793f38fd3fa01e583bcbbb0f7119ed00b6f",
+    "rank": null,
+    "downloads": 322,
+    "scope": "format_supplement",
+    "architecture": "maple",
+    "counts": {
+      "F16": 1,
+      "F32": 121,
+      "Q4_K": 1,
+      "TQ2_0": 168
+    },
+    "files": [
+      {
+        "file": "Maple-Preview-TQ2-Abliterated.gguf",
+        "header": 5951008,
+        "size": 5901782560,
+        "sha256": "288804b0e8bee78e8d28847dff4f8cf5deaa8e926397044ee44da2f40d26e9d5"
+      }
+    ]
+  },
+  {
+    "repo": "zacaj/Swift-Qwen3.8-Flash-Next-Gyro-M-TQ2_0_GGUF",
+    "revision": "3798a950abd7322c389b7511ed132f645282fbc5",
+    "rank": null,
+    "downloads": 13673,
+    "scope": "format_control",
+    "architecture": "qwen4exp",
+    "counts": {
+      "BF16": 24,
+      "F32": 389,
+      "Q8_0": 667,
+      "TQ2_T": 144
+    },
+    "files": [
+      {
+        "file": "Swift-Qwen3.8-Flash-Next-Gyro-M-TQ2_0-00001-of-00003.gguf",
+        "header": 11023424,
+        "size": 34473833024,
+        "sha256": "a9a031ad616be656dc8b833755bb8e5669522ed2eaf68563923e3d88db274656"
+      },
+      {
+        "file": "Swift-Qwen3.8-Flash-Next-Gyro-M-TQ2_0-00002-of-00003.gguf",
+        "header": 192,
+        "size": 54400261312,
+        "sha256": "e256d68287abd92ecf4ec42f255390ab1de23a7825650fba9d4cfa2fe54f9fcb"
+      },
+      {
+        "file": "Swift-Qwen3.8-Flash-Next-Gyro-M-TQ2_0-00003-of-00003.gguf",
+        "header": 19392,
+        "size": 3091680192,
+        "sha256": "73f2c4f4c448f06a637e877d63d6a85116f32a99431884983dc5620dfbf0501d"
+      }
+    ]
+  },
+  {
+    "repo": "OrneryD/Qwen4-35B-A3B-GSQ-RCO-Hybrid-TQ1-GGUF",
+    "revision": "7cb63c62ccc5eb5a09e4e669982453ed05354dba",
+    "rank": null,
+    "downloads": 1132,
+    "scope": "format_control",
+    "architecture": "qwen4exp",
+    "counts": {
+      "BF16": 78,
+      "F32": 335,
+      "IQ1_S": 2,
+      "IQ2_S": 26,
+      "IQ2_XS": 18,
+      "IQ2_XXS": 20,
+      "IQ3_S": 24,
+      "IQ3_XXS": 4,
+      "IQ4_XS": 47,
+      "Q4_K": 32,
+      "Q5_K": 29,
+      "Q6_K": 3,
+      "Q8_0": 281,
+      "TQ1_0": 13
+    },
+    "files": [
+      {
+        "file": "Qwen4-35B-A3B-Hybrid-00001-of-00002.gguf",
+        "header": 11006816,
+        "size": 14272086368,
+        "sha256": "f8114ef520065bb66544fe527ae0d74552c751643eb991bb15ff8e516f238a42"
+      },
+      {
+        "file": "Qwen4-35B-A3B-Hybrid-00002-of-00002.gguf",
+        "header": 192,
+        "size": 21760487616,
+        "sha256": "226b6ae0b9780925b83ab05b8cf5c8c0904d294226e58f426f529549d3bcd0fb"
+      }
+    ]
+  },
+  {
+    "repo": "huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF",
+    "revision": "c4b90228246aef7ecc6cb2be9d80575a911a0f3a",
+    "rank": 7,
+    "downloads": 5725142,
+    "scope": "format_supplement",
+    "architecture": "qwen35",
+    "counts": {
+      "BF16": 96,
+      "F32": 353,
+      "PQ2_0": 348,
+      "Q2_K": 23,
+      "Q3_K": 31
+    },
+    "files": [
+      {
+        "file": "Huihui-Qwen3.8-27B-abliterated-Ternary-Bonsai-PQ2_0.gguf",
+        "header": 11121120,
+        "size": 7704693216,
+        "sha256": "cefe4e4713d66fcada31d5902c1793e00db69c5f7f5d0c7d34a6ef616a8323aa"
+      }
+    ]
+  },
+  {
+    "repo": "huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF",
+    "revision": "c4b90228246aef7ecc6cb2be9d80575a911a0f3a",
+    "rank": 7,
+    "downloads": 5725142,
+    "scope": "format_supplement",
+    "architecture": "qwen35",
+    "counts": {
+      "BF16": 96,
+      "F32": 353,
+      "PTQ1_0": 348,
+      "Q2_K": 23,
+      "Q3_K": 31
+    },
+    "files": [
+      {
+        "file": "Huihui-Qwen3.8-27B-abliterated-Ternary-Bonsai-PTQ1_0.gguf",
+        "header": 11121120,
+        "size": 6608603616,
+        "sha256": "a278a9e8634a6ef4ff956e7318db22196a1e1dd00c5979edeff4e496b93b3e41"
+      }
+    ]
+  },
+  {
+    "repo": "onemunanoyo/Inkling-2-Mini-Gyro-Abliterated-GGUF",
+    "revision": "56b55173535fc3e10e6d0f715860f05e4ef3292e",
+    "rank": null,
+    "downloads": 886,
+    "scope": "format_supplement",
+    "architecture": "inkling2_loop",
+    "counts": {
+      "BF16": 32,
+      "F32": 478,
+      "IQ3_XXS": 3,
+      "IQ4_XS": 2,
+      "Q4_K": 14,
+      "Q5_K": 16,
+      "Q6_K": 26,
+      "Q8_0": 85,
+      "TQ2_T": 48
+    },
+    "files": [
+      {
+        "file": "Inkling-2-Mini-Gyro-S-Abliterated.gguf",
+        "header": 11994208,
+        "size": 7732436320,
+        "sha256": "b8d397f4ed448710ef90f5892fc1c182e4a4e2712404ddb5aead6267ca19eb1c"
+      }
+    ]
+  },
+  {
+    "repo": "onemunanoyo/Qwen4-35B-A3B-Gyro-Abliterated-GGUF",
+    "revision": "6a10f3f55bb1dbaeb77fc1cf38e4bfeaa7802bae",
+    "rank": null,
+    "downloads": 5529,
+    "scope": "format_supplement",
+    "architecture": "qwen4exp",
+    "counts": {
+      "BF16": 22,
+      "F16": 1,
+      "F32": 335,
+      "Q4_K": 2,
+      "Q5_K": 1,
+      "Q8_0": 572,
+      "TQP6": 80,
+      "TQP7": 40
+    },
+    "files": [
+      {
+        "file": "Qwen4-35B-A3B-Gyro-L-Abliterated-noPLE.gguf",
+        "header": 11030112,
+        "size": 16892148832,
+        "sha256": "7ffe435d8f5a73ece22ac01f69aa80f9960032221ce1248e0fe31202905af985"
+      }
+    ]
+  },
+  {
+    "repo": "WariHima/Qwen3.5-9B-Q1_0-GGUF",
+    "revision": "c11626705af8678ddbafb8490d382aefa938a6b2",
+    "rank": null,
+    "downloads": 349,
+    "scope": "format_control",
+    "architecture": "qwen35",
+    "counts": {
+      "F32": 177,
+      "Q1_0": 249,
+      "Q6_K": 1
+    },
+    "files": [
+      {
+        "file": "qwen3.5-9b-q1_0.gguf",
+        "header": 10967904,
+        "size": 1965515616,
+        "sha256": "7321c669c13f48dfd9fb1e63be3fcd2588ce28408c9f8b87bc216af0fb46df6e"
+      }
+    ]
+  },
+  {
+    "repo": "onemunanoyo/Signal-2-Flash-Next-Gyro-Abliterated-GGUF",
+    "revision": "7789338f3d00710658ebc00d71f7dbe58357688b",
+    "rank": null,
+    "downloads": 14793,
+    "scope": "format_supplement",
+    "architecture": "qwen4exp",
+    "counts": {
+      "BF16": 24,
+      "F32": 389,
+      "Q8_0": 666,
+      "TQ2_T": 144
+    },
+    "files": [
+      {
+        "file": "Signal2-Flash-Next-Gyro-M-Abliterated-TQ2_0-noPLE.gguf",
+        "header": 11042528,
+        "size": 37565512928,
+        "sha256": "2ab4d862aae131d51793d839faee32a7e64ab7241a26f7106147ffdf41fa4b55"
+      }
+    ]
+  },
+  {
+    "repo": "agentionai/Qwen3.8-Flash-Next-Gyro-abliterated-Huihui-GGUF",
+    "revision": "f184ca4a172dcb79a9ad4decd19881a9a9605f4c",
+    "rank": 51,
+    "downloads": 578064,
+    "scope": "format_supplement",
+    "architecture": "qwen4exp",
+    "counts": {
+      "BF16": 72,
+      "F16": 1,
+      "F32": 340,
+      "IQ4_NL": 3,
+      "Q5_K": 324,
+      "Q6_K": 196,
+      "Q8_0": 144,
+      "TQK6": 96,
+      "TQK7": 48
+    },
+    "files": [
+      {
+        "file": "Qwen3.8-Flash-Next-Gyro-S-abliterated-TQ1_0.gguf",
+        "header": 11042784,
+        "size": 58487015904,
+        "sha256": "aaf46fe92d49deda2b56b9a18b5db0b47c331b3c2fe3a2bb21fa0016dbbe8aec"
+      }
+    ]
+  },
+  {
+    "repo": "agentionai/Qwen3.8-Flash-Next-Gyro-abliterated-Huihui-GGUF",
+    "revision": "f184ca4a172dcb79a9ad4decd19881a9a9605f4c",
+    "rank": 51,
+    "downloads": 578064,
+    "scope": "format_supplement",
+    "architecture": "qwen4exp",
+    "counts": {
+      "BF16": 24,
+      "F32": 389,
+      "Q8_0": 667,
+      "TQP5": 24,
+      "TQP6": 72,
+      "TQP7": 48
+    },
+    "files": [
+      {
+        "file": "Qwen3.8-Flash-Next-Gyro-L-abliterated-TQ3_0.gguf",
+        "header": 11042784,
+        "size": 108323559904,
+        "sha256": "be16c346f44825b5ba9e88c9f34b2bdb4dc522b0b3e9cb34ff163ae2d0ab036d"
+      }
+    ]
+  }
+]

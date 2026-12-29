@@ -13,7 +13,10 @@ reference and CUDA 13.5 (sm_86 / sm_120) is a fast mirror. Do not duplicate per-
 Same `StrataGgufQType` dispatch table on CPU and CUDA. GSQ-RCO mixed quant is per-tensor `qtype` only.
 
 The C11 and CUDA paths share the raw codec for the following ten additional formats.
-They need an independent numerical reference for accuracy checks.
+The [independent C++20 audit](../../tests/muse_glimmer/FP64_AUDIT.md) extracts the
+stored values in FP64 and tests CPU, CUDA, half conversion and dot products. Its
+[per-type measurements](../../tests/muse_glimmer/fp64_top_results.csv) cover the
+37 raw formats. Full-model execution requires separate qualification.
 
 | Stored type | Elements per block | Bytes per block |
 |-----------|-------------------:|----------------:|

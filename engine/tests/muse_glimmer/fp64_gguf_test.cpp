@@ -89,6 +89,100 @@ void test_parts() {
     reject([&]{remote(size_t(a.data_start),1);},"declared length");
     std::cout << "PASS split directory and 11 rejected split/remote inputs\n";
 }
+void test_metadata_shard() {
+    std::string s="GGUF";
+    put(s,u32(3)); put(s,u64(0)); put(s,u64(4));
+    name(s,"general.architecture"); put(s,u32(8)); name(s,"deepseek41");
+    name(s,"split.no"); put(s,u32(2)); const auto no=s.size(); put(s,std::uint16_t(0));
+    name(s,"split.count"); put(s,u32(2)); put(s,std::uint16_t(2));
+    name(s,"split.tensors.count"); put(s,u32(5)); put(s,std::int32_t(2));
+    s.resize(size_t(aligned(s.size(),32)),'\0');
+    auto head=read(s), part=read(file());
+    part.meta=head.meta;
+    part.meta["split.no"]=1;
+    validate_parts({head,part});
+    reject([&]{validate_parts({head});},"split.count");
+    reject([&]{read(s+"x");},"empty shard");
+    reject([&]{read(s.substr(0,s.size()-1));},"empty shard");
+    s[no]=1;
+    reject([&]{read(s);},"empty shard");
+    auto empty=part; empty.tensors.clear();
+    reject([&]{validate_parts({head,empty});},"empty shard");
+    std::cout << "PASS metadata-only primary shard and 5 negative cases\n";
+}
+
+void test_extra_formats() {
+    byte b[420]{};
+    auto unit=[&](int scale=0) { std::fill_n(b,420,byte{}); b[scale+1]=60; };
+    auto expect=[&](u32 id, int i, double v) {
+        const auto f=format(id);
+        check(at(f,b,i)==v,std::string("wrong ")+f.name+" at "+std::to_string(i));
+    };
+    unit(); b[2]=1; expect(1,0,1); expect(1,1,0x1p-24);
+    b[3]=124; reject([&]{at(format(1),b,1);},"non-finite");
+    unit(); b[2]=0xf1; expect(2,0,-7); expect(2,16,7);
+    unit(); b[3]=184; b[19]=0xf3; expect(3,15,2.5); expect(3,31,14.5);
+    unit(); b[3]=56; b[7]=128; b[23]=0xf2; expect(7,15,2.5); expect(7,31,31.5);
+    unit(80); b[83]=56; b[15]=0x43; b[79]=0xc0; expect(10,255,7);
+    unit(108); b[103]=0xf0; b[107]=0xc0; b[95]=0xc0;
+    expect(11,255,-31); b[31]=128; expect(11,255,93);
+    unit(); b[6]=1; expect(16,0,-1); expect(16,1,1); expect(16,7,-1);
+    unit(); b[64]=255; b[65]=1; b[73]=240; expect(17,255,166.625);
+    unit(); b[66]=2; expect(18,1,-1); expect(18,7,-1);
+    unit(); expect(19,0,-0.875); b[33]=b[48]=b[49]=255; expect(19,255,13.125);
+    unit(); b[2]=240; expect(20,0,-127); expect(20,16,113);
+    unit(); b[33]=b[73]=255; b[65]=128; b[81]=240; expect(22,255,-166.625);
+    unit(54); b[53]=0xc0; expect(29,0,-0.875);
+    b[31]=b[47]=b[54]=255; b[55]=0x3f; expect(29,255,13.125);
+    unit(52); b[31]=255; b[47]=255; b[51]=255;
+    expect(34,0,-1); expect(34,159,1); expect(34,239,1); expect(34,255,1);
+    unit(64); b[63]=128; expect(35,0,-1); expect(35,255,1);
+    unit(); b[0]=127; b[1]=0xf7; expect(39,0,6); expect(39,16,-6);
+    b[0]=0; b[1]=1; expect(39,0,0x1p-128);
+    b[0]=255; reject([&]{at(format(39),b,0);},"non-finite");
+    unit(); b[0]=1; b[4]=1; b[3]=56; b[35]=0xf7;
+    expect(40,0,0x1p-10); expect(40,55,6); expect(40,63,-6);
+    unit(); b[17]=0xe4; expect(42,60,-1); expect(42,63,2);
+    b[0]=126; b[1]=254; b[2]=129; b[3]=127; b[4]=255;
+    expect(43,0,448); expect(43,1,-448); expect(43,2,-0x1p-9);
+    for (int i : {3,4}) reject([&]{at(format(43),b,i);},"non-finite");
+    for (auto f:types) {
+        check(format(f.id).bytes==f.bytes && f.width && f.bytes, "type geometry");
+        auto t=read(file(f.id,f.width));
+        check(t.tensor("q").bytes==f.bytes && t.tensor("q").blocks==1,"mixed directory");
+    }
+    std::cout << "PASS 19 additional formats and mixed directories for all " << std::size(types) << " types\n";
+}
+
+void test_raw_codecs() {
+    byte b[58]{};
+    b[1]=60; b[2]=0x01; b[17]=0x80;
+    check(at(format(41),b,0)==1 && at(format(41),b,1)==-1 && at(format(41),b,127)==1,
+          "Q1_0 sign order");
+    b[33]=0xe4;
+    check(at(format(142),b,124)==-1 && at(format(142),b,127)==2,"PQ2_0 byte order");
+    std::fill_n(b,58,byte{});
+    b[15]=255; b[23]=255; b[25]=255; b[27]=60;
+    check(at(format(143),b,0)==-1 && at(format(143),b,79)==1 && at(format(143),b,119)==1 &&
+          at(format(143),b,127)==1,"PTQ1_0 lane transitions");
+    // Independent vectors from a whole circular integer, including wraparound.
+    constexpr double known[6][4]={
+        {2.162109375,-0.434814453125,-0.1656494140625,-1.01171875},
+        {-0.55859375,0.5185546875,-1.5546875,1.3037109375},
+        {0.2315673828125,0.69970703125,0.75537109375,1.3037109375},
+        {-0.030792236328125,0.8203125,0.2435302734375,-0.3896484375},
+        {1.375,-0.9140625,0.74951171875,-0.3896484375},
+        {-0.626953125,0.1416015625,-1.8017578125,-0.3896484375},
+    };
+    b[0]=0; b[1]=60;
+    for (int j=0;j<56;++j) b[j+2]=byte(13*j+71);
+    constexpr int positions[]={0,2,64,127};
+    for (u32 k=0;k<6;++k)
+        for (int j=0;j<4;++j)
+            check(at(format(144+k),b,positions[j])==known[k][j],"trellis state or dictionary");
+    std::cout << "PASS 9 additional formats including six raw trellis encodings\n";
+}
+
 void test_weights() {
     byte b[420]{};
     b[0]=1; check(half_scale(b)==0x1p-24,"subnormal");
@@ -138,6 +232,9 @@ int main(int argc,char** argv) try {
     test_header();
     test_parts();
     test_weights();
+    test_metadata_shard();
+    test_extra_formats();
+    test_raw_codecs();
     if (argc==1) return 0;
     if (std::string(argv[1])=="--parts") {
         check(argc>=6 && (argc-3)%3==0 && argc<=3+3*256,
