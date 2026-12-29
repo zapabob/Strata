@@ -29,6 +29,28 @@ prompt attention reads prior tiles from quantized rows and the current tile
 from its inputs, with quadratic total attention work. Whole-process VRAM,
 wall-clock latency and accuracy do not follow from these bounds.
 
+## Selecting an adapter
+
+Use `strata --resident-kv-capabilities` for the policies linked to each
+family. Omit the flag to use the normal engine. The native entry points accept
+one policy per process, for a single committed session of 2,048 to 262,144
+tokens. Unsupported families reject the request before loading a model.
+
+* `strata --family muse-glimmer --glimmer-image --resident-kv rotate256`
+  selects the image-capable 30B engine. The same option works on
+  `strata-glimmer`. The adapter converts 128-dimensional global heads using
+  zero padding and a query rescale. The sliding layers keep their original
+  rotary positions. Select auto or FP16 global KV, no drafter, no QSA sidecar
+  and an automatic prefill chunk or a chunk of up to 128 rows.
+* `strata --family qwen35moe --resident-kv all` requires 256-dimensional
+  attention heads, one GPU, text only and no MTP. Recurrent layers use
+  their own state.
+
+The two adapters disable graph replay and cross-request prefix reuse.
+Their prefetch predicts **pages**, independently of token drafting.
+A speculator would need to restore the page selection, cold history and
+all other layer state on rejection. That combination is disabled.
+
 ## Reproduce
 
 Configure a Release build of `engine` with `STRATA_BUILD_TESTS=ON`. The C17

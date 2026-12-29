@@ -13,7 +13,7 @@ extern "C" {
 enum {
     SR_BLOCK = 16, SR_SINK = 4, SR_SPARSE = 112, SR_LOCAL = 12,
     SR_PAGES = SR_SINK + SR_SPARSE + SR_LOCAL, SR_HOT = SR_PAGES * SR_BLOCK,
-    SR_CAP = 8, SR_DIM = 256, SR_MAX_CONTEXT = 131072, SR_MAX_HEADS = 64,
+    SR_CAP = 8, SR_DIM = 256, SR_MAX_CONTEXT = 262144, SR_MAX_HEADS = 64,
     SR_MAX_GROUP = 16, SR_PROBES = 256
 };
 enum sr_result { SR_OK = 0, SR_SHAPE = 1, SR_RANGE = 2, SR_NONFINITE = 3, SR_STATE = 4 };
@@ -40,7 +40,7 @@ typedef struct sr_selection {
     uint32_t ranked_count, admitted;
 } sr_selection;
 
-/* Validates the fixed 2K..128K profile and computes bytes for one layer.
+/* Validates the fixed 2K..256K profile and computes bytes for one layer.
  * Index includes both bounds and their scales. Metadata and scratch are separate. */
 int sr_plan(sr_geometry shape, sr_memory *out);
 /* Quantize a single row, or bound a contiguous block of 16 rows x 256 floats.

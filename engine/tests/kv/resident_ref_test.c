@@ -10,8 +10,13 @@ int main(void) {
     sr_geometry shape = {2048, 2, 16, SR_DIM};
     sr_memory p;
     CHECK(sr_plan(shape, &p) == SR_OK && p.hot_bytes == 4194304 && p.blocks == 128);
-    shape.context = SR_MAX_CONTEXT;
+    shape.context = 131072;
     CHECK(sr_plan(shape, &p) == SR_OK && p.hot_bytes == 4194304 && p.pinned_bytes == 136314880);
+    shape.context = SR_MAX_CONTEXT;
+    CHECK(sr_plan(shape, &p) == SR_OK && p.hot_bytes == 4194304 && p.pinned_bytes == 272629760);
+    CHECK(p.blocks == 16384 && p.index_bytes == 17039360);
+    sr_geometry widest = {SR_MAX_CONTEXT, SR_MAX_HEADS, SR_MAX_HEADS, SR_DIM};
+    CHECK(sr_plan(widest, &p) == SR_OK && p.pinned_bytes == UINT64_C(8724152320));
     shape.context++;
     CHECK(sr_plan(shape, &p) == SR_RANGE);
     shape.context = 2047;
@@ -73,7 +78,7 @@ int main(void) {
     for (uint32_t n=1; n<=SR_MAX_CONTEXT; n+=17) {
         const uint32_t tail=(n-1)/SR_BLOCK, end=tail >= SR_LOCAL ? tail-SR_LOCAL+1 : 0;
         uint32_t covered=SR_SINK, first=0, count=0;
-        for (uint32_t step=1; step<=32; ++step) {
+        for (uint32_t step=1; step<=SR_MAX_CONTEXT/SR_BLOCK/SR_PROBES; ++step) {
             CHECK(sr_window(n, step, &first, &count) == SR_OK);
             CHECK(count<=SR_PROBES && first>=SR_SINK && first<=covered);
             if (count) CHECK(first+count<=end);

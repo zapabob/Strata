@@ -303,7 +303,7 @@ void sweep(int device,bool window) {
     size_t fixed_bytes=0;
     std::cout<<"gpu,n,repeat,steps,hot,index,arena,pinned,read,write,fetch_pages,index_read,"
                "us_per_step,dense_head0_max_abs,dense_head0_rmse\n";
-    for(int n: {2048,4096,8192,16384,32768,65536,131072}) {
+    for(int n: {2048,4096,8192,16384,32768,65536,131072,int(SR_MAX_CONTEXT)}) {
         fixture::Data data(n,H,D,Q/H,steps,0);
         Floats k(data.k),v(data.v),q(data.q),out(Q*D);
         const sr_geometry cfg{uint32_t(n),H,Q,D};

@@ -91,7 +91,7 @@ __global__ void close_boxes(DeviceData d, const float* k, int first, int start) 
     for (int r = 0; r < B; ++r) {
         const int p = b * B + r;
         float x = p < start ? d.open_k[(h * B + r) * D + i]
-                            : k[((p - start) * d.heads + h) * D + i];
+                            : k[(size_t(p - start) * d.heads + h) * D + i];
         x = checked_input(d, x);
         low = fminf(low, x); high = fmaxf(high, x);
     }
@@ -121,7 +121,8 @@ __global__ void roll_tail(DeviceData d, int old, int tail, unsigned step) {
 __global__ void install_rows(DeviceData d, const float* k, const float* v, int start,
                              int tail, unsigned step, bool warm) {
     const int h = blockIdx.y, i = threadIdx.x, pos = start + blockIdx.x, b = pos / B;
-    const int row = (blockIdx.x * d.heads + h) * D + i;
+    // A full 256K seed at 64 KV heads spans 2^32 elements.
+    const size_t row = (size_t(blockIdx.x) * d.heads + h) * D + i;
     const float x = checked_input(d, k[row]), y = checked_input(d, v[row]);
     __shared__ float a[Warps], z[Warps];
     const float sk = fmaxf(1e-7f, __fdiv_rn(max_abs(x,a),127.f));
@@ -448,7 +449,7 @@ struct ResidentCache::Impl {
         d.norm = a.get<float>(queries * PromptRows * 2);
         // Prompt and decode share a foreground stream and cannot overlap.
         d.tile = d.partial = a.get<float>(std::max(queries * Parts * (D + 2), heads * Tile * 2 * D));
-        // Sorting runs occupy at most (8192/2) keys per KV head. Prediction
+        // Sorting runs occupy at most (16384/2) keys per KV head. Prediction
         // starts after attention and its ready event orders the next use.
         static_assert(SR_MAX_CONTEXT / B / 2 * sizeof(Key) <= Tile * 2 * D * sizeof(float));
         d.runs = reinterpret_cast<Key*>(d.tile);

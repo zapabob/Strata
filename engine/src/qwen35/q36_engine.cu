@@ -6123,7 +6123,7 @@ int strata::qwen35::run(int argc, char** argv) {
         std::puts("strata-q36: --cache-type-k f32|f16 --cache-type-v f32|f16 (default f32)");
         std::puts("            --kv fp32|fp16|int8|fp4 (symmetric; compressed modes require both axes)");
 #ifdef STRATA_RESIDENT_CUDA
-        std::puts("            --resident-kv all|rotate256 (experimental sparse decode, 2048..131072, HD=256)");
+        std::puts("            --resident-kv all|rotate256 (experimental sparse decode, 2048..262144, HD=256)");
         std::puts("            all scores every closed eligible page, rotate256 probes up to 256 per KV head");
         std::puts("            approximate, text only, one session, no graph, no MTP, no cache rollback");
 #endif
@@ -6309,7 +6309,7 @@ int strata::qwen35::run(int argc, char** argv) {
             (kv_explicit && kv_mode != KV_FP16) || (k_explicit && cache_type_k != "f16") ||
             (v_explicit && cache_type_v != "f16")) {
             std::fprintf(stderr,"strata-q36: resident KV requires text, one GPU/session, no MTP, "
-                                "f16 hot rows and context 2048..131072\n");
+                                "f16 hot rows and context 2048..262144\n");
             return 2;
         }
         kv_mode = KV_FP16;

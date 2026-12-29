@@ -39,6 +39,7 @@
 #include "strata/core/volta_forever.hpp"
 #include "strata/core/device_error_exit.hpp"
 #include "strata/core/fast_weight_kv.hpp"
+#include "strata/kv/profile.hpp"
 #if !defined(STRATA_METAL)
 #include "strata/kernels/fast_weight_kv.cuh"
 #endif
@@ -4563,6 +4564,31 @@ void print_compiled_families() {
     if (is_q4_lite_geometry()) std::printf(" q4_lite");
     std::printf("\n");
 }
+#if defined(STRATA_RESIDENT_CUDA) && defined(STRATA_HAVE_QWEN35)
+constexpr bool resident_qwen = true;
+#else
+constexpr bool resident_qwen = false;
+#endif
+#if defined(STRATA_RESIDENT_CUDA) && defined(STRATA_HAVE_MUSE_GLIMMER) && defined(STRATA_HAVE_GLIMMER_SERVE)
+constexpr bool resident_glimmer = true;
+#else
+constexpr bool resident_glimmer = false;
+#endif
+void print_resident_routes() {
+    // Enumerate only the handlers linked into this binary, including the
+    // optional q4_lite selector. A missing adapter is never a silent opt-in.
+    const char* sep = "";
+    auto emit = [&sep](const char* name) {
+        const auto r = strata::kv::route(name,resident_qwen,resident_glimmer);
+        std::printf("%s\"%s\":%s",sep,name,r == strata::kv::Route::None
+                    ? "[]" : "[\"all\",\"rotate256\"]");
+        sep = ",";
+    };
+    std::printf("{");
+    for (const auto& family : compiled_families) emit(family.name);
+    if (is_q4_lite_geometry()) emit("q4_lite");
+    std::puts("}");
+}
 }  // namespace
 
 #if defined(STRATA_USE_HIP) && defined(_WIN32)
@@ -4570,6 +4596,15 @@ static int engine_main(int argc, char** argv) {   // main() is at the end of thi
 #else
 int main(int argc, char** argv) {
 #endif
+    if (argc == 2 && std::strcmp(argv[1],"--resident-kv-capabilities") == 0) {
+        print_resident_routes();
+        return 0;
+    }
+    const auto resident_request = strata::kv::request(argc,argv,resident_qwen,resident_glimmer);
+    if (resident_request.error) {
+        std::fprintf(stderr,"strata: --resident-kv %s\n",resident_request.error);
+        return 2;
+    }
 #if defined(_WIN32) && !defined(STRATA_USE_HIP) && !defined(STRATA_METAL)
     {   // Hakua multi-GPU defaults for unified strata.exe (opt out with STRATA_*=0).
         auto set_default_env = [](const char* name, const char* val) {
@@ -4691,6 +4726,10 @@ int main(int argc, char** argv) {
     {
         const auto fwcfg = strata::core::fast_weight_kv_from_env();
         if (fwcfg.mode != strata::core::FastWeightKvMode::Off) {
+            if (resident_request.selected) {
+                std::fprintf(stderr,"strata: --resident-kv requires fast-weight-kv off\n");
+                return 2;
+            }
             std::fprintf(stderr,
                 "strata: fast-weight-kv mode=%s budget=%uMiB anchors=%u fail_closed_spill=%d\n",
                 strata::core::fast_weight_kv_mode_name(fwcfg.mode),
