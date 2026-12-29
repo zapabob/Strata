@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { saferStart } from '../server/native-resources.mjs';
-import { Q36_CAPABILITY_REVISION, Q36_SUPPORTED_FLAGS, isQwen36Config } from '../server/q36-run-contract.mjs';
+import { Q36_CAPABILITY_REVISION, Q36_SUPPORTED_FLAGS, isQwen36Config, prepareQ36Launch } from '../server/q36-run-contract.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
@@ -26,6 +26,18 @@ test('the capability table matches the flags strata-q36 actually reads', () => {
   assert.equal(Q36_SUPPORTED_FLAGS.has('--conversation-cache-mib'), true);
   assert.equal(Q36_SUPPORTED_FLAGS.has('--private-conversation-cache'), true);
   assert.equal(Q36_CAPABILITY_REVISION, 'q36-typed-kv-1');
+});
+
+test('native resident KV syntax cannot bypass Qwen3.6 launch checks', () => {
+  assert.equal(Q36_SUPPORTED_FLAGS.has('--resident-kv'), true);
+  for (const mode of ['all', 'rotate256']) {
+    for (const userArgs of [['--resident-kv', mode], ['--resident-kv=' + mode]]) {
+      const result = prepareQ36Launch({ args: ['--max-context', '65536', ...userArgs], userArgs });
+      assert.equal(result.ok, false, userArgs.join(' '));
+      assert.equal(result.error.code, 'unsupported_setting');
+      assert.equal(result.argv, undefined);
+    }
+  }
 });
 
 test('Qwen3.6 does not get a resident-budget or shorter-context retry; another family still does', () => {

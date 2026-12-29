@@ -76,9 +76,9 @@ export const Q36_VALUE_FLAGS = new Set([
 export const Q36_SWITCH_FLAGS = new Set([
   '--no-token-graph', '--greedy', '--serve', '--no-graph', '--no-warmup', '--vision', '--batch-mtp', '--private-conversation-cache',
 ]);
-// The native parser also accepts its own KV mode. The app uses verified typed
-// K/V capabilities and cannot forward an unverified generic --kv override.
-export const Q36_SUPPORTED_FLAGS = new Set([...Q36_VALUE_FLAGS, ...Q36_SWITCH_FLAGS, '--kv']);
+// Keep parser recognition separate from launch permission. The generic and
+// resident KV overrides require capabilities that a legacy binary may lack.
+export const Q36_SUPPORTED_FLAGS = new Set([...Q36_VALUE_FLAGS, ...Q36_SWITCH_FLAGS, '--kv', '--resident-kv']);
 
 const PRIVATE_CACHE_FLAGS = new Set(['--prompt-cache', '--conversation-cache-mib']);
 
