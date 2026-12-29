@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {copyFileSync,mkdirSync,mkdtempSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {checkNativeConfig,linkPlan,linkEvidence,geometryProfile,checkFamilySet,checkGeometryGraph,checkGeometryManifest} from '../../../tools/build_hakua_engine.mjs';
+import {crashedCudaObjects,checkResidentRoutes,checkNativeConfig,linkPlan,linkEvidence,geometryProfile,checkFamilySet,checkGeometryGraph,checkGeometryManifest} from '../../../tools/build_hakua_engine.mjs';
 import {sha256} from '../scripts/release-integrity.mjs';
 
 test('the native release rejects unpinned, acquired, foreign or alternate builds',()=>{
@@ -11,7 +11,7 @@ test('the native release rejects unpinned, acquired, foreign or alternate builds
   const recipe={STRATA_BUILD_ID:commit,CMAKE_GENERATOR:'Ninja',CMAKE_BUILD_TYPE:'Release',
     CMAKE_CUDA_ARCHITECTURES:'86-real;120-real',STRATA_GEOMETRY:'flash_next'};
   for(const key of ['PORTABLE','ENABLE_CUDA','NATIVE_EXPERTS','OWN_CPU_QUANT','BUILD_HY4_FLASH',
-    'ENABLE_Q38','BUILD_DSV41','BUILD_MUSE_GLIMMER','BUILD_NEMOCHONK','UNIFIED_FAMILIES','BUILD_UNIVERSAL','BUILD_GLM54'])recipe['STRATA_'+key]='ON';
+    'ENABLE_Q38','BUILD_DSV41','BUILD_MUSE_GLIMMER','BUILD_GLIMMER','BUILD_NEMOCHONK','UNIFIED_FAMILIES','BUILD_UNIVERSAL','BUILD_GLM54'])recipe['STRATA_'+key]='ON';
   for(const key of ['BUILD_TESTS','BUILD_CONVERSATION_TESTS','CUDA_RUBIN_DIST'])recipe['STRATA_'+key]='OFF';
   const check=(changes={})=>checkNativeConfig(key=>({...recipe,...changes})[key],commit);
   assert.deepEqual(check(),['86','120']);
@@ -36,6 +36,7 @@ test('actual link capture must match the unified Ninja inputs and SDK bytes',t=>
   const graph=['strata.exe:','  input: CXX_EXECUTABLE_LINKER__strata_Release'];
   for(const name of ['generate.cpp.obj','strata_engine.lib','strata_quant.lib','strata_pf_own.lib','strata_hy4_flash.lib',
     'strata_dsv41.lib','strata_q38.lib','strata_muse_glimmer.lib','strata_nemochonk.lib',
+    'strata_glimmer_serve.lib','strata_resident_ref.lib','strata_resident_cuda.lib',
     'strata_ling32.lib','strata_ncx.lib','strata_ncx_cuda.lib','strata_ncx_cpuexp.lib','strata_hy4.lib','strata_inkling.lib','strata_inkling_core.lib','strata_inkling_cuda.lib',
     'strata_inkling_ep_cuda.lib','strata_inkling_cuda_sm120.lib','strata_ergo.lib','strata_ergo_cuda.lib','strata_zstd_dec.lib',
     'strata_glm54.lib','strata_universal.lib','strata_universal_cuda.lib','strata_universal_c.lib',
@@ -48,7 +49,7 @@ test('actual link capture must match the unified Ninja inputs and SDK bytes',t=>
   }
   graph.push('    || strata_quant.lib','    || order-only.lib','  outputs:','    strata');
   const plan=linkPlan(build,toolkit,graph.join('\r\n'));
-  for(const name of ['strata_glm54.lib','strata_universal_cuda.lib','strata_ling32.lib','strata_ncx.lib','strata_ncx_cuda.lib','strata_ncx_cpuexp.lib','strata_hy4.lib','strata_inkling_cuda.lib','strata_ergo_cuda.lib','strata_zstd_dec.lib']){
+  for(const name of ['strata_glimmer_serve.lib','strata_resident_ref.lib','strata_resident_cuda.lib','strata_glm54.lib','strata_universal_cuda.lib','strata_ling32.lib','strata_ncx.lib','strata_ncx_cuda.lib','strata_ncx_cpuexp.lib','strata_hy4.lib','strata_inkling_cuda.lib','strata_ergo_cuda.lib','strata_zstd_dec.lib']){
     const incomplete=graph.filter(row=>!row.endsWith(name)).join('\r\n');
     assert.throws(()=>linkPlan(build,toolkit,incomplete),/Missing unified link input/);
   }
@@ -59,7 +60,7 @@ test('actual link capture must match the unified Ninja inputs and SDK bytes',t=>
   assert.throws(check,/Disallowed/);
   writeFileSync(rsp,'/OUT:strata.exe','utf16le');
   const result=check();
-  assert.equal(result.inputs.length,29);
+  assert.equal(result.inputs.length,32);
   assert.equal(result.inputs.find(x=>x.name.endsWith('strata_engine.lib')).sha256,sha256(join(build,'strata_engine.lib')));
   writeFileSync(join(repro,'other.lib'),'other');
   assert.throws(check,/Unexpected/);
@@ -98,4 +99,36 @@ test('the Q4 package has its own component identity and capability flags',()=>{
   assert.throws(()=>checkGeometryManifest({...flash,features:q4.features},'flash_next'),/capabilities/);
   for(const change of [flash,{shape:undefined},{features:q4.features.slice(1)},{files:[{path:'strata-q4-lite.exe'}]}])
     assert.throws(()=>checkGeometryManifest({...q4,...change},'q4_lite'));
+});
+
+test('retry only unfinished CUDA objects after a recognized compiler crash',()=>{
+  const obj='CMakeFiles/strata_kernels.dir/src/kernels/cuda/first.cu.obj';
+  const second='glimmer/CMakeFiles/strata_glimmer_serve.dir/kernel.cu.obj';
+  const one="FAILED: "+obj+" \r\nnvcc error   : 'ptxas' died with status 0xC0000005 (ACCESS_VIOLATION)\r\n";
+  const two='FAILED: '+second+'\r\nnvcc error   : \'""%CICC_PATH%\\cicc"\' died with status 0xC0000374 \r\n';
+  const tail='ninja: build stopped: cannot make progress due to previous errors.\r\n';
+  assert.deepEqual(crashedCudaObjects(one+two+tail,''),[obj,second]);
+  const fatal='FAILED: '+obj+'\nfoo.fatbin.c(8941): fatal error C1001: compiler failed.\n';
+  assert.deepEqual(crashedCudaObjects(fatal+tail,''),[obj]);
+  const gep='FAILED: '+second+'\nGEP is not of right type for indices!\n  %p = getelementptr inbounds half, ptr %q, i32 %s\n halfBroken module found, compilation aborted!\n';
+  assert.deepEqual(crashedCudaObjects(gep+tail,''),[second]);
+  assert.deepEqual(crashedCudaObjects(gep.replace('getelementptr','other')+tail,''),[]);
+  assert.deepEqual(crashedCudaObjects(one+tail,'1\t2\t3\t'+obj.replaceAll('/','\\')+'\t4\n'),[]);
+  for(const msg of [one,one+one+tail,one.replace(obj,'../'+obj)+tail,one.replace(obj,'strata.exe')+tail,
+      one.replace('ptxas','cl')+tail,one.replace('0xC0000005','0x00000001')+tail,one+'error: unexpected token\n'+tail,
+      one+'FAILED: '+second+'\nsyntax error\n'+tail,one+'fatal error C1083: missing header\n'+tail])
+    assert.deepEqual(crashedCudaObjects(msg,''),[]);
+});
+
+test('the packaged engine advertises only available resident KV adapters',()=>{
+  for(const g of ['flash_next','q4_lite']){
+    const {families}=geometryProfile(g);
+    const routes=Object.fromEntries(families.map(f=>[f,[]]));
+    assert.throws(()=>checkResidentRoutes(routes,families));
+    routes['muse-glimmer']=['all','rotate256'];
+    routes.qwen35moe=['all','rotate256'];
+    checkResidentRoutes(routes,families);
+    for(const bad of [{...routes,qwen4exp:['all']},{...routes,extra:[]},{...routes,qwen35moe:['all']},null])
+      assert.throws(()=>checkResidentRoutes(bad,families));
+  }
 });

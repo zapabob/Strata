@@ -5,7 +5,7 @@
  */
 import {execFileSync,spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {copyFileSync,existsSync,mkdirSync,mkdtempSync,readFileSync,realpathSync,renameSync,rmdirSync,writeFileSync} from 'node:fs';
+import {closeSync,openSync,copyFileSync,existsSync,mkdirSync,mkdtempSync,readFileSync,realpathSync,renameSync,rmdirSync,writeFileSync} from 'node:fs';
 import {basename,dirname,isAbsolute,join,relative,resolve,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {files,ggmlIdentity,nativeSources,sha256,verifyEngine,verifyNativeBuild} from '../app/host/scripts/release-integrity.mjs';
@@ -28,7 +28,7 @@ const flags={
   STRATA_PORTABLE:'ON',STRATA_ENABLE_CUDA:'ON',STRATA_NATIVE_EXPERTS:'ON',STRATA_OWN_CPU_QUANT:'ON',
   STRATA_BUILD_TESTS:'OFF',STRATA_BUILD_CONVERSATION_TESTS:'OFF',STRATA_CUDA_RUBIN_DIST:'OFF',
   STRATA_BUILD_HY4_FLASH:'ON',STRATA_ENABLE_Q38:'ON',STRATA_BUILD_DSV41:'ON',
-  STRATA_BUILD_MUSE_GLIMMER:'ON',STRATA_BUILD_NEMOCHONK:'ON',STRATA_UNIFIED_FAMILIES:'ON',
+  STRATA_BUILD_MUSE_GLIMMER:'ON',STRATA_BUILD_GLIMMER:'ON',STRATA_BUILD_NEMOCHONK:'ON',STRATA_UNIFIED_FAMILIES:'ON',
   STRATA_BUILD_UNIVERSAL:'ON',STRATA_BUILD_GLM54:'ON'
 };
 
@@ -64,6 +64,16 @@ export function checkFamilySet(line,geometry){
   return reported;
 }
 
+export function checkResidentRoutes(routes,families){
+  if(!routes||typeof routes!=='object'||Array.isArray(routes)||Object.keys(routes).length!==families.length)
+    throw Error('Wrong resident KV capability count');
+  for(const family of families){
+    const want=family==='muse-glimmer'||family==='qwen35moe'?['all','rotate256']:[];
+    if(JSON.stringify(routes[family])!==JSON.stringify(want))
+      throw Error('Wrong resident KV capability: '+family);
+  }
+}
+
 // Probe the packaged entry point as well as the build. These checks need no
 // model, no driver service and no command that performs inference.
 export function probeUnified(exe,geometry,version,commit){
@@ -72,7 +82,16 @@ export function probeUnified(exe,geometry,version,commit){
   if(probe('--version')!=='strata '+version||probe('--geometry')!==geometry)
     throw Error('Incorrect engine version or compiled geometry: '+geometry);
   const families=checkFamilySet(probe('--families'),geometry);
-  for(const family of families)checkFamilySet(probe('--family',family,'--families'),geometry);
+  const routes=JSON.parse(probe('--resident-kv-capabilities'));
+  checkResidentRoutes(routes,families);
+  for(const family of families){
+    checkFamilySet(probe('--family',family,'--families'),geometry);
+    if(routes[family].length)continue;
+    const rejected=spawnSync(exe,['--family',family,'--resident-kv','all'],
+      {cwd:root,encoding:'utf8',timeout:15000,windowsHide:true});
+    if(rejected.status!==2||!rejected.stderr?.includes('--resident-kv unsupported'))
+      throw Error('Unsupported resident KV was not rejected: '+family);
+  }
   for(const family of isQ4?['unknown-test']:['unknown-test','q4_lite']){
     const rejected=spawnSync(exe,['--family',family,'--families'],{cwd:root,encoding:'utf8',timeout:15000,windowsHide:true});
     if(rejected.status!==2||!rejected.stderr?.includes('not compiled in this engine'))
@@ -172,6 +191,7 @@ export function linkPlan(build,toolkit,graph){
   }
   for(const name of ['generate.cpp.obj','strata_engine.lib','strata_quant.lib','strata_pf_own.lib','strata_hy4_flash.lib',
     'strata_dsv41.lib','strata_q38.lib','strata_muse_glimmer.lib','strata_nemochonk.lib',
+    'strata_glimmer_serve.lib','strata_resident_ref.lib','strata_resident_cuda.lib',
     'strata_ncx.lib','strata_ncx_cuda.lib','strata_ncx_cpuexp.lib',
     'strata_ling32.lib','strata_hy4.lib','strata_inkling.lib','strata_inkling_core.lib','strata_inkling_cuda.lib',
     'strata_inkling_ep_cuda.lib','strata_inkling_cuda_sm120.lib','strata_ergo.lib','strata_ergo_cuda.lib','strata_zstd_dec.lib',
@@ -307,6 +327,68 @@ function stageNative(build,component,record,native){
     engineSHA256:record.sha256,manifestSHA256:sha256(join(component,'engine-component.json'))}));
 }
 
+// A fresh native build may legitimately lose a CUDA compiler subprocess.
+// Only allow another invocation *inside this transaction*. Never accept a
+// pre-existing Ninja build, a failed link or an ordinary compiler diagnostic.
+export function crashedCudaObjects(log,history) {
+  const parts=log.replaceAll('\r','').split(/^FAILED: /m);
+  if(parts.length<2||!/^ninja: build stopped: (?:subcommand failed|cannot make progress due to previous errors)\.$/m.test(log.replaceAll('\r','')))
+    return [];
+  const done=new Set(history.split(/\r?\n/).map(line=>slash(line.split('\t')[3]??'').toLowerCase()));
+  const files=[];
+  for(const failure of parts.slice(1)){
+    const file=slash(failure.split('\n',1)[0].trim());
+    if(!/^(?:[\w.-]+\/)*CMakeFiles\/[\w.-]+\.dir\/(?:[\w.-]+\/)*[\w.-]+\.cu\.obj$/.test(file)||
+       file.split('/').includes('..')||done.has(file.toLowerCase())||files.includes(file))return [];
+    const nvcc=/^nvcc error\s*:\s*'[^'\n]*(?:cicc|ptxas)(?:\.exe)?"?' died with status 0xC000(?:0005|0374)(?:\s|$)/im;
+    const msvc=/^.*\.fatbin\.c\(\d+\): fatal error C1001:/im;
+    // nvcc's LLVM verifier may abort before a host object is emitted.
+    const gep=/^GEP is not of right type for indices!\n[ \t\n]*%\S+ = getelementptr [^\n]+\n[ \t\n]*halfBroken module found, compilation aborted!$/m;
+    if(!nvcc.test(failure)&&!msvc.test(failure)&&!gep.test(failure))return [];
+    const rest=failure.replace(nvcc,'').replace(msvc,'');
+    if(/(?:\berror\s*(?:[A-Z]+\d+)?\s*:|fatal error|\bLNK\d+|^ninja: error|^FAILED:)/im.test(rest))return [];
+    files.push(file);
+  }
+  return files;
+}
+
+function buildFreshNative(build,parallel,native,verifyInputs) {
+  const env={...process.env,LINK:'/LINKREPRO:"'+native.repro+'" /LINKREPROTARGET:strata.exe'};
+  const evidence=[];
+  const outputs=new Map();
+  const history=join(build,'.ninja_log');
+  for(let attempt=1;attempt<=3;attempt++){
+    const jobs=attempt===1?parallel:1;
+    const logfile=join(build,'hakua-compile-'+attempt+'.log');
+    console.log('Native compile '+attempt+' ('+jobs+' jobs), log '+logfile);
+    const fd=openSync(logfile,'wx');
+    let result;
+    try{
+      result=spawnSync('cmake',['--build',build,'--config','Release','--parallel',String(jobs),
+        '--target','strata','--','-k','0'],{cwd:root,env,stdio:['ignore',fd,fd],windowsHide:true});
+    }finally{closeSync(fd);}
+    if(result.error)throw result.error;
+    for(const [path,pin] of outputs)if(!existsSync(path)||sha256(path)!==pin)
+      throw Error('Previously built input changed during retry: '+basename(path));
+    const log=text(logfile);
+    const failed=result.status===1&&existsSync(history)?crashedCudaObjects(log,text(history)):[];
+    evidence.push({jobs,exit:result.status,logSHA256:sha256(logfile),failed});
+    if(result.status===0)return evidence;
+    console.error(log.slice(-1800));
+    if(!failed.length||attempt===3||existsSync(join(build,'strata.exe'))||
+       failed.some(file=>existsSync(join(build,file))))throw Error('Native build failed, see '+logfile);
+    verifyInputs();
+    for(const row of text(history).split(/\r?\n/)){
+      const file=row.split('\t')[3];
+      if(!file||!/\.(?:obj|lib)$/i.test(file))continue;
+      const path=realpathSync(resolve(build,file));
+      if(!inside(build,path))throw Error('Unexpected intermediate outside the native build');
+      if(!outputs.has(path))outputs.set(path,sha256(path));
+    }
+    console.warn('Retrying only unfinished work after compiler crash: '+failed.join(', '));
+  }
+}
+
 function main(args){
   const [dir,jobs='2',mode,target]=args;
   const nativeOnly=mode==='--native-only';
@@ -324,13 +406,17 @@ function main(args){
   const ggml=!nativeOnly&&ggmlIdentity(root,dependency);
   const inputs=nativeOnly&&[join(build,'build.ninja'),join(build,'CMakeFiles','rules.ninja')];
   const planHash=nativeOnly&&inputs.map(sha256);
-  run('cmake',['--build',build,'--config','Release','--parallel',String(parallel),...(nativeOnly?['--target','strata']:[])],
-    nativeOnly?{...process.env,LINK:'/LINKREPRO:"'+native.repro+'" /LINKREPROTARGET:strata.exe'}:process.env);
-  if(JSON.stringify(before)!==JSON.stringify(nativeSources(engine))||cacheHash!==sha256(cachePath)||
-    (nativeOnly?(JSON.stringify(native.source)!==JSON.stringify(sourceIdentity(get))||
-       JSON.stringify(planHash)!==JSON.stringify(inputs.map(sha256))):
-       JSON.stringify(ggml)!==JSON.stringify(ggmlIdentity(root,dependency))))
-    throw Error('Build inputs changed while compiling; rebuild');
+  function verifyInputs(){
+    if(JSON.stringify(before)!==JSON.stringify(nativeSources(engine))||cacheHash!==sha256(cachePath)||
+      (nativeOnly?(JSON.stringify(native.source)!==JSON.stringify(sourceIdentity(get))||
+        JSON.stringify(planHash)!==JSON.stringify(inputs.map(sha256))||
+        native.commandsSHA256!==commandDigest(build,get,native.profile.geometry)):
+        JSON.stringify(ggml)!==JSON.stringify(ggmlIdentity(root,dependency))))
+      throw Error('Build inputs changed while compiling; rebuild');
+  }
+  const compileAttempts=nativeOnly?buildFreshNative(build,parallel,native,verifyInputs):undefined;
+  if(!nativeOnly)run('cmake',['--build',build,'--config','Release','--parallel',String(parallel)]);
+  verifyInputs();
   const folder=nativeOnly?build:join(build,'Release'),exe=join(folder,'strata.exe');
   if(!existsSync(exe))throw Error('The fresh engine executable is missing');
   const version=/project\(strata VERSION ([\d.]+)/.exec(text(join(engine,'CMakeLists.txt')))?.[1];
@@ -361,7 +447,7 @@ function main(args){
     for(const check of ['check_no_ggml.py','check_no_mmq.py'])run('python',['-B',join('tools',check),exe]);
     Object.assign(record,native.source,{recipe:{nativeOnly:true,autoAcquire:false,externalDependencies:false,
       portable:true,cudaArchs:native.archs.join(';'),cudaToolkit:'13.5',nvcc:native.compiler,flags:native.profile.flags,
-      jobs:parallel,families,cacheSHA256:cacheHash,ninjaSHA256:planHash,commandsSHA256:native.commandsSHA256,...(cudaSpillBaseline?{cudaSpillBaseline}:{})}});
+      jobs:parallel,compileAttempts,families,cacheSHA256:cacheHash,ninjaSHA256:planHash,commandsSHA256:native.commandsSHA256,...(cudaSpillBaseline?{cudaSpillBaseline}:{})}});
     stageNative(build,component,record,native);
   }else{
     record.recipe={portable:true,cudaArchs:get('CMAKE_CUDA_ARCHITECTURES'),spin8:get('STRATA_ENABLE_SPIN8'),
