@@ -1,0 +1,109 @@
+[
+  {
+    "repo": "AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF",
+    "revision": "e7a89419e5ef0e888720dd2eca9c7e76fdbfb9a2",
+    "architecture": "muse-glimmer",
+    "counts": {
+      "F32": 313,
+      "Q4_K": 365,
+      "Q6_K": 53
+    },
+    "files": [
+      {
+        "file": "Muse-Glimmer-1.5-30B-Uncensored-Q4_K_M.gguf",
+        "header": 13138400
+      }
+    ]
+  },
+  {
+    "repo": "HauhauCS/Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive",
+    "revision": "f12a584fecbeb5f20001130d8ecd66c9327ae685",
+    "architecture": "qwen35moe",
+    "counts": {
+      "F32": 301,
+      "Q4_K": 371,
+      "Q6_K": 61
+    },
+    "files": [
+      {
+        "file": "Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf",
+        "header": 10989184
+      }
+    ]
+  },
+  {
+    "repo": "OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF",
+    "revision": "81a0b3d826fcfb27cdc3a04ee91df94218a451d7",
+    "architecture": "qwen4exp",
+    "counts": {
+      "F32": 324,
+      "Q4_K": 283,
+      "Q6_K": 61,
+      "BF16": 213,
+      "Q5_0": 1
+    },
+    "files": [
+      {
+        "file": "Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf",
+        "header": 11005216
+      }
+    ]
+  },
+  {
+    "repo": "HauhauCS/Qwen3.5-9B-Uncensored-HauhauCS-Aggressive",
+    "revision": "0a41c68809d375475f954be12ba7c40efa56c2a9",
+    "architecture": "qwen35",
+    "counts": {
+      "F32": 177,
+      "Q4_K": 204,
+      "Q6_K": 22,
+      "Q5_K": 24
+    },
+    "files": [
+      {
+        "file": "Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf",
+        "header": 10967424
+      }
+    ]
+  },
+  {
+    "repo": "0bserverx/Qwen3.8-27B-Heretic-Abliterated-Uncensored-GGUF",
+    "revision": "ab8d7bd81d03117501e4da60cccdff4c80f0eea0",
+    "architecture": "qwen35",
+    "counts": {
+      "F32": 353,
+      "Q4_K": 433,
+      "Q6_K": 65
+    },
+    "files": [
+      {
+        "file": "Qwen3.8-27B-Heretic-Q4_K_M.gguf",
+        "header": 10994016
+      }
+    ]
+  },
+  {
+    "repo": "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF",
+    "revision": "15a106ab34b68be0f4198355b9292c4d92fa9a3b",
+    "architecture": "qwen4exp",
+    "counts": {
+      "F32": 335,
+      "Q4_K": 60,
+      "Q6_K": 10,
+      "BF16": 23,
+      "Q5_0": 1,
+      "Q5_K": 50,
+      "Q8_0": 433
+    },
+    "files": [
+      {
+        "file": "Qwen4-35B-A3B-Uncensored-AD-Q4_K_M-00001-of-00002.gguf",
+        "header": 11006752
+      },
+      {
+        "file": "Qwen4-35B-A3B-Uncensored-AD-Q4_K_M-00002-of-00002.gguf",
+        "header": 192
+      }
+    ]
+  }
+]
