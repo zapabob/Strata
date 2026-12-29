@@ -34,3 +34,10 @@ R1 は配布用コードと記録の復旧、R2 は既存設定・音声・画�
 - 先行 app-gate の run-sites で、従来は専用実行ファイルだけを許可し、統合プログラムを GUI から起動できない問題を検出。setup.py の run で、shape_engine.find("glimmer", backend="cuda", full=True) の結果が統合コンポーネントと判定され、選択済み実行ファイルの絶対パスが一致した際にのみ、固定の --family muse-glimmer --glimmer-image --export-tokenizer と入力・出力の 2 引数を許可。検査前の未選択パスに能力照会をしない。既存の専用版と Windows の非 ASCII パス処理は維持する。
 - tools/release/app_mode_install_gate.py では固定の引数列を構文木で検査し、実際の glimmer_tokenizer_dir、run と模擬コンポーネント・子プロセスを使う再現試験を追加。許可リストへの例外追加や任意のセレクターの受理は見送った。tools/test_app_mode_install_gate.py と terminal/tests/terminal/test_ctrl_0242_fixes.py に拒否回帰を追加。前者と後者および test_glimmer_family.py の pytest は 27 件合格（upstream52/tg68a.log）。静的検査 65 箇所と 107 呼出し、追加した統合版の記録に合格（upstream52/ig68a.log）。
 - C:/Dev/ck-doc66a/snapshot.xml で先行試験の失敗 462 件が同じ _folder_trace 例外と確認。修正後のフォルダー判定・初回起動・起動停止試験は 26 件と 78 サブテスト合格（upstream52/sc66c.log）。docs と Ruff の先行検査も合格した。最終判定は修正後の全件試験と実際の配布物で行う。
+
+## R2・Windows の CLI 配布照合
+
+- 先行 CLI は 29 モデル・7 ファミリーのインストール検査、26 wheel、3,726 ファイル、18 起動プランに合格したが、別に作った manifest と 6 件ずれたため保留。C:/Dev/vfc19/cli68a-verified.json と cp68a-expected.json を照合。変化は charset-normalizer、idna、markdown-it-py、NumPy、Pygments、tqdm の .dist-info/RECORD にある既に削除されたスクリプト 7 本のハッシュのみ。ビルドごとに絶対パスが違う pip のランチャーに由来し、ビット反転とは区別する。
+- tools/packaging/package_terminal.py で実際に削除する Windows 用の実行ファイルに対応する行だけを管理対象から除外。異なるパス、未削除の項目、引用符を含む CSV を維持。terminal/tests/test_hakua_package.py で検証。先行試験は clean checkout に wheel のバイナリがある前提で失敗し、固定済みの実ファイルと RECEIPT.md、lock の SHA-256 が合うことを確認した。テストは一時領域にある vendor の有無を両方検査する形に更新。実配布では引き続きオフラインの wheelhouse と --require-hashes を使用する。
+- pytest terminal/tests/test_hakua_package.py tools/test_app_mode_install_gate.py terminal/tests/terminal/test_ctrl_0242_fixes.py は 18 件合格（upstream52/pr70b.log）。変更箇所の Ruff と git diff --check 合格。再構築の独立した期待値は検査済み Python の既知 7 行のみを除き、他のファイルは Git オブジェクトと比較する。ハッシュ比較自体は省略しない。
+- 進捗を残し、Flash Next の Ninja 1 と Q4 Lite の Ninja 4 を別ディレクトリで実行中。2026-12-30 01:02 JST に 2 プロセス直下で 1 本と 4 本を確認。いずれも同一のエンジンコミットを入力とする。Engram はユーザー指定により既存の推論設定を維持したまま、検証用アダプターで別途動作確認する。

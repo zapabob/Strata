@@ -405,9 +405,22 @@ def drop_build_path_launchers(root: Path, staging: Path, target: str) -> list[st
     if target.startswith("windows"):
         scripts = root / "python" / "Scripts"
         if scripts.is_dir():
+            removed_scripts = set()
             for f in sorted(scripts.iterdir()):
                 gone.append(f.name)
+                if f.is_file():
+                    removed_scripts.add("../../Scripts/" + f.name)
             shutil.rmtree(scripts)
+            # pip's launcher embeds the build directory. Once the launcher is
+            # gone its digest describes no installed file and varies per build.
+            site = root / "python" / "Lib" / "site-packages"
+            for record in site.glob("*.dist-info/RECORD"):
+                with record.open(encoding="utf-8", newline="") as stream:
+                    rows = list(csv.reader(stream))
+                kept = [row for row in rows if not row or row[0] not in removed_scripts]
+                if len(kept) != len(rows):
+                    with record.open("w", encoding="utf-8", newline="") as stream:
+                        csv.writer(stream).writerows(kept)
         return gone
     needle = str(staging).encode()
     bindir = root / "python" / "bin"
