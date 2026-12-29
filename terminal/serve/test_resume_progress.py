@@ -73,7 +73,6 @@ def _make_batched_engine(slots: int = 2) -> StrataEngine:
 
 def _wait_until(pred, timeout: float = 5.0) -> bool:
     deadline = threading.Event()
-    import time
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         if pred():

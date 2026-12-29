@@ -886,6 +886,7 @@ PREVIEW_FAMILIES = OWN_PATH_FAMILIES             # the earlier name (tools and t
 # Tencent Hy4-Flash (220B-A12B), Strata's own `.strata` v1.0 builds: a family with its own engine program (strata-hy4, a component like a model shape's engine), its own files
 # (one build + the Engram shard every build shares + an optional Vision shard) and its own installer, install_hy4_flash.  Not in OWN_PATH_FAMILIES: that table's installer is
 # the single-GGUF one (mmproj, MTP, GGUF tokenizer) and its membership is pinned by tests.  The files, sizes and rules are strata_control/hy4_family.py and hy4_fit.py.
+from strata_control import universal_family
 from strata_control import custom_models, dsv41_family, dsv41_fit, glimmer_family, glimmer_fit, hy4_family, hy4_fit, hy4_gguf, inkling_family, inkling_fit, ling32_family, ling32_fit, muse_glimmer_family, nemochonk_family, nemochonk_fit, qwen4_family, qwen4_fit, qwen4_move, qwen4_update  # noqa: E402
 HF_REVISIONS[hy4_gguf.REPO] = hy4_gguf.REVISION                  # AngelSlim's Hy4.1-Flash GGUF builds, pinned to the commit hy4_gguf.FILES was read at
 HF_REVISIONS[hy4_gguf.COMPANION_REPO] = hy4_gguf.COMPANION_REVISION  # Strata's Hy4.1-Flash DFly2.1 + Vision companions
@@ -16635,9 +16636,18 @@ def dsv41_exe(eng: Path) -> Path | None:
     return exe if exe.is_file() else None
 
 
-def dsv41_folder(a, fam: dict, tag: str, model: str = "UD-Q8_K_XL") -> Path:
+def dsv41_pack_requested(family, model) -> bool:
+    """The direct 1214 builds and the older named packs share a catalog family."""
+    return model in MULTI_FILE_FAMILIES.get(family, {}).get("models", {})
+
+
+def dsv41_folder(a, fam: dict | None = None, tag: str | None = None, model: str = "UD-Q8_K_XL") -> Path:
     """Where the model's shards are: --gguf-dir (a folder with the shards, or the repository's folder with the set's own folder inside:
     UD-Q8_K_XL, 2.00bpw, 2.25bpw), else the models folder's own."""
+    if fam is None and tag is None:
+        return dsv41_1214_folder(a)
+    if fam is None or tag is None:
+        raise ValueError("a DeepSeek pack requires both its family metadata and folder tag")
     if a.gguf_dir:
         folder = Path(a.gguf_dir)
         d = fam["models"][model]
@@ -17129,6 +17139,8 @@ def install_dsv41(a, family, gpu, hip, amd, cuda_tk, multi, port, ram, adopted, 
     download and a model larger than most computers' memory are warnings, never a refusal), the engine (strata-dsv41), the nine
     pinned shards (or your own, --gguf-dir), the engine's pack folder, the tokenizer and chat template from the GGUF, the config.  The
     engine places the experts itself (as many as the cards hold in graphics memory, the rest computed on the CPU from the files)."""
+    if not dsv41_pack_requested(family, a.model):
+        return install_dsv41_1214(a, family, gpu, hip, amd, cuda_tk, multi, port, ram, adopted)
     from strata_control import dsv41_fit
     mac = sys.platform == "darwin"                          # an Apple Silicon Mac (0.2.7.1): the Metal build of the DeepSeek engine, one pool of memory
     fam = MULTI_FILE_FAMILIES[family]
@@ -17883,6 +17895,8 @@ def mac_dsv41_setup(a) -> int:
     """DeepSeek-V4.1-Flash on an Apple Silicon Mac (the app and `strata launch`, Control mode; 0.2.7.1): the model files and the DeepSeek
     engine package (macOS arm64, Metal) from the signed feed.  The steps are install_dsv41's; this only checks the Mac and hands over its
     one pool of unified memory as the "card" the fit plan reads (strata_control/dsv41_fit.py, mac_plan)."""
+    if not dsv41_pack_requested(a.family, a.model):
+        return mac_dsv41_1214_setup(a)
     from strata_control import mac_fit as MF
     step(1, "checking your Mac")
     info = MF.mac_info()
@@ -18006,7 +18020,7 @@ DSV41_FAMILIES = {
 }
 
 
-def dsv41_folder(a) -> Path:
+def dsv41_1214_folder(a) -> Path:
     """Where DeepSeek-V4.1-Flash-1214 files live: --gguf-dir, else <models>/deepseek41."""
     if getattr(a, "gguf_dir", None):
         p = Path(a.gguf_dir)
@@ -18067,7 +18081,7 @@ def dsv41_fetch_optional(a, filename: str, folder: Path, own: bool, what: str) -
         return None
 
 
-def install_dsv41(a, family, gpu, hip, amd, cuda_tk, multi, port, ram, adopted):
+def install_dsv41_1214(a, family, gpu, hip, amd, cuda_tk, multi, port, ram, adopted):
     """Steps 2-7 for DeepSeek-V4.1-Flash-1214 (DSV41_FAMILIES, shape `dsv41`, `strata-dsv41`)."""
     fam = DSV41_FAMILIES[family]
     say()
@@ -18201,7 +18215,7 @@ def install_dsv41(a, family, gpu, hip, amd, cuda_tk, multi, port, ram, adopted):
     return 0
 
 
-def mac_dsv41_setup(a) -> int:
+def mac_dsv41_1214_setup(a) -> int:
     """DeepSeek-V4.1-Flash-1214 on a Mac (Apple Silicon, Metal): unified memory pool, strata-dsv41 Metal component."""
     from strata_control import mac_fit as MF
     say("Strata - DeepSeek-V4.1-Flash-1214 on a Mac (Apple Silicon, Metal)")
@@ -19154,6 +19168,12 @@ def fetch_gguf_shards(a, family: str, fam: dict, model: str, shards: list, model
         download(model_hf(fam, model) + s.name, s)
 
 
+def custom_shard_file(family: str, path: Path) -> bool:
+    """Single-file loaders need the path itself, even if it ends in .gguf."""
+    return (family not in INKLING_FAMILIES and family not in GLIMMER_FAMILIES and
+            family != universal_family.FAMILY and path.suffix.lower() == ".gguf" and path.is_file())
+
+
 def main() -> int:
     try:                                               # the engine programs setup runs start no debugger on a user's machine (strata_control/childenv.py)
         from strata_control.childenv import quiet_crash_env
@@ -19425,7 +19445,7 @@ def main() -> int:
             ap.error(f"--custom-label is for the model families Strata's engines run, not {a.family}: " + ", ".join(sorted(custom_models.SUPPORTED_FAMILIES)))
         a.custom_label = custom_models.clean_label(a.custom_label)
         a.custom_source = os.path.abspath(os.path.expanduser(str(a.gguf_dir)))
-        if Path(a.gguf_dir).is_file() and Path(a.gguf_dir).suffix.lower() == ".gguf" and a.family not in {**INKLING_FAMILIES, **GLIMMER_FAMILIES, **UNIVERSAL_FAMILIES}:
+        if custom_shard_file(a.family, Path(a.gguf_dir)):
             global _OWN_FIRST                          # the picked GGUF file itself (its first shard): the file set is this one, not the one under a published name
             _OWN_FIRST = Path(a.custom_source)
             _shard = re.match(r"^(.+)-\d{5}-of-(\d{5})\.gguf$", _OWN_FIRST.name, re.I)
@@ -19434,8 +19454,8 @@ def main() -> int:
             a.gguf_dir = str(_OWN_FIRST.parent)
     if getattr(a, "gguf_dir", None):                   # the person's own files: their finish marks go to Strata's marks/, never beside them
         own_files_in(a.gguf_dir)
-    if getattr(a, "dsv41_package", None):              # DeepSeek's engine package: no longer offered (strata_control/retired.py)
-        say("  " + retired.NOT_OFFERED)
+    if getattr(a, "dsv41_package", None) and not dsv41_pack_requested(a.family, a.model):
+        say("  --dsv41-package requires a named DeepSeek pack. Direct GGUF builds use the installed engine.")
         return 2
     if a.model and a.model not in MODELS and a.family not in PREVIEW_FAMILIES and a.family not in HY4_FAMILIES and a.family not in INKLING_FAMILIES and a.family not in LING32_FAMILIES and a.family not in NEMOCHONK_FAMILIES and a.family not in QWEN4_FAMILIES and a.family not in GLIMMER_FAMILIES and a.family not in DSV41_FAMILIES:
         ap.error(f"--model {a.model} is a size of " + ", ".join(f"--family {f}" for f, d in {**PREVIEW_FAMILIES, **HY4_FAMILIES, **INKLING_FAMILIES, **LING32_FAMILIES, **NEMOCHONK_FAMILIES, **QWEN4_FAMILIES, **GLIMMER_FAMILIES, **DSV41_FAMILIES}.items()
@@ -19487,7 +19507,7 @@ def main() -> int:
         intel = ling32_intel_cards()
         if a.backend == "sycl" or (intel and not any(gpu_problem(g) is None for g in gpus()) and not any(amd_problem(g) is None for g in amd_gpus())):
             return glimmer_intel_setup(a, intel)
-    if a.family in DSV41_FAMILIES and a.backend in (None, "sycl"):
+    if a.family in DSV41_FAMILIES and not dsv41_pack_requested(a.family, a.model) and a.backend in (None, "sycl"):
         intel = ling32_intel_cards()
         if a.backend == "sycl" or (intel and not any(gpu_problem(g) is None for g in gpus()) and not any(amd_problem(g) is None for g in amd_gpus())):
             return dsv41_intel_setup(a, intel)
@@ -19895,7 +19915,7 @@ def main() -> int:
             say(f"  {i}) {cyan}{d['title']:20s}{reset} {d['by']} - {d['about']}" + ("   [experimental]" if d.get("experimental") else "")
                 + family_menu_note(f, hip, gpu, avx2, avx512)
                 + (f"   (recommended for Strix Halo: {STRIX_HALO_MODEL})" if f == rec_fam and rec_fam != fams[0] else ""))
-        rest = [*(f for f in OWN_PATH_FAMILIES if not OWN_PATH_FAMILIES[f].get("feed")), *MULTI_FILE_FAMILIES,
+        rest = [*(f for f in OWN_PATH_FAMILIES if not OWN_PATH_FAMILIES[f].get("feed")),
                 *(f for f in OWN_PATH_FAMILIES if OWN_PATH_FAMILIES[f].get("feed")), *feed_late,
                 *(f for f in HY4_FAMILIES if hy4_offered(a)),
                 *(f for f in INKLING_FAMILIES if inkling_offered(a)),
@@ -19917,7 +19937,7 @@ def main() -> int:
                               str(allf.index(rec_fam) + 1), a.yes)) - 1]
     if family in OWN_PATH_FAMILIES:                    # Qwen3.6: its own engine path, its own steps 2-7
         return install_own_path(a, family, gpu, hip, amd, cuda_tk, multi, port, ram, adopted)
-    if family in MULTI_FILE_FAMILIES:                  # DeepSeek-V4.1-Flash: nine shards, its own engine, several cards
+    if dsv41_pack_requested(family, a.model):          # DeepSeek-V4.1-Flash: nine shards, its own engine, several cards
         all_cards = (None if (WIN or getattr(a, "_cards_named", False)) else dsv41_auto_cards(amd, ROOT / "engine")) if hip else [g for g in found if gpu_problem(g) is None]
         gpu = {**gpu, "cards": chosen}
         return install_dsv41(a, family, gpu, hip, amd, cuda_tk, multi, port, ram, adopted, all_cards)

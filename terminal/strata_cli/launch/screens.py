@@ -1317,8 +1317,14 @@ class ContextScreen(Base):
         trained = S.trained_context(s)
         trained_limit = trained if trained is not None else 262144        # a family with no declared maximum keeps the shared table's 256K rule
         sizes = cat.contexts_for(s.family, s.model)
+        # The packed DeepSeek engine owns its KV layout. Its memory use cannot
+        # be inferred from the generic per-token estimate.
+        deepseek = bool(s.family) and cat.strata.multi_family(s.family)
+
+        def estimate(tokens: int) -> str:
+            return "" if deepseek else f"+{cat.kv_gb(tokens, self.kv()):.1f} GB"
+
         for i, c in enumerate(sizes):
-            kvgb = cat.kv_gb(c, self.kv())
             note, style = "", ""
             if c == self.rec:
                 note = "recommended"
@@ -1326,11 +1332,11 @@ class ContextScreen(Base):
                 note, style = "tight on this computer", WARN
             elif c > trained_limit:
                 note, style = ("experimental: rope scaling" if trained is None else "past what the model was trained on"), WARN
-            items.append(Item([S.context_label(c), S.words_for(c), f"+{kvgb:.1f} GB", Cell(note, style)], key=c))
+            items.append(Item([S.context_label(c), S.words_for(c), estimate(c), Cell(note, style)], key=c))
             if c == s.context:
                 sel = i
         if s.context and s.context not in sizes:
-            items.append(Item([S.context_label(s.context), S.words_for(s.context), "" if deepseek else f"+{cat.kv_gb(s.context, self.kv()):.1f} GB",
+            items.append(Item([S.context_label(s.context), S.words_for(s.context), estimate(s.context),
                                Cell("your own size", "")], key=s.context))
             sel = len(items) - 1
         items.append(Item(["Custom…"], key="custom"))
