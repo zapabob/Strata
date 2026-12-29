@@ -72,6 +72,37 @@ void directory() {
         reject({{"rotated", {128}, t, 0}}, 128, 32, "Gyro");
 }
 
+void ple_boundaries(const std::filesystem::path& path) {
+    const std::vector<fixture::Kv> metadata{
+        fixture::str("general.architecture", "fixture"),
+        fixture::u32("fixture.ple.ngram_size", 3),
+        fixture::u64s("fixture.ple.layer_multipliers", {1, 4, 16}),
+        fixture::u64s("fixture.ple.head_vocab_sizes", {257}),
+        fixture::u64s("fixture.ple.head_offsets", {0}),
+    };
+    fixture::write(path, metadata, {{"per_layer_token_embd.weight", {1, 257}, 43, 1, 0, {}}});
+    const strata::GgufModel model({path.string()});
+    strata::universal::PleSidecar side;
+    std::string error;
+    if (!side.open(model, {}, error)) throw std::runtime_error(error);
+    check(side.heads() == 1 && side.ngram_size() == 3, "unexpected PLE fixture shape");
+    side.set_end_tokens({91, 92});
+    // State the two expected predecessors explicitly so the reference never scans history.
+    const auto expect = [&](const std::vector<int32_t>& tokens, int32_t previous, int32_t older,
+                            const char* name) {
+        uint64_t row = UINT64_MAX;
+        side.row_indices(tokens.data(), int64_t(tokens.size()) - 1, tokens.back(), &row);
+        const auto mixed = uint64_t(tokens.back()) ^ (uint64_t(previous) << 2) ^ (uint64_t(older) << 4);
+        check(row == mixed % 257, name);
+    };
+    expect({0}, -1, -1, "PLE position zero");
+    expect({3, 91, 7}, -1, -1, "PLE immediate EOS");
+    expect({3, 91, 5, 92, 7}, -1, -1, "PLE latest EOS");
+    expect({91, 3, 92, 0, 7}, 0, -1, "PLE EOS at window edge and real zero token");
+    expect({91, 4, 0, 7}, 0, 4, "PLE EOS outside window");
+    expect({4, 0, 91}, 0, 4, "PLE current EOS does not cut itself");
+}
+
 void split_directory() {
     namespace fs = std::filesystem;
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -117,6 +148,7 @@ void split_directory() {
     run(head, body, "split.tensors.count");
     body.pop_back();
     run(head, body, "split.tensors.count");
+    ple_boundaries(first);
     check(fs::remove(first) && fs::remove(second) && fs::remove(dir), "fixture cleanup");
 }
 
@@ -208,7 +240,7 @@ int main() try {
     signs_and_trits();
     trellis();
     dot_rows();
-    std::printf("PASS Universal CPU raw formats, directory, split metadata, 256 FP8 codes and dot (%s)\n",
+    std::printf("PASS Universal CPU raw formats, directory, split metadata, PLE, 256 FP8 codes and dot (%s)\n",
                 strata_cpu_isa_name());
     return 0;
 } catch (const std::exception& ex) {

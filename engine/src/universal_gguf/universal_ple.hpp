@@ -45,7 +45,7 @@ public:
     const std::string& source() const noexcept { return source_; }
     int64_t table_rows() const noexcept { return n_rows_; }
 
-    // The row indices for the token at `pos` of `tokens` (tokens[pos] must equal `tok`).
+    // History ends just before pos. Take the current token from tok, including lookahead.
     // Missing predecessors (start of sequence or after EOS handling) are TOKEN_NULL.
     void row_indices(const int32_t* tokens, int64_t pos, int32_t tok, uint64_t* out_rows) const;
 
@@ -197,16 +197,15 @@ inline bool PleSidecar::open_with_model(const GgufModel& table_file, const GgufM
 
 inline void PleSidecar::row_indices(const int32_t* tokens, int64_t pos, int32_t tok,
                                     uint64_t* out_rows) const {
-    // EOS forward cut: an EOS-like token at ANY position replaces that position AND every
-    // older one with TOKEN_NULL (a missing predecessor is TOKEN_NULL, tested as t < 0;
-    // token id 0 is a REAL token). The current token's own EOS status does not cut itself.
+    // Only the nearest EOS in the preceding n-gram window matters. It and older
+    // slots are missing. A current EOS still uses its own predecessors.
     int64_t cut = -1;
-    for (int64_t p = 0; p < pos; ++p) {
-        const int32_t tp = tokens[p];
-        for (int e : end_tokens_) {
-            if (tp == e) { cut = p; break; }
+    for (int s = 1; s < ngram_size_ && s <= pos; ++s) {
+        const int64_t p = pos - s;
+        if (std::find(end_tokens_.begin(), end_tokens_.end(), tokens[p]) != end_tokens_.end()) {
+            cut = p;
+            break;
         }
-        if (cut >= 0) break;
     }
     for (int h = 0; h < n_heads_; ++h) {
         uint64_t mixv = 0;
