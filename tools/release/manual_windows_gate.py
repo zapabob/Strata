@@ -5,6 +5,7 @@ import json
 import re
 import os
 import stat
+import struct
 import tempfile
 import tarfile
 import zipfile
@@ -140,6 +141,17 @@ def verify(stage: Path, pin: str, payloads: tuple[str, ...] = PAYLOADS) -> None:
     verify_set(os.listdir(stage), checked_open, pin, payloads)
     if set(os.listdir(stage)) != {*payloads, SUMS}:
         raise ValueError('stage changed')
+    # build_ubuntu uses the same receipt checker for its individual tarballs.
+    if len(payloads) == 1 and payloads[0].endswith('.tar.gz'):
+        return
+    if len(payloads) not in (2, 6):
+        raise ValueError('expected a Windows app pair or a complete combined release')
+    version = payloads[0][len('Strata-'):-len('-windows-x64-setup.exe')]
+    if payloads[:2] != payload_names('v' + version):
+        raise ValueError('wrong Windows app pair')
+    with checked_open(payloads[0]) as installer:
+        check_pe_version(installer, version)
+    verify_portable(stage / payloads[1], version)
     if len(payloads) == 6:
         verify_additional(stage, payloads)
 
@@ -270,6 +282,84 @@ def stream_copy(source: BinaryIO, output: BinaryIO, installed: BinaryIO | None =
     return digest.hexdigest()
 
 
+def check_pe_version(stream: BinaryIO, version: str) -> None:
+    """Check numeric FileVersion and ProductVersion without loading an executable.
+
+    An NSIS bootstrap can be PE32 even when the desktop shell is PE32+.
+    Follow the PE resource directory to RT_VERSION / ID / language. Checking
+    arbitrary signatures in the installer overlay could select a bundled DLL.
+    See Microsoft PE format (.rsrc) and VS_FIXEDFILEINFO.
+    """
+    def read_at(offset, size):
+        stream.seek(offset)
+        data = stream.read(size)
+        if len(data) != size:
+            raise ValueError('truncated Windows executable')
+        return data
+
+    if read_at(0, 2) != b'MZ':
+        raise ValueError('invalid Windows executable')
+    pe, = struct.unpack('<I', read_at(60, 4))
+    if pe < 64 or read_at(pe, 4) != b'PE\0\0':
+        raise ValueError('invalid PE header')
+    count, size = struct.unpack('<H12xH', read_at(pe + 6, 16))
+    optional = read_at(pe + 24, size)
+    directory = {b'\x0b\x01': 96, b'\x0b\x02': 112}.get(optional[:2])
+    if (not directory or not 1 <= count <= 96 or size < directory + 24
+            or struct.unpack_from('<I', optional, directory - 4)[0] < 3):
+        raise ValueError('missing PE resource directory')
+    rva, length = struct.unpack_from('<II', optional, directory + 16)
+    if not rva or length < 16 or rva + length > 1 << 32:
+        raise ValueError('invalid PE resource span')
+    sections = read_at(pe + 24 + size, count * 40)
+    locations = []
+    for i in range(count):
+        address, stored, raw = struct.unpack_from('<III', sections, 40 * i + 12)
+        if address <= rva and rva + length <= address + stored:
+            locations.append(raw + rva - address)
+    if len(locations) != 1:
+        raise ValueError('missing or ambiguous PE resource section')
+
+    def resource(offset, n):
+        if offset < 0 or offset + n > length:
+            raise ValueError('version resource outside PE resource directory')
+        return read_at(locations[0] + offset, n)
+
+    def entries(offset):
+        named, ids = struct.unpack('<HH', resource(offset + 12, 4))
+        return struct.iter_unpack('<II', resource(offset + 16, (named + ids) * 8))
+
+    def subdir(node, key):
+        found = [addr for name, addr in entries(node) if name == key]
+        if len(found) != 1 or not found[0] & 0x80000000:
+            raise ValueError('expected one numeric PE version resource')
+        return found[0] & 0x7fffffff
+
+    languages = list(entries(subdir(subdir(0, 16), 1)))
+    if not languages or len({name for name, _ in languages}) != len(languages):
+        raise ValueError('missing or repeated PE version language')
+    expected = (*map(int, version.split('.')), 0)
+    key = 'VS_VERSION_INFO\0'.encode('utf-16-le')
+    for language, addr in languages:
+        if language > 65535 or addr & 0x80000000:
+            raise ValueError('invalid PE version language entry')
+        data, size = struct.unpack('<II', resource(addr, 8))
+        if size < 92 or size > 65535:
+            raise ValueError('invalid version resource size')
+        block = resource(data - rva, size)
+        total, fixed, kind = struct.unpack_from('<HHH', block)
+        if not 92 <= total <= size or fixed != 52 or kind or block[6:38] != key:
+            raise ValueError('invalid VS_VERSION_INFO')
+        signature, _, file_hi, file_lo, product_hi, product_lo = struct.unpack_from('<6I', block, 40)
+        if signature != 0xfeef04bd:
+            raise ValueError('invalid VS_FIXEDFILEINFO')
+        for field, hi, lo in [('file', file_hi, file_lo), ('product', product_hi, product_lo)]:
+            actual = (hi >> 16, hi & 0xffff, lo >> 16, lo & 0xffff)
+            if actual != expected:
+                raise ValueError(f'PE {field} version mismatch: expected {version}, got {".".join(map(str, actual))}')
+    stream.seek(0)
+
+
 def build_stage(stage: Path, manifest_path: Path, installed: Path) -> str:
     """Assemble only an unqualified candidate. The independently frozen receipt is never created here."""
     root = ROOT
@@ -314,9 +404,7 @@ def build_stage(stage: Path, manifest_path: Path, installed: Path) -> str:
         out = Path(scratch) / 'payloads'
         out.mkdir()
         with open_input(setup) as src, (out / names[0]).open('xb') as dst:
-            if src.read(2) != b'MZ':
-                raise ValueError('invalid NSIS installer')
-            src.seek(0)
+            check_pe_version(src, version)
             setup_digest = stream_copy(src, dst)
         archive = out / names[1]
         hashes = {}
@@ -324,9 +412,7 @@ def build_stage(stage: Path, manifest_path: Path, installed: Path) -> str:
             for name in sorted(sources):
                 with open_input(sources[name], cargo_shell=name == SHELL) as src, open_input(actual[name]) as mirror:
                     if name == SHELL:
-                        if src.read(2) != b'MZ':
-                            raise ValueError('invalid shell executable')
-                        src.seek(0)
+                        check_pe_version(src, version)
                     with z.open(name, 'w') as member:
                         hashes[name] = stream_copy(src, member, mirror)
                         if name == VECTOR and hashes[name] != VECTOR_SHA256:
@@ -554,7 +640,9 @@ def verify_portable(archive_path: Path, version: str) -> None:
         if (archive.read('control/VERSION').decode('utf-8').strip() != version
                 or parse_json(archive.read('host/package.json')).get('version') != version):
             raise ValueError('portable application version differs')
-        for name in (SHELL, 'control/python/python.exe', 'node/node.exe'):
+        with archive.open(SHELL) as shell:
+            check_pe_version(shell, version)
+        for name in ('control/python/python.exe', 'node/node.exe'):
             with archive.open(name) as member:
                 if member.read(2) != b'MZ':
                     raise ValueError('invalid portable executable')
@@ -688,7 +776,6 @@ def verify_ubuntu_app(path: Path, version: str, commit: str, engines: dict) -> N
 def verify_additional(stage: Path, names: tuple[str, ...]) -> None:
     setup, portable, aio, flash, q4, ubuntu_app = names
     version = setup[len('Strata-'):-len('-windows-x64-setup.exe')]
-    verify_portable(stage / portable, version)
     commit = verify_all_in_one(stage / aio, version, {name: digest_path(stage / name) for name in (setup, portable)})
     engines = {}
     for name, geometry, folder in zip((flash, q4), GEOMETRIES, component_dirs(version, 'linux'), strict=True):
@@ -716,10 +803,6 @@ def build_all_in_one(output: Path, manifest_path: Path, app: Path, app_pin: str,
             raise ValueError('all input and output trees must be separate')
     version = manifest['product_version']
     verify(app, app_pin, names[:2])
-    verify_portable(app / names[1], version)
-    with open_input(app / names[0]) as stream:
-        if stream.read(2) != b'MZ':
-            raise ValueError('invalid Windows installer')
     inputs = {name: app / name for name in names[:2]}
     commits = set()
     for directory, geometry, component, pin in zip(component_dirs(version), GEOMETRIES, components, pins, strict=True):

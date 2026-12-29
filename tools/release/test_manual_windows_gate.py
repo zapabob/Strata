@@ -8,6 +8,7 @@ import runpy
 import tarfile
 import zipfile
 import stat
+import struct
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,6 +20,49 @@ import build_ubuntu
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def versioned_pe(version, product=None, *, x64=True):
+    """Inert PE header, a single .rsrc section and one fixed version record."""
+    data = bytearray(1024)
+    data[:2] = b'MZ'
+    struct.pack_into('<I', data, 60, 128)
+    opt_size = 240 if x64 else 224
+    struct.pack_into('<4sHH12xH', data, 128, b'PE\0\0', 0x8664 if x64 else 0x14c, 1, opt_size)
+    struct.pack_into('<H', data, 152, 0x20b if x64 else 0x10b)
+    struct.pack_into('<I16xII', data, 152 + (108 if x64 else 92), 16, 4096, 512)
+    struct.pack_into('<8s4I', data, 152 + opt_size, b'.rsrc', 512, 4096, 512, 512)
+    for offset, ident, child in [(0, 16, 0x80000018), (24, 1, 0x80000030), (48, 1033, 72)]:
+        struct.pack_into('<HHII', data, 512 + offset + 12, 0, 1, ident, child)
+    struct.pack_into('<4I', data, 512 + 72, 4096 + 88, 92, 0, 0)
+    struct.pack_into('<3H32s', data, 600, 92, 52, 0, 'VS_VERSION_INFO\0'.encode('utf-16-le'))
+
+    def words(value):
+        major, minor, patch = map(int, value.split('.'))
+        return (major << 16) | minor, patch << 16
+    struct.pack_into('<6I', data, 640, 0xfeef04bd, 0x10000, *words(version), *words(product or version))
+    return bytes(data)
+
+
+class BinaryIdentity(unittest.TestCase):
+    def test_read_both_pe_formats_and_both_version_fields(self):
+        for x64 in (False, True):
+            gate.check_pe_version(io.BytesIO(versioned_pe('0.20.0', x64=x64)), '0.20.0')
+            for version, product in [('0.16.0', '0.16.0'), ('0.16.0', '0.20.0'), ('0.20.0', '0.16.0')]:
+                with self.assertRaisesRegex(ValueError, 'version mismatch'):
+                    gate.check_pe_version(io.BytesIO(versioned_pe(version, product, x64=x64)), '0.20.0')
+
+    def test_no_magic_scan_or_out_of_bounds_resources(self):
+        valid = versioned_pe('0.20.0')
+        for invalid in (b'MZ' + valid[600:], valid[:42], valid[:650]):
+            with self.assertRaises(ValueError):
+                gate.check_pe_version(io.BytesIO(invalid), '0.20.0')
+        for offset, word in [(128, 0), (260, 2), (528, 15), (532, 0x80000000), (580, 0xffffffff),
+                             (584, 0xffffff00), (588, 36), (606, 0), (640, 0), (652, 1)]:
+            bad = bytearray(valid)
+            struct.pack_into('<I', bad, offset, word)
+            with self.subTest(offset=offset), self.assertRaises(ValueError):
+                gate.check_pe_version(io.BytesIO(bad), '0.20.0')
 
 
 class Manual(unittest.TestCase):
@@ -172,7 +216,7 @@ class CandidateStage(unittest.TestCase):
                          installer_names=[self.names[0]], assets=[*self.names, gate.SUMS], windows_qualified=False)
         self.config = dict(productName='Strata', bundle=dict(resources=dict(gate.RESOURCES), createUpdaterArtifacts=False))
         self.payload = {
-            gate.SHELL: b'MZshell', 'host/dist/index.html': b'UI', 'host/server/index.mjs': b'host',
+            gate.SHELL: versioned_pe('0.13.1'), 'host/dist/index.html': b'UI', 'host/server/index.mjs': b'host',
             'host/package.json': b'{"version":"0.13.1"}', 'host/hakua-chatbot.enabled': b'',
             'node/node.exe': b'MZnode', 'control/VERSION': b'0.13.1\n', 'control/python/python.exe': b'MZpython',
             'control/strata.py': b'pass', 'harness/BUNDLE.json': b'{}', 'notices/NOTICES.json': b'{}',
@@ -181,7 +225,7 @@ class CandidateStage(unittest.TestCase):
         self.write(self.manifest, json.dumps(self.data).encode())
         self.write(self.root / 'VERSION', b'0.13.1\n')
         self.write(self.tauri / 'tauri.conf.json', json.dumps(self.config).encode())
-        self.write(self.setup, b'MZsetup')
+        self.write(self.setup, versioned_pe('0.13.1', x64=False))
         self.write(self.installed / 'uninstall.exe', b'MZuninstall')
         self.write(self.release / 'unrelated.txt', b'private')
         self.write(self.tauri / 'resources/engine-bundle/model.gguf', b'private')
@@ -222,6 +266,17 @@ class CandidateStage(unittest.TestCase):
         self.assertEqual(list(self.manifest.parent.iterdir()), [self.manifest])
         with self.assertRaises(ValueError):
             gate.contract(self.data, self.data['tag'])
+
+    def test_stale_windows_binary_in_a_correctly_named_stage(self):
+        for stale in (self.setup, self.source(gate.SHELL)):
+            original = stale.read_bytes()
+            self.write(stale, versioned_pe('0.12.7'))
+            if stale != self.setup:
+                self.write(self.installed / gate.SHELL, stale.read_bytes())
+            with self.assertRaisesRegex(ValueError, 'version mismatch'):
+                self.build()
+            self.assertFalse(self.stage.exists())
+            self.write(stale, original)
 
     def test_refuses_wrong_installer_and_versions(self):
         self.write(self.setup.with_name('old.exe'), b'MZold')
@@ -368,10 +423,10 @@ class AdditionalAssets(unittest.TestCase):
         self.declaration.write_text(json.dumps(self.data), encoding='utf-8')
         self.app = self.root / 'app'
         self.app.mkdir()
-        (self.app / self.base[0]).write_bytes(b'MZsetup')
+        (self.app / self.base[0]).write_bytes(versioned_pe(self.version, x64=False))
         with zipfile.ZipFile(self.app / self.base[1], 'x') as app:
             for name in (gate.SHELL, 'node/node.exe', 'control/python/python.exe'):
-                app.writestr(name, b'MZinert')
+                app.writestr(name, versioned_pe(self.version) if name == gate.SHELL else b'MZinert')
             app.writestr('host/package.json', json.dumps({'version': self.version}))
             app.writestr('host/server/index.mjs', b'host')
             app.writestr('host/dist/index.html', b'UI')
