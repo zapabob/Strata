@@ -1,3 +1,4 @@
+import {waitForFixtureHost} from './helpers/wait-for-fixture-host.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -441,11 +442,7 @@ test('P1.5: host HTTP API routes (/api/memory, /api/workspace-search, and intern
     cleanup(outside);
   });
 
-  let ready = false;
-  for (let i = 0; i < 120 && !ready; i++) {
-    try { ready = (await fetch(`http://127.0.0.1:${port}/api/health`)).ok; } catch { await new Promise(r => setTimeout(r, 100)); }
-  }
-  assert.ok(ready, 'host started on ephemeral port');
+  await waitForFixtureHost(host, port);
 
   const base = `http://127.0.0.1:${port}`;
   // 1. Internal MCP bridge endpoint rejects unauthenticated requests

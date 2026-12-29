@@ -1,3 +1,4 @@
+import {waitForFixtureHost} from './helpers/wait-for-fixture-host.mjs';
 // #7130: which web pages may use the host's /api (server/request-guard.mjs). A page of another site, of another localhost port or of a rebound name is
 // refused; the host's own page (with the token it was served) works; scripts without Origin work. Run on a real host started on a scratch profile.
 import test from 'node:test';
@@ -12,7 +13,6 @@ import { transform } from 'esbuild';
 import { createRequestGuard } from '../server/request-guard.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const delay = ms => new Promise(r => setTimeout(r, ms));
 async function freePort() { const s = net.createServer(); await new Promise(r => s.listen(0, '127.0.0.1', r)); const p = s.address().port; await new Promise(r => s.close(r)); return p; }
 
 async function startHost() {
@@ -31,10 +31,18 @@ async function startHost() {
   delete env.STRATA_PACKAGED; delete env.STRATA_ALLOWED_HOSTS; delete env.STRATA_DEV_ORIGINS;
   const host = spawn(process.execPath, ['server/index.mjs'], { cwd: root, stdio: 'ignore', env });
   const exit = new Promise(r => host.once('exit', (code, signal) => r({ code, signal })));
-  let up = false;
-  for (let i = 0; i < 150 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/api/health`)).ok; } catch { await delay(100); } }
-  assert.ok(up, 'host started');
-  return { port, done: async () => { host.kill('SIGKILL'); await exit; await rm(home, { recursive: true, force: true }).catch(() => {}); } };
+  const done = async () => {
+    if (host.exitCode === null && !host.signalCode) host.kill('SIGKILL');
+    await exit;
+    await rm(home, { recursive: true, force: true, maxRetries: 3 });
+  };
+  try {
+    await waitForFixtureHost(host, port);
+    return { port, done };
+  } catch (error) {
+    await done();
+    throw error;
+  }
 }
 
 /** One HTTP/1.1 request on its own socket, headers exactly as given (Host included). Resolves { status, headers, body }. */

@@ -1,3 +1,4 @@
+import {waitForFixtureHost} from './helpers/wait-for-fixture-host.mjs';
 // #5084: the person's own rules for every chat. Settings saves them to <data>/agent/home/AGENTS.md (the file the Harness reads in agent
 // mode); the plain chat paths add the same text to the system prompt. With no rules the prompt is byte-identical to the one before.
 import test from 'node:test';
@@ -83,8 +84,7 @@ test('the host route saves the rules and the next chat request carries them; cle
   const env = { ...process.env, STRATA_HOME: home, STRATA_MODELS_DIR: join(home, 'models'), STRATA_WORKSPACE: join(home, 'work'), STRATA_SETTINGS_FILE: join(home, 'settings.json'), STRATA_COMPONENTS_DIR: join(home, 'components'), STRATA_CONTROL_DIR: join(home, 'no-control'), STRATA_HARNESS_DIR: join(home, 'no-harness'), STRATA_NATIVE_REPO: join(home, 'no-repo'), STRATA_PORT: String(port), STRATA_SHARE_PORT: String(await freePort()), STRATA_TUNNEL_PORT: String(await freePort()), STRATA_BIND: '127.0.0.1', STRATA_REAL_ENGINE: '0', STRATA_TEST_HARDWARE: ROOMY_HOST, STRATA_AGENT: 'off', STRATA_NO_ACQUIRE: '1' };
   child = spawn(process.execPath, ['server/index.mjs'], { cwd: join(import.meta.dirname, '..'), windowsHide: true, stdio: 'ignore', env });
   exited = once(child, 'exit');
-  let up = false; for (let n = 0; n < 150 && !up; n++) { try { up = (await fetch(base + '/api/health')).ok; } catch { /* starting */ } if (!up) await new Promise(r => setTimeout(r, 100)); }
-  assert.ok(up, 'fixture host started');
+  await waitForFixtureHost(child, port);
   const ask = async () => {
     const res = await fetch(base + '/api/chat/stream', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message: 'Hello', history: [], agent: false, useTools: false, mode: 'bypass', remoteModel: { connectionId: 'fixture', modelId: 'plain' } }) });
     assert.equal(res.status, 200); await res.text();

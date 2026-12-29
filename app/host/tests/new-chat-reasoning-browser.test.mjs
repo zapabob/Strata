@@ -1,6 +1,7 @@
 // Run with STRATA_TEST_CHROME set to a Chromium executable.
 import { testBrowserEnvironment } from './helpers/browser-executable.mjs';
 import test from 'node:test';
+import { openViteFixture } from './helpers/open-vite-fixture.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
@@ -19,7 +20,8 @@ test('new Qwen4 chats show the effort that the Max preference sends', {skip: !pr
   const server = createServer(vite.middlewares).listen(0, '127.0.0.1');
   t.after(() => { server.close(); server.closeAllConnections(); });
   await once(server, 'listening');
-  const browser = await chromium.launch({ env: testBrowserEnvironment(), executablePath: process.env.STRATA_TEST_CHROME, headless: true});
+  const browser = await chromium.launch({ env: testBrowserEnvironment(), executablePath: process.env.STRATA_TEST_CHROME, headless: true,
+    args: ['--disable-gpu', '--disable-background-networking'] });
   t.after(() => browser.close());
   const page = await browser.newPage({locale: 'en-US'});
   page.setDefaultTimeout(7500);
@@ -30,10 +32,9 @@ test('new Qwen4 chats show the effort that the Max preference sends', {skip: !pr
     if (path === '/api/chat/stream') return route.fulfill({contentType: 'application/x-ndjson', body: '{"type":"done","finishReason":"stop"}\n'});
     return route.fulfill({json: {}});
   });
-  const ready = page.waitForResponse(r => r.url().endsWith('/api/native'));
-  await page.goto(`http://127.0.0.1:${server.address().port}/tests/fixtures/new-chat-reasoning.html`);
-  await ready;
   const defaultEffort = page.getByRole('combobox', {name: 'How deeply a new chat thinks'});
+  await openViteFixture(page, `http://127.0.0.1:${server.address().port}/tests/fixtures/new-chat-reasoning.html`,
+    defaultEffort, {native: true});
   const reasoning = page.getByRole('button', {name: /^Reasoning effort:/});
   await defaultEffort.click();
   await page.getByRole('option', {name: 'Max', exact: true}).click();

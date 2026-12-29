@@ -1,3 +1,4 @@
+import {waitForFixtureHost} from './helpers/wait-for-fixture-host.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -14,7 +15,6 @@ import { fileResponseHeaders } from '../server/chat-files.mjs';
  */
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const delay = ms => new Promise(r => setTimeout(r, ms));
 async function freePort() { const s = net.createServer(); await new Promise(r => s.listen(0, '127.0.0.1', r)); const p = s.address().port; await new Promise(r => s.close(r)); return p; }
 
 test('only the types a browser can run script from get the sandbox policy', () => {
@@ -61,9 +61,7 @@ test('a real host: an SVG from the chat folder comes with the sandbox policy, a 
   const host = spawn(process.execPath, ['server/index.mjs'], { cwd: root, stdio: 'ignore', env });
   const exit = new Promise(r => host.once('exit', r));
   try {
-    let up = false;
-    for (let i = 0; i < 150 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/api/health`)).ok; } catch { await delay(100); } }
-    assert.ok(up, 'host started');
+    await waitForFixtureHost(host, port);
     const get = name => fetch(`http://127.0.0.1:${port}/api/files/raw?sessionId=probe&path=${encodeURIComponent(name)}`);
     const svg = await get('plain.svg');
     assert.equal(svg.status, 200);

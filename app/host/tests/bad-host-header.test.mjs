@@ -1,3 +1,4 @@
+import {waitForFixtureHost} from './helpers/wait-for-fixture-host.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -33,14 +34,12 @@ async function startHost(t, overrides = {}) {
   for (const stream of [host.stdout, host.stderr]) stream.on('data', chunk => { diagnostics = (diagnostics + chunk).slice(-6000); });
   const exit = new Promise(r => host.once('exit', (code, signal) => r({ code, signal })));
   const done = async () => { if (host.exitCode === null) host.kill('SIGKILL'); await exit; await rm(home, { recursive: true, force: true }).catch(() => {}); };
-  // Upstream calls startHost() without a test object and registers t.after(h.done)
-  // at the call site. A caller that does pass t gets the same cleanup here, but
-  // t.after must never be reached through undefined: that TypeError leaked the
-  // spawned host and kept the runner alive forever (#E2E hang).
-  if (t) t.after(done);
-  let up = false, lastProbe = '';
-  for (let i = 0; i < 150 && !up && host.exitCode === null; i++) { try { const response = await fetch(`http://127.0.0.1:${port}/api/health`, {signal: AbortSignal.timeout(1000)}); up = response.ok; lastProbe = `${response.status} ${(await response.text()).slice(0,500)}`; } catch (error) { lastProbe = `${error.message}: ${error.cause?.code ?? ''}`; await delay(100); } }
-  assert.ok(up, `host started (exit ${host.exitCode}, last probe ${lastProbe}): ` + diagnostics);
+  t.after(done);
+  try {
+    await waitForFixtureHost(host, port);
+  } catch (error) {
+    throw new Error(error.message + ': ' + diagnostics, { cause: error });
+  }
   return { host, port, sharePort, exit, done };
 }
 
@@ -128,8 +127,7 @@ test('Hub downloads are local to the app and require Control', async t => {
 });
 
 test('malformed JSON on inference routes returns 400 without changing route or key checks', async t => {
-  const h = await startHost();
-  t.after(h.done);
+  const h = await startHost(t);
   const host = `http://127.0.0.1:${h.port}`;
   const json = { 'content-type': 'application/json' };
   const key = 'test-only-key';

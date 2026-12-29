@@ -19,10 +19,11 @@ import { documentsFolder } from './model-directory-default.mjs';
 import { utf8Script } from './powershell-utf8.mjs';
 
 /** Windows: the Roaming and Local AppData folders as the SYSTEM names them. A folder redirected to another drive (a corporate Known Folder redirect, #7768) is not under <home>\AppData, and it is the account's own, not a sandbox's. */
-export function windowsKnownFolders() {
-  const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', utf8Script("[Environment]::GetFolderPath('ApplicationData'); [Environment]::GetFolderPath('LocalApplicationData')")], { encoding: 'utf8', timeout: 5000, windowsHide: true });
-  const [appData, localAppData] = out.split(/\r?\n/).map(s => s.trim());
-  return { appData: win32.isAbsolute(appData ?? '') ? appData : null, localAppData: win32.isAbsolute(localAppData ?? '') ? localAppData : null };
+export function windowsKnownFolders(query = execFileSync) {
+  const out = query('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', utf8Script("[Environment]::GetFolderPath('ApplicationData'); [Environment]::GetFolderPath('LocalApplicationData'); [Environment]::GetFolderPath('MyDocuments')")], { encoding: 'utf8', timeout: 10000, windowsHide: true });
+  const [appData, localAppData, documents] = out.split(/\r?\n/).map(s => s.trim());
+  return { appData: win32.isAbsolute(appData ?? '') ? appData : null, localAppData: win32.isAbsolute(localAppData ?? '') ? localAppData : null,
+    documents: win32.isAbsolute(documents ?? '') ? documents : null };
 }
 
 const TRUE = new Set(['1', 'true', 'yes', 'on']);
@@ -116,10 +117,19 @@ export function applySandboxLayout(env = process.env, real = null, options = {})
       try { known = (options.knownFolders ?? windowsKnownFolders)(); } catch { known = null; }
       if (known && !isRelocated(env, realProfile({ home: first.home, known }))) return { relocated: false, base: null, derived: {}, folders: {}, problems: [] };
     }
-    let docs; try { docs = (options.realDocuments ?? (() => documentsFolder({ env: {}, home: first.home })))(); } catch { docs = undefined; }   // the account's own home, not the relocated $HOME
+    // Windows uses a single Known Folder snapshot for both the account's
+    // protection list and the relocated process. Preserve explicit overrides.
+    let docs;
+    try {
+      docs = options.realDocuments ? options.realDocuments() :
+        known?.documents ?? documentsFolder({ env: {}, home: first.home });
+    } catch { docs = undefined; }
     real = realProfile({ documents: docs, known });
   }
-  const layout = sandboxLayout(env, real, options);
+  const useKnown = real.platform === 'win32' && real.known?.documents && !options.documents;
+  const layout = sandboxLayout(env, real, useKnown
+    ? { ...options, documents: () => real.known.documents }
+    : options);
   if (!layout.relocated) return layout;
   if (layout.problems.length) {
     throw new Error('Strata was started with a relocated profile (a sandbox), but its own folders would still be the real ones, so it did not start: '

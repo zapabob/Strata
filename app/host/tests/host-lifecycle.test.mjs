@@ -1,3 +1,4 @@
+import {waitForFixtureHost} from './helpers/wait-for-fixture-host.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -46,9 +47,13 @@ async function startHost(extraEnv = {}, spawnOptions = {}) {
     cwd: root, stdio: 'ignore', ...spawnOptions,
     env: { ...process.env, STRATA_HOME: home, STRATA_MODELS_DIR: join(home, 'models'), STRATA_PORT: String(port), STRATA_SHARE_PORT: String(await freePort()), STRATA_TUNNEL_PORT: String(await freePort()), STRATA_REAL_ENGINE: '1', ...extraEnv },
   });
-  let up = false;
-  for (let i = 0; i < 120 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/api/health`)).ok; } catch { await delay(100); } }
-  assert.ok(up, 'host started');
+  try {
+    await waitForFixtureHost(host, port);
+  } catch (error) {
+    if (host.exitCode === null && !host.signalCode) host.kill();
+    await rm(home, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
+    throw error;
+  }
   return { host, port, home, done: () => rm(home, { recursive: true, force: true }) };
 }
 
@@ -77,9 +82,7 @@ test('Started by the shell (STRATA_EXIT_WITH_PARENT=1), the host leaves when its
   `], { cwd: root, stdio: ['ignore', 'pipe', 'inherit'] });
   const hostPid = await new Promise(r => shell.stdout.once('data', c => r(Number(String(c).trim()))));
   t.after(() => { try { process.kill(hostPid, 'SIGKILL'); } catch { /* gone */ } shell.kill('SIGKILL'); });
-  let up = false;
-  for (let i = 0; i < 120 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/api/health`)).ok; } catch { await delay(100); } }
-  assert.ok(up, 'host started');
+  await waitForFixtureHost(shell, port);
   assert.ok(alive(hostPid));
   shell.kill('SIGKILL');                         // TerminateProcess on Windows: nothing is announced
   assert.ok(await until(() => !alive(hostPid), 20000), 'the host outlived its killed shell');

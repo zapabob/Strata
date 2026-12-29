@@ -1,3 +1,4 @@
+import {waitForFixtureHost} from './helpers/wait-for-fixture-host.mjs';
 // A link the host refuses to open (javascript:, data:, file:, vbscript:, a malformed address, a file outside the previews) is a bad
 // request: 400 with the reason, not 500 (seen on the Strix tester build, 11-16: javascript: answered 500). Nothing is launched.
 import test from 'node:test';
@@ -41,9 +42,7 @@ test('the host answers a refused link with 400 and its reason', { timeout: 60_00
   const host = spawn(process.execPath, ['server/index.mjs'], { cwd: root, stdio: 'ignore', env });
   const exit = new Promise(r => host.once('exit', r));
   t.after(async () => { host.kill('SIGKILL'); await exit; await rm(home, { recursive: true, force: true }).catch(() => {}); });
-  let up = false;
-  for (let i = 0; i < 150 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/api/health`)).ok; } catch { await new Promise(r => setTimeout(r, 100)); } }
-  assert.ok(up, 'host started');
+  await waitForFixtureHost(host, port);
   for (const url of ['javascript:alert(1)', 'data:text/html,x', 'file:///etc/passwd', 'vbscript:msgbox(1)']) {
     const r = await fetch(`http://127.0.0.1:${port}/api/artifacts/open`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'open', url }) });
     assert.equal(r.status, 400, url);

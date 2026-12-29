@@ -2,6 +2,7 @@
 // Run with STRATA_TEST_CHROME set to a Chromium executable.
 import { testBrowserEnvironment } from './helpers/browser-executable.mjs';
 import test from 'node:test';
+import { openViteFixture } from './helpers/open-vite-fixture.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
@@ -19,7 +20,8 @@ test('the All chats dialog deletes any chat it lists', {skip: !process.env.STRAT
   const server = createServer(vite.middlewares).listen(0, '127.0.0.1');
   t.after(() => { server.close(); server.closeAllConnections(); });
   await once(server, 'listening');
-  const browser = await chromium.launch({ env: testBrowserEnvironment(), executablePath: process.env.STRATA_TEST_CHROME, headless: true});
+  const browser = await chromium.launch({ env: testBrowserEnvironment(), executablePath: process.env.STRATA_TEST_CHROME, headless: true,
+    args: ['--disable-gpu', '--disable-background-networking'] });
   t.after(() => browser.close());
   const page = await browser.newPage({locale: 'en-US', viewport: {width: 1400, height: 900}});
   page.setDefaultTimeout(7500);
@@ -28,9 +30,9 @@ test('the All chats dialog deletes any chat it lists', {skip: !process.env.STRAT
   await page.addInitScript(() => localStorage.setItem('strata.sessions.v1', JSON.stringify(Array.from({length: 25}, (_, i) => ({
     id: `s${i}`, title: `Chat ${i}`, createdAt: '2026-12-01T00:00:00.000Z', updatedAt: new Date(Date.UTC(2026, 11, 25 - i)).toISOString(), messages: [], workspace: '', tokensIn: 0, tokensOut: 0,
   })))));
-  await page.goto(`http://127.0.0.1:${server.address().port}/tests/fixtures/all-chats.html`, {timeout: 60000});   // the first load compiles the app
-
-  await page.getByRole('button', {name: 'View all chats'}).click();
+  const viewAll = page.getByRole('button', {name: 'View all chats'});
+  await openViteFixture(page, `http://127.0.0.1:${server.address().port}/tests/fixtures/all-chats.html`, viewAll);
+  await viewAll.click();
   const all = page.getByRole('dialog', {name: 'All chats'}), confirm = page.getByRole('dialog', {name: 'Delete this chat?'});
   const remove = all.getByRole('button', {name: 'Delete Chat 24', exact: true});
   await remove.waitFor();

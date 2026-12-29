@@ -1,3 +1,4 @@
+import {waitForFixtureHost} from './helpers/wait-for-fixture-host.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
@@ -113,12 +114,18 @@ async function startHost() {
     cwd: HOST_ROOT, env: { ...process.env, STRATA_HOME: home, STRATA_WORKSPACE: home, STRATA_PORT: String(port), STRATA_REAL_ENGINE: '0' }, stdio: 'ignore',
   });
   const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 150; i++) {
-    try { if ((await fetch(`${base}/api/health`)).ok) return { child, base, home }; } catch { /* not up yet */ }
-    await new Promise(r => setTimeout(r, 100));
+  try {
+    await waitForFixtureHost(child, port);
+    return { child, base, home };
+  } catch (error) {
+    if (child.exitCode === null && !child.signalCode) {
+      const ended = new Promise(resolve => child.once('exit', resolve));
+      child.kill();
+      await ended;
+    }
+    await rm(home, { recursive: true, force: true, maxRetries: 3 });
+    throw error;
   }
-  child.kill();
-  throw new Error('the host did not become healthy');
 }
 
 test('the host accepts a typed folder path for the picker and for adding a skill, on every OS', { timeout: 60000 }, async () => {

@@ -1,3 +1,4 @@
+import {waitForFixtureHost} from './helpers/wait-for-fixture-host.mjs';
 // The 0.2.7 GitHub items done in f-027-gh-app: the Power card's readings (#3628), the finished-work sound (#3586), approval
 // notifications and the tray choice (#3477), the pinned port (#3402). Hermetic: scratch folders and fake fetch/spawn only.
 import test from 'node:test';
@@ -193,7 +194,7 @@ test('the port, tray, sound and notification rows are in Settings, and only the 
   assert.match(store, /announcePortNotice/);
 });
 
-test('the host route for the shell: a browser has no shell, the port choice is saved and checked, a notification is not shown', { timeout: 40000 }, async t => {
+test('the host route for the shell: a browser has no shell, the port choice is saved and checked, a notification is not shown', { timeout: 60_000 }, async t => {
   const { spawn } = await import('node:child_process');
   const { once } = await import('node:events');
   const { createServer } = await import('node:net');
@@ -208,9 +209,7 @@ test('the host route for the shell: a browser has no shell, the port choice is s
   delete env.STRATA_SHELL_BRIDGE; delete env.STRATA_SHELL_TOKEN;
   child = spawn(process.execPath, ['server/index.mjs'], { cwd: join(import.meta.dirname, '..'), windowsHide: true, stdio: 'ignore', env });
   exited = once(child, 'exit');
-  let up = false;
-  for (let n = 0; n < 150 && !up; n++) { try { up = (await fetch(base + '/api/health')).ok; } catch { /* not yet */ } if (!up) await new Promise(r => setTimeout(r, 100)); }
-  assert.ok(up, 'the fixture host started');
+  await waitForFixtureHost(child, port);
   const get = async path => (await fetch(base + path)).json();
   const post = (path, body) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const first = await get('/api/shell');

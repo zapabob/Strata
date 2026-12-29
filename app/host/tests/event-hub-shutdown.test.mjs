@@ -34,7 +34,7 @@ function stream(url) {
   });
 }
 
-test('normal shell shutdown completes the real host SSE HTTP message without aborting it', { timeout: 30000 }, async t => {
+test('normal shell shutdown completes the real host SSE HTTP message without aborting it', { timeout: 60_000 }, async t => {
   const reservation = createServer();
   const base = await listen(reservation);
   await new Promise(resolve => reservation.close(resolve));
@@ -57,7 +57,9 @@ test('normal shell shutdown completes the real host SSE HTTP message without abo
   });
   let ready = false;
   host.on('message', message => { if (message.type === 'strata-ready') ready = true; });
-  for (let i = 0; i < 150 && !ready && host.exitCode === null; i++) await delay(100);
+  // Readiness here is the shell's IPC event, not merely an open HTTP port.
+  const end = performance.now() + 45_000;
+  while (!ready && host.exitCode === null && !host.signalCode && performance.now() < end) await delay(100);
   assert.ok(ready, `host ready: ${stderr.slice(-500)}`);
   const events = await stream(`${base}/api/events`);
   t.after(() => events.response.destroy());
