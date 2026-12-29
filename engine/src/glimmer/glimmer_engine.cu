@@ -20,6 +20,9 @@
 #include "glimmer_dp4a_pp.cuh"
 #include "glimmer_dp4a_t16.cuh"
 #include "glimmer_engine.hpp"
+#ifdef STRATA_RESIDENT_CUDA
+#include "strata/kv/gqa_panel.hpp"
+#endif
 #include "glimmer_flash_attn_tc.cuh"
 #include "glimmer_fp4_tc.cuh"
 #include "glimmer_host_pool.hpp"
@@ -1522,6 +1525,11 @@ struct GlimmerEngine::Impl {
     bool h_tok_busy = false;
 
     DeviceWorkspace ws[2];
+    bool resident = false;
+#ifdef STRATA_RESIDENT_CUDA
+    // Destroy the histories before the per-device foreground streams.
+    std::unique_ptr<strata::kv::GqaPanel> global_panel[2];
+#endif
     PinnedBuf<float> h_emb;
     PinnedBuf<float> h_batch_logits;
     size_t h_batch_logits_cap = 0;
@@ -1561,7 +1569,7 @@ struct GlimmerEngine::Impl {
     PinnedBuf<float> h_stage_res;
     PinnedBuf<float> h_stage_taps;
     pseudo_p2p::PseudoP2PChannel pseudo_p2p_;
-    bool use_pseudo_sli_tp2 = false;
+    GlimmerSoloRoute solo_route{};
     bool p2p_ok = false;
     CudaEventGuard ev_tap[2];
     CudaEventGuard ev_tap_done;
@@ -1852,6 +1860,24 @@ struct GlimmerEngine::Impl {
           prof_ops(opts.profile_ops || flags.profile_ops),
           prof_rounds(opts.profile_rounds || flags.profile) {
 
+        resident = !opts.resident_kv.empty();
+        if (resident) {
+#ifndef STRATA_RESIDENT_CUDA
+            throw std::invalid_argument("resident KV requires CUDA");
+#else
+            if ((opts.resident_kv != "all" && opts.resident_kv != "rotate256") ||
+                max_ctx < SR_HOT || max_ctx > SR_MAX_CONTEXT || opts.parallel_slots != 1 ||
+                opts.elastic || opts.prefill_chunk < 0 || opts.prefill_chunk > 128 || !opts.draft_gguf.empty() ||
+                !opts.kv_spill_dir.empty() || (opts.kv_mode != KvMode::Auto && opts.kv_mode != KvMode::Fp16) ||
+                opts.suffix_mode > 0 || (opts.glimmer_lookahead != "auto" && opts.glimmer_lookahead != "off"))
+                throw std::invalid_argument("resident KV requires one slot, 2048..262144 context, prefill <=128, "
+                                            "auto/fp16 global KV, no suffix, drafter, elastic or disk spill");
+            const char* env_index = std::getenv("STRATA_MUSE_QSA_INDEX");
+            const std::string index = opts.qsa_index.empty() && env_index ? env_index : opts.qsa_index;
+            if (!index.empty() && index != "off")
+                throw std::invalid_argument("disable the QSA sidecar before selecting resident KV");
+#endif
+        }
         const auto ec_value = [&](const std::string& supplied, const char* key) {
             if (opts.engram_dtype == "off") return std::string();
             const char* e = std::getenv(key);
@@ -1987,6 +2013,25 @@ struct GlimmerEngine::Impl {
 
         bool selector_bf16_ok = false;
         prescan_gguf_for_planner(opts.target_gguf, opts.draft_gguf, preq, selector_bf16_ok);
+#ifdef STRATA_RESIDENT_CUDA
+        if (resident) {
+            // This backend validates the 52-layer 128-wide layout after load.
+            const bool rotate = opts.resident_kv == "rotate256";
+            const sr_geometry padded{static_cast<uint32_t>(max_ctx),2,32,SR_DIM};
+            strata::kv::ResidentSequence sizing;
+            const auto cost = sizing.plan(padded,rotate,kGlimmerGlobalLayers,kGlimmerLayers);
+            const auto host_budget = cost.host + (opts.gpus-1)*kGlimmerLayers*sizeof(int);
+            if ((preq.host_ram_available_bytes && host_budget > preq.host_ram_available_bytes) ||
+                (preq.host_pin_ceiling_bytes && host_budget > preq.host_pin_ceiling_bytes))
+                throw std::runtime_error("resident KV history exceeds available host or pinned memory");
+            const auto rows = opts.prefill_chunk ? std::max(64,opts.prefill_chunk) : 128;
+            preq.kv_override = GlimmerKvFormat::Fp16;
+            preq.kv_resident_override = kGlimmerGlobalLayers;
+            preq.resident_global_device_bytes = cost.device +
+                size_t(rows)*2*(32+2)*SR_DIM*sizeof(float)*opts.gpus +
+                size_t(rows)*2*2*128*sizeof(__half)*kGlimmerGlobalLayers;
+        }
+#endif
         const GlimmerPlacementPlan plan = plan_glimmer_placement(preq);
         kv_resident_layers = std::clamp(plan.kv_resident_layers, 0, kGlimmerGlobalLayers);
 
@@ -1996,6 +2041,7 @@ struct GlimmerEngine::Impl {
         } else {
             global_kv_mode = planner_fmt_to_kv_mode(plan.global_kv_format);
         }
+        if (resident) global_kv_mode = KvMode::Fp16;
         global_kv_fmt = kv_mode_to_kernel_fmt(global_kv_mode);
 
         if (opts.swa_kv_mode != KvMode::Auto) {
@@ -2022,6 +2068,7 @@ struct GlimmerEngine::Impl {
         }
         kMaxChunk = std::min(kMaxChunk, std::max(64, max_ctx));
         if (kMaxChunk < parallel_slots) kMaxChunk = std::max(64, batch_bucket(parallel_slots));
+        if (resident) kMaxChunk = opts.prefill_chunk ? std::max(64,opts.prefill_chunk) : 128;
 
         // Suffix Lookahead policy (default ON standalone & chained unless explicitly disabled).
         if (opts.suffix_mode == 0) {
@@ -2040,6 +2087,12 @@ struct GlimmerEngine::Impl {
                 throw std::invalid_argument("Conflicting --suffix and --glimmer-lookahead");
             use_suffix = enable;
             flags.suffix_prewarm = flags.muse_lookahead = opts.glimmer_lookahead == "muse";
+        }
+        if (resident) {
+            use_suffix = false;
+            flags.suffix_prewarm = flags.muse_lookahead = false;
+            std::fprintf(stderr,"[glimmer] resident-kv=%s experimental, global layers only, no graph, TP2, pseudo-P2P or speculation\n",
+                         opts.resident_kv.c_str());
         }
 
         // FP8 / MXFP8 / NVFP4 tiled TC prefill policy (SM89/90/120/121, per-device in heterogeneous 2-GPU).
@@ -2097,7 +2150,9 @@ struct GlimmerEngine::Impl {
         const bool want_sli = (opts.gpus == 2 && parallel_slots == 1 && !any_cpu_ffn_planned &&
                                opts.engram_corr.empty() &&
                                (env_sli == nullptr || std::atoi(env_sli) != 0));
-        if (want_sli) {
+        const char* env_pp2p = std::getenv("GLIMMER_PSEUDO_P2P");
+        solo_route = plan_glimmer_solo(resident, want_sli, !env_pp2p || std::atoi(env_pp2p) != 0);
+        if (solo_route.tp2) {
             // Weight SM86 slightly higher (+12%) to reflect sm86_tiled Q4_K effective bandwidth advantage over SM120.
             const double raw_bw0 = (preq.mem_bw_gbs[0] > 1.0) ? preq.mem_bw_gbs[0] : 1.0;
             const double raw_bw1 = (preq.mem_bw_gbs[1] > 1.0) ? preq.mem_bw_gbs[1] : 1.0;
@@ -2110,7 +2165,6 @@ struct GlimmerEngine::Impl {
             // Clamp dev0 FFN groups so GPU 0 stays comfortably within usable VRAM alongside ~24 Attention layers.
             g0 = std::clamp(g0, 16, kGlimmerFfnGroups - 16);
             load_opts.tp2_ffn_dev0_groups = g0;
-            use_pseudo_sli_tp2 = true;
             if (opts.split_layer <= 0) {
                 split_override = 24;
             }
@@ -2163,6 +2217,10 @@ struct GlimmerEngine::Impl {
             static_cast<int>(cfg.sw_pattern.size()) != cfg.n_layers) {
             throw std::runtime_error("strata-glimmer invalid target layer count/pattern");
         }
+        if (resident && (cfg.head_dim != 128 || cfg.n_head != 32 || cfg.n_kv != 2 ||
+                         cfg.n_layers != kGlimmerLayers || cfg.sliding_window <= 0 ||
+                         std::count(cfg.sw_pattern.begin(),cfg.sw_pattern.end(),0) != kGlimmerGlobalLayers))
+            throw std::runtime_error("resident KV expects the Muse 30B global/sliding layout");
         if (cfg.n_embd <= 0 || (cfg.n_embd % 32) != 0) {
             throw std::runtime_error("strata-glimmer requires positive n_embd divisible by 32 (got " +
                                      std::to_string(cfg.n_embd) + ")");
@@ -2375,9 +2433,7 @@ struct GlimmerEngine::Impl {
             if (model.df_cfg.enabled) {
                 h_stage_taps.alloc(5u * static_cast<size_t>(kMaxSoloVerify) * static_cast<size_t>(H));
             }
-            const char* env_pp2p = std::getenv("GLIMMER_PSEUDO_P2P");
-            const bool want_pseudo_p2p = use_pseudo_sli_tp2 || (!p2p_ok && (env_pp2p == nullptr || std::atoi(env_pp2p) != 0));
-            if (want_pseudo_p2p) {
+            if (solo_route.use_pseudo_p2p(p2p_ok)) {
                 const char* env_fp32 = std::getenv("GLIMMER_PSEUDO_P2P_FP32");
                 const bool use_bf16 = !(env_fp32 != nullptr && std::atoi(env_fp32) != 0);
                 const size_t max_p2p_rows = static_cast<size_t>(std::max(kMaxChunk, kMaxSoloVerify));
@@ -2387,7 +2443,7 @@ struct GlimmerEngine::Impl {
                     std::fprintf(stderr,
                                  "[glimmer] pseudo_p2p: active (format=%s, mapped portable zero-copy + sys acquire/release)\n",
                                  use_bf16 ? "bf16" : "fp32");
-                } else if (use_pseudo_sli_tp2) {
+                } else if (solo_route.tp2) {
                     throw std::runtime_error("Pseudo-SLI TP2 requires Pseudo-P2P mapped portable host memory");
                 }
             }
@@ -2811,14 +2867,32 @@ struct GlimmerEngine::Impl {
                 w.vmm_k.resize(static_cast<size_t>(cfg.n_layers));
                 w.vmm_v.resize(static_cast<size_t>(cfg.n_layers));
 
+#ifdef STRATA_RESIDENT_CUDA
+                if (resident) {
+                    std::vector<unsigned char> global(size_t(cfg.n_layers),0);
+                    for (int l=0; l<cfg.n_layers; ++l)
+                        global[l] = model.layers[l].device == d && cfg.sw_pattern[l] == 0;
+                    const size_t count = std::count(global.begin(),global.end(),1);
+                    if (count) {
+                        const sr_geometry shape{static_cast<uint32_t>(max_ctx),2,32,128};
+                        global_panel[d] = std::make_unique<strata::kv::GqaPanel>(
+                            shape,kMaxChunk,global,w.stream,opts.resident_kv=="rotate256");
+                        const auto cost = global_panel[d]->cost();
+                        const size_t rings = count*size_t(kMaxChunk)*2*global_row_bytes;
+                        std::fprintf(stderr,"[glimmer] resident-kv gpu=%d layers=%zu hot=%zu index=%zu "
+                                     "device_including_rings=%zu host=%zu\n",d,count,cost.hot,cost.index,
+                                     cost.device+rings,cost.host);
+                    }
+                }
+#endif
                 for (int l = 0; l < cfg.n_layers; ++l) {
                     if (model.layers[l].device != d) continue;
                     const bool is_full = (cfg.sw_pattern[l] == 0);
                     const int g_idx = global_layer_idx[static_cast<size_t>(l)];
-                    const bool spill_to_host = is_full && (g_idx >= kv_resident_layers) && (can_map_host_kv != 0);
+                    const bool spill_to_host = !resident && is_full && (g_idx >= kv_resident_layers) && (can_map_host_kv != 0);
                     const KvMode lkv = is_full ? global_kv_mode : swa_kv_mode;
                     const size_t rb = is_full ? global_row_bytes : swa_row_bytes;
-                    const int cap = is_full ? max_ctx : target_swa_alloc_cap;
+                    const int cap = is_full ? (resident ? kMaxChunk : max_ctx) : target_swa_alloc_cap;
                     const size_t total_bytes = static_cast<size_t>(cap) * rb;
                     if (spill_to_host) {
                         void* pk = w.alloc_host_mapped_kv<uint8_t>(total_bytes, host_kv_pin_rem);
@@ -3007,7 +3081,7 @@ struct GlimmerEngine::Impl {
 
         // 11. Populate EngineRuntimeInfo diagnostic summary.
         rt_info.arch_class = glimmer_arch_name(plan.arch);
-        rt_info.global_kv_name = kv_mode_name(global_kv_mode);
+        rt_info.global_kv_name = resident ? "resident-" + opts.resident_kv : kv_mode_name(global_kv_mode);
         rt_info.swa_kv_name = kv_mode_name(swa_kv_mode);
         rt_info.batch_slots = parallel_slots;
         rt_info.max_context = max_ctx;
@@ -3122,7 +3196,7 @@ struct GlimmerEngine::Impl {
         }
 
         // 12b. Ada sm_89 init-time solo CUDA Graph pre-capture (zero first-request capture tax!).
-        prewarm_solo_graphs_ada();
+        if (solo_route.graphs) prewarm_solo_graphs_ada();
         volta_table_guard.active = false;
     }
 
@@ -3132,6 +3206,9 @@ struct GlimmerEngine::Impl {
             if (ws[d].stream) cudaStreamSynchronize(ws[d].stream);
             if (ws[d].copy_out_stream) cudaStreamSynchronize(ws[d].copy_out_stream);
             if (ws[d].copy_in_stream) cudaStreamSynchronize(ws[d].copy_in_stream);
+#ifdef STRATA_RESIDENT_CUDA
+            global_panel[d].reset();
+#endif
         }
         cudaSetDevice(0);
         cond_loop.reset();
@@ -5421,6 +5498,14 @@ struct GlimmerEngine::Impl {
             }
         }
 
+#ifdef STRATA_RESIDENT_CUDA
+        if (resident && !use_rope) {
+            if (!global_panel[w.dev] || lkv != KvMode::Fp16 || kv_cap != kMaxChunk)
+                throw std::logic_error("resident KV global layer has no panel");
+            global_panel[w.dev]->apply(size_t(l),cur_pos0,T,w.q,w.cache_k[l],w.cache_v[l],w.attn_out);
+            return;
+        }
+#endif
         // 2. Attention compute (QSA Sparse Indexer if active on global layer, else FA2 TC / Split-K).
         if (qsa_indexer_.valid() && sw_win == 0) {
             const uint8_t* qsa_mask = qsa_indexer_.update_and_select(l, w.x_norm, solo_pos0_host_, T, cfg.rms_eps, w.stream);
@@ -6024,6 +6109,9 @@ struct GlimmerEngine::Impl {
                              int layer_begin = 0, int layer_end = -1, bool local_taps_dev0 = false) {
         const auto& cfg = model.cfg;
         if (layer_end < 0) layer_end = cfg.n_layers;
+        if (resident && (capture_taps || local_taps_dev0 || layer_begin != 0 || layer_end != cfg.n_layers ||
+                         T <= 0 || T > kMaxChunk || cur_pos0 < 0 || cur_pos0 > max_ctx - T))
+            throw std::invalid_argument("resident KV requires one complete, non-speculative panel");
         const int H = cfg.n_embd;
         const int q_dim = cfg.n_head * cfg.head_dim;
         const int kv_dim = cfg.n_kv * cfg.head_dim;
@@ -6099,7 +6187,7 @@ struct GlimmerEngine::Impl {
 
             const bool use_rope = (cfg.sw_pattern[l] != 0);
             const int sw_win = use_rope ? target_sw_win : 0;
-            const int kv_cap = use_rope ? target_swa_ring_cap : 0;
+            const int kv_cap = use_rope ? target_swa_ring_cap : (resident ? kMaxChunk : 0);
             const KvMode lkv = use_rope ? swa_kv_mode : global_kv_mode;
             const kernels::KvCacheFmt lfmt = use_rope ? swa_kv_fmt : global_kv_fmt;
             const bool kv_stacked = (lw.wkv.d_ptr != nullptr && lw.wkv.n_out == 2 * kv_dim && lw.wkv.n_out <= 1024);
@@ -6109,7 +6197,8 @@ struct GlimmerEngine::Impl {
             const bool is_tap_layer = capture_taps && model.df_cfg.enabled &&
                                       tap_idx < static_cast<int>(model.df_cfg.target_layers.size()) &&
                                       (l + 1) == model.df_cfg.target_layers[tap_idx];
-            if (last_layer && !compute_logits && !is_tap_layer) {
+            // A resident layer must also commit its history on logit-free panels.
+            if (!resident && last_layer && !compute_logits && !is_tap_layer) {
                 const bool reuse_in_q8 = w.q8_1_valid;
                 if (kv_stacked) {
                     project(w, lw.wkv, w.x_norm, w.k, T, reuse_in_q8);
@@ -6456,6 +6545,15 @@ struct GlimmerEngine::Impl {
             GLIMMER_CUDA_CHECK(cudaSetDevice(td));
             emit_target_logits(ws[td], T, logit_mode, /*is_batched_decode=*/false);
         }
+#ifdef STRATA_RESIDENT_CUDA
+        if (resident) {
+            for (int d=0;d<model.num_gpus;++d) if (global_panel[d]) {
+                GLIMMER_CUDA_CHECK(cudaSetDevice(d));
+                global_panel[d]->finish(cur_pos0+T);
+            }
+            GLIMMER_CUDA_CHECK(cudaSetDevice(model.num_gpus-1));
+        }
+#endif
     }
 
     void forward_target_embeddings(const float* emb_f32, int T, int pos0,
@@ -6482,7 +6580,7 @@ struct GlimmerEngine::Impl {
                                            static_cast<size_t>(T) * static_cast<size_t>(H) * sizeof(float),
                                            cudaMemcpyHostToDevice, ws[0].stream));
         note_target_kv_write(pos0, T);
-        if (model.num_gpus == 2 && use_pseudo_sli_tp2) {
+        if (model.num_gpus == 2 && solo_route.tp2) {
             forward_target_tp2_eager(T, logit_mode, capture_taps, /*gpu_emb=*/false);
             return;
         }
@@ -6638,7 +6736,7 @@ struct GlimmerEngine::Impl {
 
         // Per-width CUDA Graphs for W in {1, 2, 4, 8, 16, 32, 64} (1-GPU monolithic or 2-GPU per-device split).
         const int gidx = width_to_graph_idx(T);
-        if (!prof_ops_active && !has_cpu_ffn && gidx >= 0 &&
+        if (solo_route.graphs && !prof_ops_active && !has_cpu_ffn && gidx >= 0 &&
             !engram_corr_.valid() && !qsa_indexer_.valid()) {
             const bool is_greedy_mode =
                 (T == 1 && logit_mode == LogitMode::LastGreedyArgmax) ||
@@ -6681,14 +6779,14 @@ struct GlimmerEngine::Impl {
                     if (use_pp2p) {
                         pseudo_p2p_.enqueue_dev0_send(ws[0].res, ws[0].taps_local, T, model.cfg.n_embd, n_taps_dev0, ws[0].stream);
                     }
-                    if (use_pseudo_sli_tp2) {
+                    if (solo_route.tp2) {
                         for (int l = model.split_layer; l < dev1_ffn_end; ++l) {
                             run_tp2_peer_ffn_layer(0, l, T);
                         }
                     }
                 };
                 auto run_dev1 = [&]() {
-                    if (use_pseudo_sli_tp2) {
+                    if (solo_route.tp2) {
                         for (int l = 0; l < model.split_layer; ++l) {
                             run_tp2_peer_ffn_layer(1, l, T);
                         }
@@ -6743,7 +6841,7 @@ struct GlimmerEngine::Impl {
                 return;
             }
         }
-        if (model.num_gpus == 2 && use_pseudo_sli_tp2) {
+        if (model.num_gpus == 2 && solo_route.tp2) {
             forward_target_tp2_eager(T, logit_mode, capture_taps, gpu_emb);
             return;
         }
@@ -8732,6 +8830,9 @@ void GlimmerEngine::invalidate_cache() {
 
 int GlimmerEngine::match_cached_prefix(const std::vector<int32_t>& expanded_ids, bool reuse_prefix,
                                        const std::function<int(int)>& clamp_fn) const {
+    // A prefix divergence would need to restore both sparse selection and
+    // sliding history. Recompute from zero instead of using a stale prefix.
+    if (impl_->resident) return 0;
     if (impl_->paged_batch_active && impl_->batch_active_count_impl() > 0) return 0;
     int matched = match_target_prefix_ids(
         impl_->cached_prompt, expanded_ids,

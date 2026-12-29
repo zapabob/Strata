@@ -472,6 +472,10 @@ if(_glimmer_standalone)
 endif()
 target_include_directories(${_glimmer_impl} PRIVATE ${_glimmer_includes})
 target_compile_definitions(${_glimmer_impl} PRIVATE GLIMMER_VERSION="${GLIMMER_VERSION}")
+if(TARGET strata_resident_cuda AND STRATA_ENABLE_CUDA AND NOT STRATA_ENABLE_HIP)
+  target_compile_definitions(${_glimmer_impl} PRIVATE STRATA_RESIDENT_CUDA=1)
+  target_link_libraries(${_glimmer_impl} PRIVATE strata_resident_cuda)
+endif()
 if(STRATA_ENABLE_HIP)
   target_compile_definitions(${_glimmer_impl} PRIVATE
     STRATA_GLIMMER_HIP=1

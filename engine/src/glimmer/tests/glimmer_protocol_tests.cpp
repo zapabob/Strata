@@ -3,6 +3,7 @@
 // planning/clamping, and SWA/DFlash rollback prefix reuse (#11186, #10996).
 
 #include "glimmer_protocol.hpp"
+#include "glimmer_planner.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -26,6 +27,42 @@ void check(bool cond, const char* msg, int line) {
 }
 
 #define CHECK(c, m) check((c), (m), __LINE__)
+
+void test_solo_routes_and_placement() {
+    // All combinations of resident, eligible TP2, mapped fallback and peer access.
+    for (int bits = 0; bits != 16; ++bits) {
+        const bool resident = (bits & 1) != 0;
+        const bool eligible = (bits & 2) != 0;
+        const bool fallback = (bits & 4) != 0;
+        const bool direct = (bits & 8) != 0;
+        const auto route = plan_glimmer_solo(resident, eligible, fallback);
+        if (resident) {
+            CHECK(!route.tp2 && !route.graphs && !route.use_pseudo_p2p(direct),
+                  "resident history must advance once in a full eager forward");
+        } else {
+            CHECK(route.graphs && route.tp2 == eligible, "keep the normal target graph and TP2 decisions");
+            CHECK(route.use_pseudo_p2p(direct) == (eligible || (!direct && fallback)),
+                  "TP2 always needs the mapped channel, normal PP can use direct peer access");
+        }
+    }
+
+    GlimmerPlacementRequest r;
+    r.requested_ctx = 8192;
+    r.vram_bytes[0] = 10 * kGiB;
+    r.vram_bytes[1] = 16 * kGiB;
+    r.n_gpus = 1;
+    CHECK(plan_glimmer_placement(r).selector_on_host, "ignore the second card in single-GPU mode");
+    r.n_gpus = 2;
+    CHECK(!plan_glimmer_placement(r).selector_on_host, "keep the DFlash selector on the two cards");
+    r.vram_bytes[1] = 6 * kGiB + 512 * kMiB;
+    CHECK(plan_glimmer_placement(r).selector_on_host, "16.5 GiB belongs to the small-card rule");
+    ++r.vram_bytes[1];
+    CHECK(!plan_glimmer_placement(r).selector_on_host, "one byte over the boundary uses device selection");
+    r.resident_global_device_bytes = 98765432;
+    CHECK(plan_glimmer_placement(r).global_kv_total_bytes == r.resident_global_device_bytes,
+          "a resident estimate includes all arena and staging buffers");
+    std::printf("[PASS] test_solo_routes_and_placement\n");
+}
 
 void test_byield_command() {
     CHECK(is_byield_command("BYIELD"), "bare BYIELD recognized");
@@ -200,6 +237,7 @@ void test_dflash_rollback_and_swa_ring_policy() {
 } // namespace
 
 int main() {
+    test_solo_routes_and_placement();
     test_byield_command();
     test_image_hash_and_bf16();
     test_multimodal_plan_and_prefix_reuse();

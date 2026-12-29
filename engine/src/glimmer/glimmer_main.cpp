@@ -345,7 +345,7 @@ int run_serve_line_proto(GlimmerEngine& engine, int capacity, int gpus) {
     std::vector<ServeBatchSlot> slots(static_cast<size_t>(n_slots));
 
     std::printf("INFO engine=%s arch=muse-glimmer backend=cuda gpus=%d vocab=%d batch_slots=%d "
-                "kv_global=%s kv_swa=%s mtp=%d images=%d prefix_cache=1 glimmer_lookahead=%s suffix_prewarm=%d engram_corr=%d engram_hf=%d q4d4_ranked=%d\n",
+                "kv_global=%s kv_swa=%s mtp=%d images=%d prefix_cache=%d glimmer_lookahead=%s suffix_prewarm=%d engram_corr=%d engram_hf=%d q4d4_ranked=%d\n",
                 kStrataGlimmerVersion,
                 gpus,
                 cfg.vocab_size,
@@ -354,6 +354,7 @@ int run_serve_line_proto(GlimmerEngine& engine, int capacity, int gpus) {
                 ri.swa_kv_name.empty() ? "auto" : ri.swa_kv_name.c_str(),
                 ri.dflash_loaded ? 1 : 0,
                 engine.has_mmproj() ? 1 : 0,
+                ri.global_kv_name.rfind("resident-", 0) == 0 ? 0 : 1,
                 !ri.suffix_enabled ? "off" : ri.muse_lookahead ? "muse" : "standard",
                 ri.suffix_prewarm ? 1 : 0, ri.engram_corr_active ? 1 : 0, ri.engram_hf ? 1 : 0, ri.engram_ranked ? 1 : 0);
     std::printf("READY %d stop\n", capacity);
@@ -1533,6 +1534,9 @@ void print_usage() {
               << "  strata-glimmer --model MODEL.gguf [--draft DRAFT.gguf] [--mmproj PATH]\n"
               << "                 [--gpus 1|2] [--capacity|--ctx N] [--split-layer N]\n"
               << "                 [--kv auto|fp16|q8_0|q5_0|q4_0|q4_1|nvfp4]\n"
+#ifdef STRATA_RESIDENT_CUDA
+              << "                 [--resident-kv all|rotate256]  experimental sparse global attention, one session\n"
+#endif
               << "                 [--kv-swa auto|fp16|q8_0] [--elastic 0|1] [--kv-init N]\n"
               << "                 [--parallel|--batch N] [--prefill-chunk N]\n"
               << "                 [--host-selector auto|0|1] [--cpu-ffn auto|N] [--suffix auto|0|1]\n"
@@ -1631,6 +1635,17 @@ int main(int argc, char** argv) {
                 opts.max_context = std::stoi(argv[++i]);
             } else if (a == "--split-layer" && i + 1 < argc) {
                 opts.split_layer = std::max(0, std::stoi(argv[++i]));
+            } else if (a == "--resident-kv" || a.rfind("--resident-kv=", 0) == 0) {
+#ifdef STRATA_RESIDENT_CUDA
+                std::string mode;
+                if (a != "--resident-kv") mode = a.substr(sizeof("--resident-kv=")-1);
+                else if (i+1 < argc) mode = argv[++i];
+                if (!opts.resident_kv.empty() || (mode != "all" && mode != "rotate256"))
+                    throw std::invalid_argument("--resident-kv expects a single all or rotate256 policy");
+                opts.resident_kv = mode;
+#else
+                throw std::invalid_argument("resident KV requires the native CUDA build");
+#endif
             } else if (a == "--kv") {
                 if (info_mode && (i + 1 >= argc || argv[i + 1][0] == '-')) {
                     info_kv = true;

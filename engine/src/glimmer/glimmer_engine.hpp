@@ -80,6 +80,7 @@ struct GlimmerEngineOptions {
     int host_selector = -1;                 // -1 = auto (ON <= 16 GiB), 0 = GPU, 1 = Host RAM (saves 197.3 MiB)
     int cpu_ffn_groups = -1;                // -1 = auto from planner (0 on >=12-16G, 16..36 on 8-10G), 0..78 explicit
     std::string glimmer_lookahead = "auto";
+    std::string resident_kv;                // Experimental full-attention layers only (all or rotate256)
     int suffix_mode = -1;                   // -1 = auto (ON standalone & chained), 0 = off, 1 = force on
     int draft_offer_k = 15;                 // 4, 7, 8, or 15 proposals verified per DFlash-2 round
     int split_layer = 0;                    // 0 = auto byte-balanced dual-GPU layer cut

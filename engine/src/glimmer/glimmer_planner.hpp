@@ -287,6 +287,24 @@ inline uint64_t glimmer_vram_safety_reserve(uint64_t vram_bytes, bool is_uma) no
     return 1024ull * kMiB; // 16-32 GB+
 }
 
+// A resident panel commits every global layer together. Splitting the forward
+// into independently replayed graph or TP2 halves would advance it twice.
+struct GlimmerSoloRoute {
+    bool tp2;
+    bool mapped_fallback;
+    bool graphs;
+
+    constexpr bool use_pseudo_p2p(bool direct_peer) const noexcept {
+        return tp2 || (mapped_fallback && !direct_peer);
+    }
+};
+
+constexpr GlimmerSoloRoute plan_glimmer_solo(bool resident, bool tp2_eligible,
+                                             bool mapped_fallback) noexcept {
+    if (resident) return {false, false, false};
+    return {tp2_eligible, mapped_fallback, true};
+}
+
 struct GlimmerPlacementRequest {
     uint64_t vram_bytes[2] = {0, 0};
     double mem_bw_gbs[2] = {0.0, 0.0};
@@ -301,6 +319,9 @@ struct GlimmerPlacementRequest {
     uint64_t host_pin_ceiling_bytes = 0;
     uint64_t nvme_kv_budget_bytes = 0;
     int kv_resident_override = -1;     // -1 = auto, 0..13 = global NoPE layers pinned in VRAM
+    // Includes the resident arena, the conversion buffers and the model's
+    // bounded FP16 staging rings. Only the explicit sparse path sets this.
+    uint64_t resident_global_device_bytes = 0;
 
     // Model pack byte sizes.
     std::array<uint64_t, kGlimmerLayers> layer_ffn_bytes{};
@@ -534,7 +555,8 @@ inline GlimmerPlacementPlan plan_glimmer_placement(const GlimmerPlacementRequest
             plan.global_kv_format = GlimmerKvFormat::Q4_1;
         }
     }
-    plan.global_kv_total_bytes = estimate_global_kv_bytes(plan.ctx, plan.parallel, plan.global_kv_format);
+    plan.global_kv_total_bytes = req.resident_global_device_bytes ? req.resident_global_device_bytes :
+        estimate_global_kv_bytes(plan.ctx, plan.parallel, plan.global_kv_format);
 
     // 8b. Dynamic single-sequence prefill chunk scaling based on real VRAM headroom.
     // Cuts weight dequant passes by 4x-8x on 16-128 GB GPUs while keeping 8-12 GB cards at chunk=256.
