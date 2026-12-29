@@ -427,6 +427,8 @@ VISION_START = "<|vision_start|>"
 # broken state that answers one token forever (an issue saw 36,689 tokens of "!"). The config's "repeat_stop_tokens"
 # sets it; 0 turns it off.
 REPEAT_STOP_TOKENS = 256
+THINKING_BUDGET_KEYS = ("reasoning_budget_tokens", "thinking_token_budget", "thinking_budget", "thinking_budget_tokens")
+MUSE_SMALL_CAP_MIN = 64      # At least 32 for the hidden channel and 32 for the bridge and visible answer.
 ANSWER_ROOM_MIN_CAP = 1024    # 0.1.45: from this max_tokens on, thinking without a budget is closed early enough to leave room to answer
 DS41_DEFAULT_BUDGET = 32768   # DeepSeek-V4.1 only: the thinking budget when neither the request nor the config names one
 DS41_SMALL_CAP_MIN = 48       # DeepSeek-V4.1 only: from this max_tokens up to ANSWER_ROOM_MIN_CAP, thinking is capped at half of it
@@ -7875,7 +7877,7 @@ class Service:
         turn a configured one off.  ValueError (a 400) for anything that is not a whole number."""
         req = req if isinstance(req, dict) else {}
         value = None
-        for alias in ("reasoning_budget_tokens", "thinking_token_budget", "thinking_budget", "thinking_budget_tokens"):
+        for alias in THINKING_BUDGET_KEYS:
             if value is None:                            # a null does not hide the other names
                 value = req.get(alias)
         from_client = value is not None
@@ -9641,7 +9643,7 @@ class Service:
         `force` (forced_call): the opening of the call the reply must make - see prepare()."""
         raw_budget = (self.reasoning_budget(sampling) if raw and thinking and any(
             (sampling or {}).get(k) is not None for k in
-            ("reasoning_budget_tokens", "thinking_token_budget", "thinking_budget", "thinking_budget_tokens")) else None)
+            THINKING_BUDGET_KEYS) else None)
         req_explicit_loop_passes = isinstance(sampling, dict) and sampling.get("loop_passes") is not None
         parser_done = False
 
@@ -9743,6 +9745,20 @@ class Service:
         thinking_n = 0                                  # tokens written while thinking (Responses' reasoning_tokens)
         stop_list = stop_strings(sampling)
         stops = StopMatcher(stop_list) if stop_list else None
+        # Muse opens its own recipient channel. Count the generated header and
+        # the EOM -> user bridge inside the client's total cap. Leave tool
+        # routing, explicit budgets (including zero) and stop strings alone.
+        muse_deadline = None
+        if (self.muse and thinking and not raw and self.answer_room and not budget
+                and getattr(parser, 'wrap_up', None) == muse_dialect.WRAP_UP
+                and max_new and MUSE_SMALL_CAP_MIN <= max_new < ANSWER_ROOM_MIN_CAP
+                and not self.reasoning_budget_configured and not force and not tools and not stops
+                and not any((sampling or {}).get(key) is not None for key in THINKING_BUDGET_KEYS)):
+            # Reserve a quarter, or at least 32 for short outputs. Do not
+            # force an incomplete bridge on a tokenizer with a high overhead.
+            reserve = max(32, max_new // 4)
+            if len(self.tok.encode(muse_dialect.WRAP_UP, parse_special=True)) < reserve:
+                muse_deadline = max_new - reserve
 
         # the names the parser takes as declared: the request's tools and those its history called (#4663)
         declared = [t.get("name") for t in with_history_tools(tools, sampling) or []
@@ -10027,11 +10043,16 @@ class Service:
                                 if stops is not None and stops.hit is not None:
                                     finish = "stop"         # gen.close() below STOPs the engine, as for a stop token
                                     break
-                                if budget and (parser.state == "reasoning" or getattr(parser, "reasoning_now", False)):
+                                if (budget or muse_deadline) and (parser.state == "reasoning" or getattr(parser, "reasoning_now", False)):
                                     thought += 1
                                     # at a clean point: no tag held back, no character split across tokens
                                     if parser.clean and not detok.pending():
-                                        if landing is None:
+                                        if muse_deadline is not None:
+                                            if n >= muse_deadline and not answered and not parser.has_tool_markup_to_finalize:
+                                                wrap = True
+                                                muse_deadline = None
+                                                break
+                                        elif landing is None:
                                             if thought >= budget:
                                                 wrap = True
                                                 break

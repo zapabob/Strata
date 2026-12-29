@@ -314,6 +314,92 @@ class ParserTest(unittest.TestCase):
         self.assertEqual(calls[0].arguments, {"city": "Paris", "days": "3"})
 
 
+class MuseAnswerRoomTest(unittest.TestCase):
+    def exercise(self, *, cap=128, sampling=None, enabled=True, configured=False,
+                 tools=None, thinking=True, early=False, partial=False, raw=False):
+        import threading
+        from serve import server
+
+        class Tokens:
+            eos_token_id = 200001
+
+            def encode(self, text, parse_special=False):
+                return [ord(c) for c in text]
+
+            def decode(self, ids, skip_special_tokens=False):
+                return "".join(chr(i) for i in ids)
+
+        class Engine:
+            muse_engine, batch, max_context = True, 0, 4096
+
+            def __init__(self):
+                self.prompts = []
+                self.limits = []
+                self.info = {}
+                self.last = {}
+
+            def alive(self):
+                return True
+
+            def generate(self, ids, max_new, sampling, cancel, embeddings=None, prefill_only=False):
+                self.prompts.append("".join(map(chr, ids)))
+                self.limits.append(max_new)
+                if early:
+                    text = " to=user" + MSG + "Done<|eot|>"
+                elif len(self.prompts) == 1:
+                    text = " to=self" + MSG + "abc123" * 170
+                    if partial:
+                        text = text[:95] + "<|eom|> to=user" + MSG + "OK"
+                else:
+                    text = "OK"
+                text = text[:max_new]
+                self.last = {"finish": "length" if len(text) == max_new else "stop",
+                             "generated": len(text), "prompt_tokens": len(ids), "prompt_read": len(ids)}
+                for c in text:
+                    yield ord(c)
+
+        e = Engine()
+        tpl = type("T", (), {"source": "{{ prompt }} to={{ role }}" + MSG + "<atem:function_calls>"})()
+        svc = server.Service(e, Tokens(), tpl, model_name="muse-glimmer")
+        svc.stop_ids = set()
+        svc.parser_cls = MuseOutputParser
+        svc.answer_room = enabled
+        svc.reasoning_close_retry = False
+        svc.reasoning_budget_configured = configured
+        out = list(svc.run([65], thinking, tools or [], cap, sampling or {}, threading.Event(), raw=raw))
+        content = "".join(v.text for k, v in out if k == "event" and v.kind == "content")
+        done = next(v for k, v in out if k == "done")
+        self.assertLessEqual(done["completion_tokens"], cap)
+        return e, content, done["completion_tokens"]
+
+    def test_muse_short_answer_room_counts_header_and_closing_tokens(self):
+        for cap in (64, 128, 256, 511, 1023):
+            with self.subTest(cap=cap):
+                e, content, n = self.exercise(cap=cap)
+                self.assertEqual(content, "OK")
+                self.assertEqual(len(e.prompts), 2)
+                self.assertTrue(e.prompts[1].endswith(D.WRAP_UP))
+                room = max(32, cap // 4)
+                self.assertEqual(e.limits[1], room - len(D.WRAP_UP))
+                self.assertEqual(n, cap - room + len(D.WRAP_UP) + 2)
+
+    def test_no_wrap_for_explicit_zero_or_other_request_contracts(self):
+        variants = [{"enabled": False}, {"thinking": False}, {"configured": True}, {"cap": 63},
+                    {"tools": [{"name": "test", "parameters": {"type": "object", "properties": {}}}]},
+                    {"sampling": {"stop": ["STOP"]}}, {"raw": True}]
+        variants.extend({"sampling": {key: 0}} for key in
+                        ("thinking_budget", "thinking_token_budget", "reasoning_budget_tokens", "thinking_budget_tokens"))
+        for kwargs in variants:
+            with self.subTest(kwargs=kwargs):
+                self.assertEqual(len(self.exercise(**kwargs)[0].prompts), 1)
+
+    def test_partial_channel_end_and_natural_answer_are_not_rewritten(self):
+        for mode, expected in (({"partial": True}, "OK"), ({"early": True}, "Done")):
+            e, content, _ = self.exercise(**mode)
+            self.assertEqual(len(e.prompts), 1)
+            self.assertEqual(content, expected)
+
+
 class ForceEffortAndBudgetTest(unittest.TestCase):
     def test_openai_function_tools_keep_their_names_for_forced_choice(self):
         from serve.frontend import forced_call
