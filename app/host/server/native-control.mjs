@@ -953,8 +953,19 @@ return {summary:result.summary??(customRow?'Removed from Strata. Your model file
   else if(!cfg.vision&&Array.isArray(cfg.args))cfg.args=withoutVisionFlag(cfg.args);
   /* NemoChonk: the picture reader runs on the processor below a 24 GB card and on the card from 24 GB (unified memory counts as 24 GB or more); the Load's word (cpu / gpu / yes = Automatic / no) goes into the run config's nemochonk_vision_device, no takes the shard out of this start */
   if(isNemochonk(cfg)&&(noReader||args.vision!==undefined)){for(const [k,v] of Object.entries(nemochonkVisionPatch(noReader?'no':args.vision,nemochonkPicturesCard(snapshot.hardware)))){if(v===null)delete cfg[k];else cfg[k]=v;}}
-  if(isGlimmer(cfg)&&(noReader||args.vision!==undefined)){for(const [k,v] of Object.entries(glimmerVisionPatch(noReader?'no':args.vision,glimmerPicturesCard(snapshot.hardware)))){if(v===null)delete cfg[k];else cfg[k]=v;}}
-  if(isGlimmer(cfg)&&!noReader&&args.vision!=='no'&&!(args.vision===undefined&&config.ui_vision_enabled===false)&&Array.isArray(cfg.args)){const dev=cfg[GLIMMER_VISION_DEVICE_KEY]||glimmerVisionDevice(glimmerPicturesCard(snapshot.hardware),null);const at=cfg.args.indexOf('--vision-mode');if(at>=0&&at+1<cfg.args.length)cfg.args[at+1]=dev;else if(cfg.args.includes('--mmproj'))cfg.args=[...cfg.args,'--vision-mode',dev];}
+  if(isGlimmer(cfg)){
+   // A saved Off must also clear the projector keys on the launch copy.
+   // Control can read those keys independently of the --mmproj argument.
+   const choice=noReader||(args.vision===undefined&&config.ui_vision_enabled===false)?'no':args.vision;
+   if(choice!==undefined)for(const [k,v] of Object.entries(glimmerVisionPatch(choice,glimmerPicturesCard(snapshot.hardware)))){if(v===null)delete cfg[k];else cfg[k]=v;}
+   if(choice!=='no'&&Array.isArray(cfg.args)){
+    const at=cfg.args.indexOf('--vision-mode');
+    const savedMode=choice===undefined&&at>=0?cfg.args[at+1]:null;
+    const dev=cfg[GLIMMER_VISION_DEVICE_KEY]||(['cpu','gpu','auto'].includes(savedMode)?savedMode:glimmerVisionDevice(glimmerPicturesCard(snapshot.hardware),null));
+    if(at>=0&&at+1<cfg.args.length)cfg.args[at+1]=dev;
+    else if(cfg.args.includes('--mmproj'))cfg.args=[...cfg.args,'--vision-mode',dev];
+   }
+  }
   if(!deepSeekPack&&isDsv41(cfg)&&(noReader||args.vision!==undefined)){for(const [k,v] of Object.entries(dsv41VisionPatch(noReader?'no':args.vision,dsv41PicturesCard(snapshot.hardware)))){if(v===null)delete cfg[k];else cfg[k]=v;}}
   if(!deepSeekPack&&isDsv41(cfg)&&!noReader&&args.vision!=='no'&&!(args.vision===undefined&&config.ui_vision_enabled===false)&&Array.isArray(cfg.args)){const dev=cfg[DSV41_VISION_DEVICE_KEY]||dsv41VisionDevice(dsv41PicturesCard(snapshot.hardware),null);const at=cfg.args.indexOf('--vision-mode');if(at>=0&&at+1<cfg.args.length)cfg.args[at+1]=dev;else if(cfg.args.includes('--mmproj'))cfg.args=[...cfg.args,'--vision-mode',dev];}
   if(isNemochonk(cfg)&&!noReader&&args.vision!=='no'&&!(args.vision===undefined&&config.ui_vision_enabled===false)){Object.assign(cfg,nemochonkVisionSync(cfg,nemochonkPicturesCard(snapshot.hardware)));}   /* a pack reads --vision FILE --vision-mode cpu|gpu, a GGUF --mmproj; the keys say the same (serve rebuilds from them) */
@@ -1434,7 +1445,10 @@ return {summary:result.summary??(customRow?'Removed from Strata. Your model file
   writeFileSync(configPath,JSON.stringify(cfg,null,2),{mode:0o600});
   const shapeCompOf=c=>{const m=/^component:([^/\\]+)/.exec(String(c?.exe??''));if(m&&m[1]!=='strata-engine')return m[1];if(isQwen4(c))return 'strata-q4-lite';if(isNemochonk(c))return 'strata-nemochonk';if(isGlimmer(c))return 'strata-glimmer';if(isDsv41(c))return 'strata-dsv41';if(isLing32(c))return 'strata-ling32';if(isInkling(c))return 'strata-inkling';if(isHy4(c))return 'strata-hy4';return null;};
   const shapeComp=shapeCompOf(cfg);
-  const instanceEngineVersion=(shapeComp&&snapshot.engine?.shapes?.find(s=>s.component===shapeComp&&s.version)?.version)||engineVersionOfExe(cfg.exe)||snapshot.engine?.version||snapshot.installed?.engine?.version||null;
+  // Control resolves the Glimmer component even for text-only starts. An explicit
+  // versioned executable still runs as selected, independently of that component.
+  const pathVersion=engineVersionOfExe(cfg.exe);
+  const instanceEngineVersion=(isGlimmer(cfg)&&pathVersion)||(shapeComp&&snapshot.engine?.shapes?.find(s=>s.component===shapeComp&&s.version)?.version)||pathVersion||snapshot.engine?.version||snapshot.installed?.engine?.version||null;
   const instance={id,apiModelId,fingerprint,...(instanceEngineVersion?{engineVersion:instanceEngineVersion}:{}),autoSteeringMode:autoSteering.mode,autoSteeringNote:autoSteering.note,servingPolicy:serving.id,...(drafterOffer?{drafterOffer}:{}),...(drafterMissing?{drafterMissing}:{}),loadArgs:normalizeLoadArgs(args,cfg.port),context:sc117RunContext(args.model,cfg.arch,args.context)??entry.context??0,aliases:cfg.aliases??[],arch:isHy4(cfg)?'hy4flash':isInkling(cfg)?'inkling2_loop':isDsv41(cfg)?DSV41_ARCH:isGlimmer(cfg)?GLIMMER_ARCH:isNemochonk(cfg)?NEMOCHONK_ARCH:isLing32(cfg)?LING32_ARCH:isQwen4(cfg)?QWEN4_ARCH:(cfg.arch??null),vision:isNativeStrata(cfg)&&!qwen4ReadsWithASection(cfg)?!!nativeStrataVisionShard(cfg):!!cfg.vision,...(isQwen4(cfg)?{visionReady:qwen4VisionReadyFor(cfg,undefined,controlPictures(args.model))}:{}),resourceProfile:cfg.ui_resource_profile??null,model:args.model,...(entry.custom===true?{custom:true}:{}),label:(entry.display_name||(entry.custom===true&&entry.model_name)||friendlyModelName(snapshot.catalog,args.model))??entry.model_name??args.model,port:cfg.port,gpus:Array.isArray(cfg.gpu)?cfg.gpu:cfg.gpu===undefined?[]:[cfg.gpu],status:'loading',phase:'loading',parallel:cfg.parallel??1,mcpServers:cfg.mcp_servers??cfg.mcpServers??{},mcpTimeoutS:cfg.mcp_timeout_s??null,key,configPath,loadedAt:new Date().toISOString(),metrics:null,error:null,...(picturesNote?{picturesNote}:{})};
   if(preset)instance.refusalProjection={vectorVerified:true};
   if(memoryAccess)desktopMemoryAccess.set(instance,{...memoryAccess,runtimeId:randomUUID()});

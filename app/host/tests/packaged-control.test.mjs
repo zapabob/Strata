@@ -90,7 +90,7 @@ test('runCli passes the arguments untouched (no shell) and reads JSON', async ()
 
 // ---------------------------------------------------------------------------------- native-control in packaged mode
 
-function packagedFixture({ engineUsable = true, updater = null, repair = false, ids = ['iq2_xs', 'iq3_s'], controlVersion = '0.1.45', extraSizes = [], cliStartWait = 'old', engineLogPollMs = 200, installPoll = null, resolveInklingScratch = args => ({ args, redirectedFrom: null, redirectedTo: null, note: null }) } = {}) {
+function packagedFixture({ engineUsable = true, engineReport = null, updater = null, repair = false, ids = ['iq2_xs', 'iq3_s'], controlVersion = '0.1.45', extraSizes = [], cliStartWait = 'old', engineLogPollMs = 200, installPoll = null, resolveInklingScratch = args => ({ args, redirectedFrom: null, redirectedTo: null, note: null }) } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'strata-packaged-test-'));
   const install = join(root, 'install'), data = join(root, 'data');
   mkdirSync(install, { recursive: true });
@@ -128,6 +128,7 @@ function packagedFixture({ engineUsable = true, updater = null, repair = false, 
     async installedModels(options) { calls.push(['installedModels', options?.installDir ?? null]); return { install_dir: install, models: configs.map(c => ({ id: c.id, name: `Qwen ${c.id}`, source_config: c.path, component_status: 'present', context_tokens: 32768, backend: 'cuda' })) }; },
     async engine() {
       calls.push(['engine']);
+      if (engineReport) return engineReport;
       const inkling = { shape: 'inkling2', usable: true, engine: { exe: join(root, 'strata-inkling.exe') } };
       return engineUsable
         ? { usable: true, backend: 'cuda', components_dir: 'E:\\c', engine: { version: '0.1.45', platform: 'windows-x86_64', backend: 'cuda', exe: 'E:\\engine\\strata.exe', root: 'E:\\engine' }, ...(ids.some(id => id.startsWith('inkling-2-mini-sc117-')) ? { shapes: [inkling] } : {}) }
@@ -307,6 +308,75 @@ test('packaged: load = saved profile + runtime start under Control; unload = run
     assert.equal(f.others().length, 0, 'the host never spawned anything itself');
   } finally { await f.native.close(); f.cleanup(); }
 });
+
+// Control resolves the Glimmer component and owns the executable-specific
+// selector. The GUI must not tie that choice to whether a projector is active.
+for (const route of ['text', 'saved-off', 'pictures', 'manual-cpu', 'common', 'retained', 'legacy', 'research', 'explicit']) {
+  test(`packaged: Muse routing through Control preserves ${route} choice and engine identity`, async () => {
+    const model = 'glimmer-iq4_xs';
+    const common = { id: 'strata-engine', version: '0.20.0', backend: 'cuda', platform: 'windows-x86_64',
+      exe: 'E:\\components\\engine\\0.20.0-windows-x86_64-cuda-cuda13\\strata.exe' };
+    const previous = { ...common, id: 'strata-glimmer', version: '0.19.0',
+      exe: 'E:\\components\\shapes\\glimmer\\engine\\0.19.0-windows-x86_64-cuda-cuda13\\strata-glimmer.exe' };
+    const legacy = route === 'legacy';
+    const integrated = !legacy && route !== 'research';
+    const shape = { shape: 'glimmer', component: 'strata-glimmer', usable: true,
+      glimmer_image: integrated, engine: integrated ? common : previous };
+    const engineReport = { usable: !legacy, backend: 'cuda', engine: legacy ? null : common, shapes: [shape] };
+    const f = packagedFixture({ engineReport, ids: [model] });
+    try {
+      const path = join(f.install, 'strata-' + model + '.json');
+      const projector = join(f.install, 'vision.gguf');
+      writeFileSync(join(f.install, 'local.gguf'), 'fixture only');
+      writeFileSync(projector, 'fixture only');
+      const exe = route === 'explicit' ? previous.exe : route === 'research' ? 'component:strata-muse' :
+        route === 'common' ? 'component:strata-engine' : 'component:strata-glimmer';
+      const retained = route === 'retained';
+      const args = [...(retained ? ['--family', 'muse-glimmer', '--glimmer-image'] : []),
+        '--model', 'local.gguf', ...(route === 'research' ? ['--device', '1'] :
+        ['--gpus', '2', '--mmproj', projector, '--vision-mode', 'cpu'])];
+      const savedOff = route === 'saved-off';
+      const manualCpu = route === 'manual-cpu';
+      if (manualCpu) f.hardware.gpus[0].vram_gb = 24; // Auto would override the saved --vision-mode cpu.
+      const config = { arch: 'muse-glimmer', exe, args, tokenizer: join(f.install, 'tok'), model_name: model, port: 8080,
+        ...(savedOff ? { ui_vision_enabled: false, ui_vision_chosen: true, glimmer_mmproj: projector, glimmer_vision_device: 'cpu' } : {}) };
+      writeFileSync(path, JSON.stringify(config));
+      const preview = await f.native.refresh(true);
+      assert.equal(preview.installed.models[0].ready, true);
+      assert.equal(preview.engine.shapes[0].usable, true);
+      assert.equal(preview.engine.shapes[0].version, shape.engine.version);
+      const pictures = route === 'pictures' || manualCpu;
+      const job = await finish(f.native, f.native.operation('load', savedOff || manualCpu ? { model } : { model, vision: pictures ? 'cpu' : 'no' }).id);
+      assert.equal(job.state, 'done', job.error);
+      assert.equal(f.saved.length, 1);
+      const run = f.saved[0];
+      assert.equal(run.exe, exe);
+      assert.equal(run.args.filter(arg => arg === '--family').length, Number(retained));
+      assert.equal(run.args.filter(arg => arg === '--glimmer-image').length, Number(retained));
+      if (retained) assert.equal(run.args[run.args.indexOf('--family') + 1], 'muse-glimmer');
+      assert.equal(run.args.includes('--mmproj'), pictures);
+      assert.equal(run.args.includes('--vision-mode'), pictures);
+      if (savedOff) {
+        assert.equal(run.glimmer_mmproj, undefined);
+        assert.equal(run.glimmer_vision_device, undefined);
+        assert.equal(JSON.parse(readFileSync(path, 'utf8')).glimmer_mmproj, projector);
+      }
+      if (pictures) {
+        assert.equal(run.args[run.args.indexOf('--mmproj') + 1], projector);
+        assert.equal(run.args[run.args.indexOf('--vision-mode') + 1], 'cpu');
+        assert.equal(run.args.filter(arg => arg === '--vision-mode').length, 1);
+      }
+      if (route === 'research') assert.equal(run.args[run.args.indexOf('--device') + 1], '1');
+      assert.equal(f.calls.filter(([kind]) => kind === 'start').length, 1);
+      assert.equal(f.others().length, 0);
+      const instance = f.native.state().instances[0];
+      assert.equal(instance.status, 'ready');
+      assert.equal(instance.vision, pictures);
+      assert.equal(instance.engineVersion, legacy || route === 'explicit' ? previous.version : common.version);
+      assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')).args, args);
+    } finally { await f.native.close(); f.cleanup(); }
+  });
+}
 
 test('packaged: a model id with dots (DeepSeek) is listed, loaded from its run config, and unloaded', async () => {
   const id = 'deepseek-v4.1-flash-ist-das-2.00bpw';
