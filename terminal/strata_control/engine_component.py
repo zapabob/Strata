@@ -1963,17 +1963,48 @@ def glimmer_image_args(exe, *, bundle: tuple | None = None) -> list[str]:
     return []
 
 
-def muse_research_args(args) -> bool:
-    """The research runner takes device ordinals. Glimmer takes a device count."""
+# Match engine/include/strata/muse/dispatch.hpp. --ctx, --qsa-index and the
+# Q4D4 options are shared. A single numeric --gpus can mean either protocol.
+MUSE_RESEARCH_FLAGS = frozenset({
+    "--device", "--gpu", "--ram-budget-mib", "--reserve-mib", "--vram-budget-mib", "--vram-only",
+    "--julietta-draft", "--julietta-engram", "--julietta-layer0", "--muse-log-pages", "--tokens",
+    "--native", "--trace-logits", "--dump-logits", "--n", "--fast-weight-kv", "--fast-weight-kv-mib",
+    "--fast-weight-anchors", "--host-map-embedding", "--nvme-dir", "--expert-overlay",
+    "--print-placement", "--list-devices", "--engram", "--ngram-table",
+})
+GLIMMER_IMAGE_FLAGS = frozenset({
+    "--glimmer-image", "--mmproj", "--vision-mode", "--glimmer-lookahead", "--jobs", "--jobs-out",
+    "--serve-stdio", "--parallel", "--kv", "--info", "--tp", "--draft", "--draft-k", "--drafting",
+    "--batch", "--slot-cache-mib", "--export-tokenizer", "--resident-kv",
+})
+
+
+def muse_research_args(args: list[str], exe: str | Path | None = None) -> bool:
+    """The research runner takes device ordinals or PCI IDs. Glimmer takes a count."""
+    program = str(exe or "").replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe")
+    if program == "strata-muse-glimmer":
+        return True
     for i, arg in enumerate(args):
         flag, sep, value = str(arg).partition("=")
-        if flag in ("--device", "--ram-budget-mib"):
+        if flag in MUSE_RESEARCH_FLAGS:
             return True
         if flag == "--gpus":
             ids = value if sep else str(args[i + 1]) if i + 1 < len(args) else ""
-            if "," in ids:
+            if "," in ids or ":" in ids:
                 return True
     return False
+
+
+def check_muse_reader(args: list[str], exe: str | Path | None = None) -> bool:
+    """Reject a mixed request before any model is loaded. Return True for research."""
+    if not muse_research_args(args, exe):
+        return False
+    image = next((a for a in args if str(a).partition("=")[0] in GLIMMER_IMAGE_FLAGS), None)
+    if image:
+        raise ValueError(f"Glimmer image selector {str(image).partition('=')[0]} conflicts with Muse research arguments")
+    if str(exe or "").replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe") == "strata-glimmer":
+        raise ValueError("Muse research arguments require the shared engine or strata-muse-glimmer")
+    return True
 
 
 def expand(value: str, cfg: dict | None = None, *, root: Path | None = None, full: bool = True) -> str:

@@ -96,6 +96,17 @@ test('family policy uses saved adapter identity, no filename/GPU inference or ca
   assert.equal(nativeServingPolicy({arch:'qwen35moe'},null,{...cap,cacheTypesV:['turbo3']}).kvCapability,null);
 });
 
+test('DeepSeek GGUF DSpark accepts the companion preference without granting packed or Qwen options', () => {
+  const cfg={arch:'deepseek41',args:['--model','model.gguf']};
+  const policy=nativeServingPolicy(cfg);
+  for(const patch of [{mtp:true,drafting:'auto'},{mtp:false,drafting:'off'}]){
+    assertServingSettings({...cfg,...patch},policy);
+    assert.throws(()=>assertServingSettings({...cfg,...patch,user_args:['--pack','pack']},policy),/Qwen serving control/);
+  }
+  for(const patch of [{drafting:'dflash2'},{drafting:'mtp'},{batchMtp:true},{mtp:'false'}])
+    assert.throws(()=>assertServingSettings({...cfg,...patch},policy),/Qwen serving control/);
+});
+
 test('DeepSeek packed controls retain routing 5/6 and reject generic Qwen KV/serving settings',async()=>{
   const f=nativeFixture();try{
     const path=join(f.repo,'strata-iq2_xs.json');writeFileSync(path,JSON.stringify({arch:'deepseek41',exe:'engine-dsv41/0.1.57-test/strata-dsv41.exe',args:[]}));

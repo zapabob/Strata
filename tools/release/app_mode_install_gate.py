@@ -144,6 +144,10 @@ def classify_run_sites(source: str) -> list:
                 verdict = "bad" if flag else "bundled"           # `python -I -B tool.py`, `python -m pip`: the app's guard looks at argv[1] only
             elif isinstance(argv.elts[1], ast.Constant) and argv.elts[1].value == "--export-tokenizer":
                 verdict = "export"
+            elif (fn == "glimmer_tokenizer_dir" and first == "str(engine)" and len(argv.elts) == 7
+                  and [getattr(e, "value", None) for e in argv.elts[1:5]] == ["--family", "muse-glimmer", "--glimmer-image", "--export-tokenizer"]
+                  and [getattr(e, "id", None) for e in argv.elts[5:]] == ["model_arg", "dst_arg"]):
+                verdict = "export"
             else:
                 verdict = "bad"
         else:
@@ -228,6 +232,26 @@ def stage_recorder(S) -> None:
     for fam_mod, label in (("hy4_family", "Hy4-Flash"), ("ling32_family", "Ling-3.2-Air"), ("inkling_family", "Inkling-2-Mini"), ("glimmer_family", "Meta Muse-Glimmer 1.5")):
         mod = __import__("strata_control." + fam_mod, fromlist=["EXE"])
         guard.check([str(Path(tempfile.gettempdir()) / mod.EXE), "--export-tokenizer", "model.strata", "out"], "recorder", f" ({label} program {mod.EXE})")
+    # Exercise the real export and installer guard. Only the resolver and child process are test doubles.
+    from strata_control import shape_engine
+    with tempfile.TemporaryDirectory(prefix="gate-muse-") as fixture, contextlib.redirect_stdout(io.StringIO()):
+        base = Path(fixture)
+        exe, model, dst = base / "strata.exe", base / "muse.gguf", base / "out"
+        exe.write_bytes(b"fixture")
+        model.write_bytes(b"GGUF")
+        selected = argparse.Namespace(exe=exe, id=S.engine_component.COMPONENT_ID)
+
+        def exported(cmd, **kw):
+            Path(cmd[-1], "tokenizer.json").write_text("{}", encoding="utf-8")
+            return subprocess.CompletedProcess(cmd, 0)
+
+        with mock.patch.object(shape_engine, "find", return_value=selected) as resolve, mock.patch.object(S.subprocess, "run", side_effect=exported) as child:
+            folder = S.glimmer_tokenizer_dir(model, dst, exe, base)
+            resolve.assert_called_once_with("glimmer", backend="cuda", full=True)
+            child.assert_called_once()
+            if folder != dst or child.call_args.args[0][:5] != [str(exe), "--family", "muse-glimmer", "--glimmer-image", "--export-tokenizer"]:
+                raise AssertionError("unexpected shared Muse export")
+    line("recorder", True, "shared Muse tokenizer export uses the selected component with a full check")
     if not recorded_tokenizer:
         print("RECORD-NOTE: no tokenizer export was recorded from the real functions (the program names are checked above)", file=sys.stderr)
     _mac_tools_in_a_control_folder(S, guard)

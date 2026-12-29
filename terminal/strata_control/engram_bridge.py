@@ -227,6 +227,8 @@ def launch_args(cfg: dict[str, Any], argv: list[str], *, family: str = "") -> li
         raise ValueError("Select --dsv41-shard3 or choose hf-q8")
     if not corr:
         raise ValueError("Muse requires --engram-corr")
+    from strata_control.glimmer_family import check_batch
+    check_batch(base, engram=True)
     base.extend(["--engram-dtype", mode, "--engram-corr", corr])
     if not online:
         base.extend(["--dsv41-shard3", local])

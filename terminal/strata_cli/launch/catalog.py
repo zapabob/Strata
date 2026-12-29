@@ -768,7 +768,7 @@ class Catalog:
             got = 0.0
             if base is not None:
                 try:
-                    folder = Catalog._folder_trace(base, r.family, r.model, families)["folder"]
+                    folder = __class__._folder_trace(base, r.family, r.model, families)["folder"]
                     if r.family == "hy4-flash":
                         from strata_control import hy4_family, hy4_gguf
                         gguf_build = hy4_gguf.canonical(r.model)
@@ -934,8 +934,11 @@ class Catalog:
         rule: "exact" (setup's spelling), "lower" (the run-config tag), "case" (a folder that differs only in letter case) or "fallback"
         (none is there: setup's spelling, where a download goes).  This fork's lookup rules are kept and reported; upstream's entry point
         is what `strata models explain` reads."""
-        return Catalog._folder_trace(base, family, model, self.tables()[1])
+        return __class__._folder_trace(base, family, model, self.tables()[1])
 
+    # The launchers may replace the module's Catalog factory, and adapters
+    # borrow model_folder_trace without inheriting from Catalog. Bind this
+    # helper to its defining class so both paths use the same table snapshot.
     @staticmethod
     def _folder_trace(base: Path, family: str, model: str, all_families: dict) -> dict:
         models = Path(base) / "models"

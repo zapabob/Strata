@@ -18,3 +18,19 @@ R1 は配布用コードと記録の復旧、R2 は既存設定・音声・画�
 ## R2・R3 の検証状況
 
 統合エンジンの入力を確定。rot65a.log は単体回帰と generate.cpp 構文検証に成功。現段階では統合ビルド・導入・公開は未完了。試験結果と公開物の記録を追記する。
+
+## R2・アプリ側の統合確認（00:39 JST）
+
+- 統合エンジンの親は `a251d1ca4fea3f8c2ecba75f8c3a6e9575aa30a8`、engine ツリーは `4e71b5d8ad207d6cbb3573a88a5be38cb505710f`。C:/Dev/u65 の分離チェックアウトから `node tools/build_hakua_engine.mjs` を CUDA 13.5、SM 86 と 120、単一ジョブで実行中。以前の中断オブジェクトを使わない。
+- C:/Dev/vfc19 以下の job-hfix65a、recover64/full-harness-hashes.json で中断分を含めた 23,451 ファイルの復旧を確認。upstream52/hpin66a.log は公式 0.4.0 の 14 パッチに対する検査、カードと 81 通知、ローカル応答と手動承認が 1 回だけ発火する起動試験に合格。
+- 旧テストでコンストラクタを差し替えた際、フォルダー名の大文字小文字判定がグローバル名を参照し誤動作していた。Catalog 自身への静的な束縛に変更。差し替え、既存インスタンスからの呼出しを対象に test_model_folder_case.py を拡張。先行 snapshot の失敗は最終合格に数えない。
+- 署名なしの手動配布、ウィンドウ制御、起動オプションの区分をデスクトップ、ホスト、CLI の各記録に記載。C++ と両言語で研究専用 25 個、画像専用 18 個を照合。CLI 218 件とサブテスト 303 件、Host 84 件が限定回帰に合格。
+- カード配布物と通知の改変、欠落、混入を app/desktop/scripts/cards-integrity.test.mjs に追加。ct66b は環境変数 STRATA_NATIVE_ONLY=1 が旧レーン用テストに伝播し、CUDA 12 を一般レーンより手前で拒否。ct67a は本番の外でプロファイルを分離し、native-only と通常レーン両方で `node --test --test-concurrency=1` 7 件すべてに合格。拒否条件もテスト期待値も変更していない。
+- `python tools/check --only host-typecheck,host-build --jobs 1` は C:/Dev/ck-hb67a で 2 ステップ合格。app/host で `node scripts/test.mjs --test-reporter=tap tests/muse-engram-browser.test.mjs tests/basinkv.test.mjs tests/draft-layer.test.mjs` は upstream52/pw67a-{1,2,3}.log で各 17 件合格、失敗・スキップ 0。ブラウザーは Playwright、モデルと通信はテスト用。公開 UI と実際のインストール先については別途検査。
+- Rust は Cargo.lock の固定アーカイブ 320 件を再照合し、展開したソース 10,108 件が一致。upstream52/src-tauri-checked66.json。再起動後の疑義が残るため CLI の配布直前にも、旧検証済み Python 部分と、新しいコミットの各ファイルを対応付けて独立に期待値を作る。
+
+## R2・統合エンジンのトークナイザー書き出し
+
+- 先行 app-gate の run-sites で、従来は専用実行ファイルだけを許可し、統合プログラムを GUI から起動できない問題を検出。setup.py の run で、shape_engine.find("glimmer", backend="cuda", full=True) の結果が統合コンポーネントと判定され、選択済み実行ファイルの絶対パスが一致した際にのみ、固定の --family muse-glimmer --glimmer-image --export-tokenizer と入力・出力の 2 引数を許可。検査前の未選択パスに能力照会をしない。既存の専用版と Windows の非 ASCII パス処理は維持する。
+- tools/release/app_mode_install_gate.py では固定の引数列を構文木で検査し、実際の glimmer_tokenizer_dir、run と模擬コンポーネント・子プロセスを使う再現試験を追加。許可リストへの例外追加や任意のセレクターの受理は見送った。tools/test_app_mode_install_gate.py と terminal/tests/terminal/test_ctrl_0242_fixes.py に拒否回帰を追加。前者と後者および test_glimmer_family.py の pytest は 27 件合格（upstream52/tg68a.log）。静的検査 65 箇所と 107 呼出し、追加した統合版の記録に合格（upstream52/ig68a.log）。
+- C:/Dev/ck-doc66a/snapshot.xml で先行試験の失敗 462 件が同じ _folder_trace 例外と確認。修正後のフォルダー判定・初回起動・起動停止試験は 26 件と 78 サブテスト合格（upstream52/sc66c.log）。docs と Ruff の先行検査も合格した。最終判定は修正後の全件試験と実際の配布物で行う。

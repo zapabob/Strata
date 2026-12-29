@@ -32,7 +32,7 @@ import { isDsv41, DSV41_ARCH, DSV41_DSPARK_KEY, DSV41_DSPARK_FILE, DSV41_VISION_
 import { isQwen4, isQwen4Family, QWEN4_ARCH, QWEN4_MTP_KEY, QWEN4_MTP_FILE, QWEN4_MTP_MODE_KEY, qwen4MtpChoice, qwen4MtpPatch, qwen4EffortChoice, qwen4EffortPatch, qwen4LoopChoice, qwen4LoopPath, qwen4WithLoop, qwen4WithoutStaleLoop, QWEN4_LOOP_CHOICES, qwen4LoopReadyFor, qwen4ParallelFor, qwen4RunsOnMainEngine, qwen4ParallelPlan, qwen4MtpReadyFor, qwen4VisionReadyFor, withoutQwen4Vision, QWEN4_LOOP_MISSING, QWEN4_READY_S, QWEN4_DRAIN_S, qwen4RamReserveArgs, qwen4VramReserveArgs } from './qwen4.mjs';
 import { applyHyDraft, companionList, draftList, hyDraftList, normalizeHyDraft, offerDeclined } from './drafter-options.mjs';
 import { companionEngine, companionFamily, companionPicturePatch, applyCompanionOptions } from './native-companions.mjs';
-import { GLIMMER_KV_FORMATS } from './glimmer.mjs';
+import { GLIMMER_KV_FORMATS, museRoute } from './glimmer.mjs';
 import {denseConfig,denseRunConfig} from './q38-dense-contract.mjs';
 import { isNativeStrata, isNativeStrataFamily, nativeStrataVisionShard, withoutNativeStrataVision } from './native-strata.mjs';
 import { metricsPowerW, noteEnginePower } from './energy-meter.mjs';
@@ -558,7 +558,8 @@ function deepSeekPictures(cfg){
 }
  function dedicatedRuntime(config,path,entry,catalog=snapshot.catalog){
   const family=catalog?.families?.find(f=>f.sizes?.some(s=>s.id===entry.model))?.family;
-  return deepseekRuntime(config,path,{family,missing:entry.missing??[]});
+  const componentReady=entry.ready===true&&(entry.engineComponent==null||entry.engineComponent==='strata-dsv41');
+  return deepseekRuntime(config,path,{family,missing:entry.missing??[],componentReady});
  }
  function requireRuntime(config,path,entry){
   const runtime=dedicatedRuntime(config,path,entry);
@@ -768,6 +769,8 @@ function deepSeekPictures(cfg){
      else next.glimmer_resident_kv=value;
    }else if(value!=null)throw new Error('Resident KV requires Muse-Glimmer.');
  }else if(key==='glimmer_lookahead'){if(isGlimmer(next)){if(!value||value==='auto')delete next.glimmer_lookahead;else next.glimmer_lookahead=value;}else if(value!=null)throw new Error('Text lookahead requires Muse-Glimmer.');}else if(key==='glimmer_effort'||key==='dsv41_effort'){if(companion?.effort===key){for(const [k,v] of Object.entries(companion.effortPatch(value))){if(v===null)delete next[k];else next[k]=v;}}}else if(key==='nemo_effort'){if(isNemochonk(next)){for(const [k,v] of Object.entries(nemochonkEffortPatch(value??'high'))){if(v===null)delete next[k];else next[k]=v;}}}else if(key==='ling_mtp'){for(const [k,v] of Object.entries(companion?companion.mtp(value):isNemochonk(next)?nemochonkMtpPatch(value):ling32MtpPatch(value))){if(v===null)delete next[k];else next[k]=v;}}else if(key==='effort'&&isQwen4(next)){for(const [k,v] of Object.entries(qwen4EffortPatch(value))){if(v===null)delete next[k];else next[k]=v;}}else if(key==='q4_mtp'){if(isQwen4(next)){for(const [k,v] of Object.entries(qwen4MtpPatch(value??'auto'))){if(v===null)delete next[k];else next[k]=v;}if((value??'auto')!=='dflash2'&&next.drafting==='dflash2')next.drafting='off';}}else if(value===null)delete next[key];else next[key]=value;}if('vram_reserve_mib' in patch&&changed('vram_reserve_mib')&&!isNemochonk(next)){const base=captureUserArgs(next);const mine=setUserFlag(base,'--vram-reserve-mib',patch.vram_reserve_mib);if(mine.length)next[USER_KEY]=mine;else delete next[USER_KEY];next.args=mine.length&&patch.vram_reserve_mib!==null?mergeUserArgs(next.args??[],mine):setUserFlag(next.args??[],'--vram-reserve-mib',null);delete next.ui_reserve_applied;if(Array.isArray(next.args_written))next.args_written=[...next.args];}if(q4Loop!==undefined&&isQwen4(next)&&QWEN4_LOOP_CHOICES.includes(q4Loop)){const path=qwen4LoopPath(next,repo());if(q4Loop==='on'&&!path)throw new Error(QWEN4_LOOP_MISSING);next=qwen4WithLoop(next,q4Loop,path);}if(lingSkip!==undefined&&isLing32(next))next=ling32WithSkip(next,lingSkip);/* Expert skip: the pair `--skip-tau 0.05` in the args and in user_args (ling32.mjs), nothing at all for Off */if(mcp!==undefined){next.mcp_servers=validateMcpServers(mcp,config.mcp_servers??config.mcpServers??{});delete next.mcpServers;}
+ if(patch.ling_mtp==='on'&&changed('ling_mtp')&&museRoute(next).research)
+   throw new Error('Muse research cannot use DFlash. Choose the Glimmer image runner or turn drafting off.');
  if(isGlimmer(next)&&residentMode(next)!=='off'&&['glimmer_resident_kv','glimmer_lookahead','fast_weight_kv','drafting','ling_mtp','mtp'].some(k=>Object.hasOwn(patch,k)&&changed(k))){
    if(!['auto','off'].includes(next.glimmer_lookahead??'auto'))
      throw new Error('Resident KV requires text lookahead Auto or Off.');
@@ -1483,6 +1486,7 @@ return {summary:result.summary??(customRow?'Removed from Strata. Your model file
   const {path, config}=record(model);
   const check=()=>{if(expectedRevision!=null)checkRevision(launchRecords.get(model),expectedRevision,readFileSync(path,'utf8'));};
   check();
+  if(museRoute(config).research)return {options:[]};
   if(companionEngine(config))return companionList(config,companionEngine(config),repo());
   if(isHy4Gguf(config))return hyDraftList(config,repo());
   if(!packaged||!control.draftingPlan||isHy4(config)||isLing32(config)||isNemochonk(config))return {options:[]};
@@ -1791,7 +1795,9 @@ return {summary:result.summary??(customRow?'Removed from Strata. Your model file
  function pictureCard(config){const make=snapshot.hardware?.engine_vendor,named=Array.isArray(config.gpu)?config.gpu:config.gpu===undefined||config.gpu===null?null:[config.gpu];const cards=(snapshot.hardware?.gpus??[]).filter(g=>g.usable!==false&&(!make||!g.vendor||g.vendor===make)&&(!named||named.includes(g.index)));const best=[...cards].sort((a,b)=>(Number(b.vram_gb)||0)-(Number(a.vram_gb)||0))[0];return best?{vram_gb:Number(best.vram_gb)||0,make:best.vendor??make??null,arch:best.arch??null}:null;}
  async function ensurePictures(job,args,configFile,config,{strict=false,missing=false}={}){
   const keep={config,args,note:null};
-  if(!packaged||args.visionUnavailable===true||config.arch==='deepseek41')return keep;
+  const route=museRoute(config, args.visionUnavailable ? 'no' : args.vision);
+  if(route.issue)throw new Error(route.issue);
+  if(route.research||!packaged||args.visionUnavailable===true||config.arch==='deepseek41')return keep;
   /* A Qwen4 run on the program `strata` (the UD GGUF builds, a .strata tier on a Mac) reads pictures with the run config's "vision" section, which setup wrote with the install; `--vision <file>` is a bare switch there and a path after it ends the start with "unknown argument" (#7905). Nothing to fetch or write: the section is there and its file is on the disk, or pictures are off for this start. */
   if(qwen4ReadsWithASection(config)){
    if(missing||pictureFileGone(config))return config.vision||askedPictures(args.vision)?{config,args:{...args,vision:'no',visionUnavailable:true},note:PICTURES_WORDS.gone}:keep;
@@ -2016,7 +2022,7 @@ return {summary:result.summary??(customRow?'Removed from Strata. Your model file
    if(args.onceWithout==='drafting')args={...args,values:{...args.values,drafting:'off',...(isQwen4(config)?{q4_mtp:'off'}:{})}};
   }
   const runtime=requireRuntime(config,configFile,entry);
-  if(runtime){config={...config,exe:runtime.exe};observedIdentity={executable:runtime.exe};}
+  if(runtime){config={...config,exe:runtime.exe};if(!runtime.exe.startsWith('component:'))observedIdentity={executable:runtime.exe};}
   else if(packaged&&denseConfig(config)){
    const engine=await control.engine({backend:'cuda',nativeRunner:'qwen38_dense'});
    if(!engine.usable)throw new Error(ENGINE_NOT_RECOGNISED);
@@ -3010,6 +3016,12 @@ return {summary:result.summary??(customRow?'Removed from Strata. Your model file
     if(policy.id==='q38')applyOrdinaryKv(captured.config,args.kv,policy);
    }
    checkRequest(args.model,args.values,captured?.config);
+   if(captured&&isGlimmer(captured.config)){
+    const cfg={...captured.config,...validateNativeSettings(args.values??{},captured.config)};
+    if(args.kv!==undefined)cfg.kv=args.kv;
+    const route=museRoute(cfg,args.visionUnavailable?'no':args.vision);
+    if(route.issue)throw new Error(route.issue);
+   }
    if(captured)requireRuntime(captured.config,captured.path,recordFile(args.model).entry);
   }
   if(kind==='install'||kind==='load'||kind==='prepare-load'){const refusal=engineRefusal(snapshot.catalog,args.model,snapshot.engineInfo,{action:kind});if(refusal)throw new Error(refusal);}return begin(kind,job=>kind==='install'?install(job,args):(kind==='load'||kind==='prepare-load')?loadEngine(job,args,captured).catch(async error=>{await dropFailedInstances().catch(()=>{});await bringBack(job);emit();throw error;}):kind==='pictures'?picturesOnly(job,args):kind==='benchmark'?benchmark(job,args):kind==='tune'?tune(job,args):kind==='autotune'||kind==='recheck'?autotune(job,args):kind==='remove'?removeModel(job,args):kind==='reset'?resetModel(job,args):kind==='update-model'?updateModelFile(job,args):kind==='drafter'?drafterDownload(job,args):kind==='drafter-decline'?declineDrafter(job,args):kind==='restart-models'?restartStopped(job):program(job,args),{guided:args.guided===true,model:args.model,...(kind==='install'?{catalogId:args.customModelId??args.catalogId,imported:!!args.gguf_dir}:{}),...(args.family?{family:args.family}:{})});}

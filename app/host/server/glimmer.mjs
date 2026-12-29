@@ -9,6 +9,8 @@
  * - DFlash-2 speculative drafter (`--draft`): auto-enabled when total usable VRAM >= 12 GiB (gated to GSQ-RCO-IQ2_XS on 12 GB).
  * - Native C1-C64 continuous batching (`--parallel 1..64`) and selectable KV format (`--kv auto|fp16|q8_0|q5_0|q4_1|nvfp4|q4_0`).
  */
+import { capture, merge } from './native-user-args.mjs';
+
 export const GLIMMER_ARCH = 'muse-glimmer';
 export const GLIMMER_FAMILY = 'glimmer';
 export const GLIMMER_COMPONENT = 'strata-glimmer';
@@ -133,11 +135,61 @@ export const GLIMMER_SAMPLING = Object.freeze({ temperature: 1.0, top_p: 0.95, t
 export const GLIMMER_EFFORTS = Object.freeze(['low', 'medium', 'high', 'xhigh']);
 export const GLIMMER_DEFAULT_EFFORT = 'xhigh';
 
+const researchExecutable = value => /(^|[\\/])strata-muse-glimmer(?:\.exe)?$/i.test(String(value ?? ''));
+
 export const isGlimmer = config =>
+  researchExecutable(config?.exe) ||
   config?.arch === GLIMMER_ARCH ||
   /(^|[\\/:])strata-(?:glimmer|muse)(\.exe)?$/i.test(String(config?.exe ?? '')) ||
   config?.exe === `component:${GLIMMER_COMPONENT}` ||
   config?.exe === 'component:strata-muse';
+
+// Match engine/include/strata/muse/dispatch.hpp. A lone --gpus number can
+// mean an ordinal or a count. Only a list or PCI address selects research.
+const researchFlags = new Set([
+  '--device', '--gpu', '--ram-budget-mib', '--reserve-mib', '--vram-budget-mib', '--vram-only',
+  '--julietta-draft', '--julietta-engram', '--julietta-layer0', '--muse-log-pages', '--tokens',
+  '--native', '--trace-logits', '--dump-logits', '--n', '--fast-weight-kv', '--fast-weight-kv-mib',
+  '--fast-weight-anchors', '--host-map-embedding', '--nvme-dir', '--expert-overlay', '--print-placement',
+  '--list-devices', '--engram', '--ngram-table',
+]);
+const imageFlags = new Set([
+  '--glimmer-image', '--mmproj', '--vision-mode', '--glimmer-lookahead', '--jobs', '--jobs-out',
+  '--serve-stdio', '--parallel', '--kv', '--info', '--tp', '--draft', '--draft-k', '--drafting',
+  '--batch', '--slot-cache-mib', '--export-tokenizer', '--resident-kv',
+]);
+
+function researchArgs(args) {
+  return args.some((arg, index) => {
+    const [key, value] = String(arg).split('=', 2);
+    return researchFlags.has(key) || (key === '--gpus' && /[,:]/.test(value ?? args[index + 1] ?? ''));
+  });
+}
+
+export function museRoute(config, vision) {
+  if (!isGlimmer(config)) return { research: false };
+  const original = Array.isArray(config.args) ? config.args : [];
+  const args = merge(original, capture(config));
+  const dedicated = researchExecutable(config.exe);
+  const research = dedicated || researchArgs(original);
+  if (!dedicated && research !== researchArgs(args))
+    return { research, issue: 'User arguments cannot change the Muse research reader.' };
+  if (!research) return { research };
+  if (/(^|[\\/])strata-glimmer(?:\.exe)?$/i.test(String(config.exe ?? '')))
+    return { research, issue: 'Muse research requires the shared engine or strata-muse-glimmer.' };
+  // Saved paths may be dormant. Only a request to activate them is a conflict.
+  let option = args.map(arg => String(arg).split('=', 1)[0]).find(arg => imageFlags.has(arg));
+  if (!option && ['yes', 'on', 'gpu', 'cpu'].includes(vision)) option = 'vision';
+  if (!option && config.parallel != null && ![1, '1'].includes(config.parallel)) option = 'parallel';
+  if (!option && config.kv != null && config.kv !== 'auto') option = 'kv';
+  if (!option && Number(config.slot_cache_mib) > 0) option = 'slot_cache_mib';
+  if (!option && !['off', 'auto'].includes(config.glimmer_lookahead ?? 'auto')) option = 'glimmer_lookahead';
+  if (!option && !['off', 'auto'].includes(config.glimmer_resident_kv ?? 'off')) option = 'glimmer_resident_kv';
+  if (!option && (config.ling_mtp === 'on' || ['dflash2', 'mtp', 'on'].includes(config.drafting) ||
+      (config.mtp === true && config.drafting !== 'off' && config.ling_mtp !== 'off')))
+    option = 'DFlash';
+  return { research, issue: option ? `Muse research cannot use ${option}. Choose the Glimmer image runner or clear this option.` : null };
+}
 
 export const isGlimmerFamily = family => family === GLIMMER_FAMILY;
 
@@ -165,7 +217,7 @@ export const glimmerSavedVisionDevice = config =>
   GLIMMER_VISION_DEVICES.includes(config?.[GLIMMER_VISION_DEVICE_KEY]) ? config[GLIMMER_VISION_DEVICE_KEY] : null;
 
 export function glimmerVisionShard(config) {
-  if (!isGlimmer(config)) return null;
+  if (!isGlimmer(config) || museRoute(config).research) return null;
   const key = config?.[GLIMMER_VISION_KEY];
   if (typeof key === 'string' && key.length > 0) return key;
   if (!Array.isArray(config?.args)) return null;
@@ -203,7 +255,8 @@ export function glimmerVisionPatch(word, card) {
 }
 
 export const glimmerMtpChoice = config =>
-  config?.mtp === false ? 'off' : config?.mtp === true || !!config?.[GLIMMER_DRAFT_KEY] ? 'on' : 'auto';
+  config?.mtp === false || config?.drafting === 'off' || museRoute(config).research ? 'off' :
+    config?.mtp === true || !!config?.[GLIMMER_DRAFT_KEY] ? 'on' : 'auto';
 
 export const glimmerMtpPatch = choice =>
   choice === 'off' ? { mtp: false, [GLIMMER_DRAFT_KEY]: null } : choice === 'on' ? { mtp: true } : { mtp: null };

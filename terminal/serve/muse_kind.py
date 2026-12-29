@@ -95,12 +95,12 @@ def serve_dispatch(exe: str, args: list[str]) -> tuple[list[str], list[str]]:
             raise ValueError("Invalid Muse server selector")
         elif arg != "--serve":
             clean.append(arg)
+    research = ec.check_muse_reader(clean, exe)
+    if research and image_requested:
+        raise ValueError("The Glimmer image selector conflicts with Muse research arguments")
     if _base(exe) not in ("strata", "strata.exe"):
         return [], clean
-    if ec.muse_research_args(clean):
-        if image_requested:
-            raise ValueError("The Glimmer image selector conflicts with Muse research arguments")
-    else:
+    if not research:
         image = ec.glimmer_image_args(exe)
         if image:
             return image, clean
@@ -136,7 +136,7 @@ def engine_args(cfg: dict, exe: str | None = None, *, announce: bool = True) -> 
     mine = user_args.capture(cfg)
     if mine:
         merged = user_args.merge(args, mine)
-        if engine_component.muse_research_args(args) != engine_component.muse_research_args(merged):
+        if engine_component.muse_research_args(args, exe or cfg.get("exe")) != engine_component.muse_research_args(merged, exe or cfg.get("exe")):
             raise ValueError("User options cannot switch the Muse reader selector")
         args = merged
     if cfg.get("ui_vision_enabled") is False:
@@ -146,6 +146,9 @@ def engine_args(cfg: dict, exe: str | None = None, *, announce: bool = True) -> 
         stripped: list[str] = []
         i = 0
         while i < len(args):
+            if args[i].startswith("--draft="):
+                i += 1
+                continue
             if args[i] == "--draft":
                 i += 2 if i + 1 < len(args) and not str(args[i + 1]).startswith("--") else 1
                 continue
@@ -162,14 +165,25 @@ def engine_args(cfg: dict, exe: str | None = None, *, announce: bool = True) -> 
     # #10827: strip --prompt-cache-spread from saved configs (strata-glimmer rejects it as an unknown flag in --serve mode).
     args = [a for a in args if a != "--prompt-cache-spread"]
     from strata_control.glimmer_family import RESIDENT_FLAG, lookahead_args, resident_args
-    if cfg.get("glimmer_lookahead", "auto") != "auto":
+    mode = cfg.get("glimmer_lookahead", "auto")
+    # A disabled saved preference must not inject an image-only argument
+    # into research launches. Raw flags still go through check_muse_reader.
+    if mode != "auto" and not (mode == "off" and engine_component.muse_research_args(args, exe or cfg.get("exe"))):
         if uses_muse_reader(exe or cfg.get("exe")):
             raise ValueError("Glimmer lookahead requires the image-capable strata-glimmer engine")
         args = lookahead_args(cfg, args)
     args = resident_args(cfg, args)
     if RESIDENT_FLAG in args and uses_muse_reader(exe or cfg.get("exe")):
         raise ValueError("Resident KV requires the image-capable strata-glimmer engine")
+    if engine_component.check_muse_reader(args, exe or cfg.get("exe")):
+        if cfg.get("parallel") not in (None, 1, "1"):
+            raise ValueError("Muse research requires --parallel 1")
+        if isinstance(cfg.get("slot_cache_mib"), int) and cfg["slot_cache_mib"] > 0:
+            raise ValueError("Muse research does not support --slot-cache-mib")
+        return args
+    from strata_control.glimmer_family import check_batch
     args = slot_cache_args(args, cfg, exe, announce=announce)
+    check_batch(args)
     return args
 
 

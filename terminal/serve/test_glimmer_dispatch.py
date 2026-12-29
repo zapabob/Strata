@@ -107,9 +107,73 @@ class GlimmerDispatch(unittest.TestCase):
         self.assertEqual(self.argv(self.saved)[:2], [str(self.old.exe), "--serve"])
 
     def test_research_only_device_syntax_keeps_the_original_family_protocol(self):
-        for selection in (["--device", "0"], ["--gpus", "0,1"], ["--ram-budget-mib", "512"]):
+        for selection in (["--device", "0"], ["--gpu", "1"], ["--gpus", "0,1"], ["--gpus", "0000:04:00.0"],
+                          ["--ram-budget-mib", "512"], ["--julietta-draft", "fixture.jtd1"], ["--muse-log-pages", "2"]):
             cfg = dict(self.saved, exe="component:strata-engine", args=self.saved["args"] + selection)
             self.assertEqual(self.argv(cfg), [str(self.main.exe), *PREFIX[:2], "--serve", *cfg["args"]])
+
+    def test_shared_options_and_numeric_counts_do_not_switch_the_reader(self):
+        for value in ("0", "1", "2"):
+            self.assertFalse(ec.muse_research_args(["--ctx", "4096", "--gpus", value, "--qsa-index", "off"]))
+        self.assertTrue(ec.muse_research_args(["--gpus=0000:04:00.0"]))
+        self.assertTrue(ec.muse_research_args([], r"C:\models\STRATA-MUSE-GLIMMER.EXE"))
+        self.assertFalse(ec.muse_research_args([], "strata-muse"))
+
+    def test_cli_neutral_defaults_keep_research_ordinals_and_never_add_image_flags(self):
+        raw = [*self.saved["args"], "--gpus", "0,1", "--ram-budget-mib", "1024"]
+        source = dict(self.saved, args=raw)
+        choices = settings.LaunchSettings(family="glimmer", parallel=1, kv="auto", drafting="off")
+        cfg = runner.derive_config(source, choices, bool_flags=frozenset(), gpus=[0, 1])
+        self.assertEqual(self.argv(cfg), [str(self.main.exe), *PREFIX[:2], "--serve", *raw])
+        self.assertEqual(source["args"], raw)
+        for opts in (dict(parallel=2), dict(kv="fp16"), dict(vision="cpu"), dict(drafting="dflash2"),
+                     dict(glimmer_lookahead="muse"), dict(glimmer_resident_kv="all")):
+            with self.subTest(opts=opts), self.assertRaises(ValueError):
+                runner.apply_choices(source, settings.LaunchSettings(family="glimmer", **opts))
+
+    def test_saved_lookahead_off_is_inert_only_for_research(self):
+        raw = [*self.saved["args"], "--gpu", "0"]
+        source = dict(self.saved, args=raw, glimmer_lookahead="off")
+        self.assertEqual(self.argv(source), [str(self.main.exe), *PREFIX[:2], "--serve", *raw])
+        choices = settings.LaunchSettings(family="glimmer")
+        cfg = runner.derive_config(source, choices, bool_flags=frozenset())
+        self.assertEqual(self.argv(cfg), self.argv(source))
+        image = server.engine_args(dict(self.saved, glimmer_lookahead="off"), str(self.main.exe))
+        self.assertEqual(image[-2:], ["--glimmer-lookahead", "off"])
+        with self.assertRaisesRegex(ValueError, "selector"):
+            self.argv(dict(source, args=[*raw, "--glimmer-lookahead", "off"]))
+
+    def test_mixed_readers_rejected_before_an_engine_starts(self):
+        for flag in sorted(ec.GLIMMER_IMAGE_FLAGS):
+            with self.subTest(flag=flag), self.assertRaisesRegex(ValueError, "selector"):
+                ec.check_muse_reader(["--device", "0", flag])
+        for flag in sorted(ec.MUSE_RESEARCH_FLAGS):
+            with self.subTest(flag=flag), self.assertRaisesRegex(ValueError, "selector"):
+                ec.check_muse_reader([flag, "--glimmer-image"])
+        with self.assertRaisesRegex(ValueError, "selector"):
+            self.argv(dict(self.saved, args=["--device", "0", "--parallel", "1"]))
+        with self.assertRaisesRegex(ValueError, "selector"):
+            self.argv(dict(self.saved, exe="strata-muse-glimmer.exe", args=["--kv", "auto"]))
+        with self.assertRaisesRegex(ValueError, "selector"):
+            self.argv(dict(self.saved, user_args=["--gpu", "2"]))
+        with self.assertRaisesRegex(ValueError, "slot-cache"):
+            self.argv(dict(self.saved, args=["--device", "0"], slot_cache_mib=64))
+
+    def test_image_gpu_count_tracks_reselection_without_layer_split(self):
+        cfg = dict(self.saved, args=self.saved["args"] + ["--gpus", "2", "--tp", "auto"])
+        runner.apply_cards(cfg, [1])
+        self.assertNotIn("--gpus", cfg["args"])
+        self.assertEqual(cfg["gpu"], 1)
+        self.assertEqual(self.argv(cfg)[:5], [str(self.main.exe), *PREFIX, "--serve"])
+        for cards in ([1, 0], {"gpu": [0, 1], "gpu_roles": {"1": "main", "0": "helper"}}):
+            runner.apply_cards(cfg, cards)
+            self.assertNotIn("layer_split", cfg)
+            self.assertEqual(cfg["gpu"], [1, 0])
+            self.assertEqual(cfg["args"].count("--gpus"), 1)
+            self.assertEqual(cfg["args"][cfg["args"].index("--gpus")+1], "2")
+            self.assertEqual(cfg["args"][cfg["args"].index("--tp")+1], "auto")
+        with self.assertRaisesRegex(ValueError, "two GPUs"):
+            runner.apply_cards(cfg, [0, 1, 2])
 
     def test_old_or_research_only_build_preserves_installed_standalone(self):
         self.receipt = "strata-muse-glimmer 0.20.0\n"

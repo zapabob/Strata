@@ -489,6 +489,14 @@ pub(crate) fn show_error(text: &str) {
     eprintln!("[strata] {text}");
 }
 
+fn recovery_hint() -> &'static str {
+    if crate::MANUAL_UPDATES_ONLY {
+        "To reinstall, use a matching release from the Strata project."
+    } else {
+        "Run Strata with --recovery-status to check the retained installer."
+    }
+}
+
 /// Record a failed start (run log and crash file) and tell the person. Runs inside the panic hook as well, so it cannot panic.
 fn report_failure(detail: &str) {
     let Some(run) = RUN.get() else {
@@ -504,7 +512,7 @@ fn report_failure(detail: &str) {
     if run.dialog && !REPORTED.swap(true, Ordering::SeqCst) {
         let short: String = detail.chars().take(400).collect();
         let place = saved.or_else(|| run.log.path.clone()).map(|p| p.display().to_string()).unwrap_or_else(|| dir.display().to_string());
-        show_error(&format!("Strata could not start. Run Strata with --recovery-status to check the retained installer.\n\n{}\n\nWhat happened: {short}\n\nA log was saved here, please send it to us:\n{place}", plain_reason(detail)));
+        show_error(&format!("Strata could not start. {}\n\n{}\n\nWhat happened: {short}\n\nA log was saved here, please send it to us:\n{place}", recovery_hint(), plain_reason(detail)));
     }
 }
 
@@ -540,6 +548,11 @@ pub fn downloads_dir() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn startup_error_offers_recovery_only_when_supported() {
+        assert_eq!(recovery_hint().contains("--recovery-status"), !crate::MANUAL_UPDATES_ONLY);
+    }
 
     #[test]
     fn the_time_stamp_is_utc_civil_time() {

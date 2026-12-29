@@ -379,6 +379,7 @@ def plan(*, family: str, model: str, model_dir: Path, data_dir: Path, src: Path,
                "drafting": "off", "family": glimmer_family.FAMILY, "sampling": dict(glimmer_family.SAMPLING_DEFAULTS)}
         if dm is not None and "--draft" in args:
             cfg[glimmer_family.DRAFT_CONFIG_KEY] = str(dm)
+            cfg["drafting"] = "dflash2"
         if vis is not None and "--mmproj" in args:
             cfg[glimmer_family.VISION_CONFIG_KEY] = str(vis)
             cfg[glimmer_family.VISION_DEVICE_KEY] = glimmer_family.vision_device(vram_gb, unified=is_uma)

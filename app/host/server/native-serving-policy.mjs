@@ -3,6 +3,7 @@ import { capture, merge, setFlag, USER_KEY } from './native-user-args.mjs';
 import { LOOP_ADAPTER_SPEC, loopAdapterPaths } from './loop-adapter.mjs';
 import { q36KvFields, parseQ36KvCapabilities, verifiedQ36MemoryCapability } from './q36-kv-capabilities.mjs';
 import { q36MemoryRequest } from './q36-run-contract.mjs';
+import { museRoute } from './glimmer.mjs';
 
 const Q38_FAMILIES = new Set(['qwen', 'swift', 'coder', 'unsloth', 'gyro']);
 const RUNTIME_ARCH = {glimmer:'muse-glimmer',q38:'qwen4exp',q38dense:'qwen38_dense',q36:'qwen35moe',deepseek41:'deepseek41',hy4flash:'hy4flash',inkling2_loop:'inkling2_loop',ling32:'ling32',nemochonk:'nemochonk'};
@@ -55,6 +56,14 @@ function options(args, flags) {
     return flag ? [{ flag, value: arg === flag ? args[i + 1] : arg.slice(flag.length + 1), malformed: arg !== flag || !args[i + 1] || args[i + 1].startsWith('-') }] : [];
   });
 }
+// DSpark is a GGUF companion. Pack serving keeps its separate routing policy.
+export function hasDsv41CompanionModel(config) {
+  if (config?.arch !== 'deepseek41') return false;
+  const args = effectiveArgs(config);
+  const models = options(args, ['--model']);
+  return !options(args, ['--pack']).length && models.length === 1 &&
+    !models[0].malformed && /\.gguf$/i.test(models[0].value);
+}
 export function servingSettingsIssues(config, policy, { negotiating = false, memoryKnown = false } = {}) {
   const issues = [], args = effectiveArgs(config);
   const reject = (field, detail) => issues.push({ field, code: 'unsupported_serving_setting', message: `${field}: ${detail} Clear this setting before loading. ${policy.note}` });
@@ -84,6 +93,10 @@ export function servingSettingsIssues(config, policy, { negotiating = false, mem
         ((!negotiating || memoryKnown) && expected.binarySha256 !== policy.memoryCapability?.binarySha256))
       reject('q36_memory', 'the retained run expectation does not match this engine or mode. Load the model again to create a new run.');
   }
+  if (policy.id === 'glimmer') {
+    const {issue} = museRoute(config);
+    if (issue) reject('args', issue);
+  }
   const combined = options(args, ['--kv']);
   if (combined.length && policy.id === 'glimmer') {
     if (config.arch !== 'muse-glimmer' || combined.length !== 1 || combined[0].malformed || !GLIMMER_ENGINE_KV.has(combined[0].value))
@@ -95,7 +108,14 @@ export function servingSettingsIssues(config, policy, { negotiating = false, mem
     reject('kv', 'ordinary --kv is unsupported or has an unknown format.');
   for(const field of ['output_language','dense_kv'])if(present(config[field])&&policy.id!=='q38dense')reject(field,'only supported by dense native.');
   if (policy.id === 'deepseek41') {
-    for (const field of ['mtp', 'batchMtp', 'drafting']) if (present(config[field])) reject(field, 'this is a Qwen serving control.');
+    // GGUF DSpark uses the companion switch. A DeepSeek pack has no such switch.
+    const gguf = hasDsv41CompanionModel(config);
+    for (const field of ['mtp', 'batchMtp', 'drafting']) {
+      if (!present(config[field])) continue;
+      if (gguf && field === 'mtp' && typeof config.mtp === 'boolean') continue;
+      if (gguf && field === 'drafting' && ['off', 'auto'].includes(config.drafting)) continue;
+      reject(field, 'this is a Qwen serving control.');
+    }
   } else if (present(config.ds_experts)) reject('ds_experts', 'this is a DeepSeek routing control.');
   return issues;
 }

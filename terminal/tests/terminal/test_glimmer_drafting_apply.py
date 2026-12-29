@@ -74,6 +74,39 @@ def test_launch_derive_config_wires_existing_sidecar(tmp_path):
     assert out[GF.DRAFT_CONFIG_KEY] == str(tmp_path / DFLASH)
 
 
+def test_adopted_draft_reaches_serve_and_off_remains_inert(tmp_path: Path) -> None:
+    from serve import muse_kind
+    from strata_cli.launch import adopt
+    _touch(tmp_path, MODEL)
+    _touch(tmp_path, DFLASH)
+    for choice in ("dflash2", "off"):
+        cfg, problems = adopt.plan(
+            family="glimmer", model="GSQ-RCO-IQ3_XXS", model_dir=tmp_path, data_dir=tmp_path,
+            src=ROOT, context=8192, kv="auto", model_name="fixture", family_def={},
+            log=tmp_path / "fixture.log", backend="cuda", vram_gb=16, drafting=choice,
+        )
+        assert not problems and cfg["drafting"] == choice
+        argv = muse_kind.engine_args(cfg, announce=False)
+        if choice == "dflash2":
+            assert argv[argv.index("--draft")+1] == str(tmp_path / DFLASH) == cfg[GF.DRAFT_CONFIG_KEY]
+        else:
+            assert "--draft" not in argv and GF.DRAFT_CONFIG_KEY not in cfg
+
+
+def test_legacy_off_and_mtp_false_are_never_migrated(tmp_path: Path) -> None:
+    from serve import muse_kind
+    _touch(tmp_path, DFLASH)
+    for choice in ({"drafting": "off"}, {"drafting": "dflash2", "mtp": False}):
+        cfg = dict(_cfg(tmp_path), **choice)
+        cfg[GF.DRAFT_CONFIG_KEY] = str(tmp_path / DFLASH)
+        cfg["args"] += ["--draft", str(tmp_path / DFLASH), "--draft=stale.gguf"]
+        original = list(cfg["args"])
+        result = derive_config(cfg, LaunchSettings(family="glimmer"), bool_flags=frozenset())
+        assert not any(a.partition("=")[0] == "--draft" for a in muse_kind.engine_args(result, announce=False))
+        assert cfg["args"] == original
+        assert all(cfg[k] == v for k, v in choice.items())
+
+
 def test_launch_derive_config_off_clears_existing_draft(tmp_path):
     _touch(tmp_path, DFLASH)
     cfg = _cfg(tmp_path)

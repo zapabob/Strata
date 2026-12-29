@@ -291,6 +291,21 @@ def test_install_glimmer_multi_gpu_writes_gpu_list_matching_gpus_2(tmp_path, mon
     assert cfg1["gpu"] == 2
     assert engines.gpu_list(cfg1) == [2]
 
+    # A newly selected sidecar must survive the saved config and serve's
+    # explicit-off filter. Reusing an old "off" preference must still win.
+    sidecar = model_file.parent / fam.DFLASH_FILE
+    sidecar.write_bytes(b"GGUF")
+    a.drafting = "dflash2"
+    for mtp, wanted in (("on", True), ("off", False)):
+        a.mtp = mtp
+        assert S.install_glimmer(a, "glimmer", gpu, False, [], None, [], 8080, 64.0, None) == 0
+        saved = json.loads(cfg_files[0].read_text(encoding="utf-8"))
+        assert saved["drafting"] == ("dflash2" if wanted else "off")
+        argv = serve_mod.engine_args(saved, announce=False)
+        assert argv.count("--draft") == int(wanted)
+        if wanted:
+            assert argv[argv.index("--draft") + 1] == str(sidecar) == saved[fam.DRAFT_CONFIG_KEY]
+
 
 def test_glimmer_slot_cache_mib_forwarding(tmp_path):
     exe_with = tmp_path / "strata-glimmer"

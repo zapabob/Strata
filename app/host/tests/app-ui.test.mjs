@@ -26,6 +26,28 @@ test('a host nobody started has no window mode, no Quit and no updater', () => {
   assert.equal(ui.quit().ok, false);
 });
 
+test('manual desktop profiles keep the window bridge and advertise no app updater', async () => {
+  for (const profile of [
+    { STRATA_DISTRIBUTION_PROFILE: 'unsigned-manual' },
+    { STRATA_PACKAGED: '1', STRATA_NATIVE_ONLY: '1' },
+  ]) {
+    const actions = [];
+    const ui = createAppUi({
+      env: { ...bridgeEnv, ...profile, STRATA_UI_MODE: 'window', STRATA_CUSTOM_CHROME: '1' },
+      createUpdater: () => ({
+        windowState: async () => ({ available: true, maximized: false }),
+        windowAction: async action => { actions.push(action); return { ok: true }; },
+      }),
+    });
+    assert.equal(ui.updater, null);
+    assert.equal(ui.state().appUpdate, 'unavailable');
+    assert.equal(ui.state().customChrome, true);
+    assert.deepEqual(await ui.windowState(), { available: true, maximized: false });
+    assert.equal((await ui.windowAction('minimize')).ok, true);
+    assert.deepEqual(actions, ['minimize']);
+  }
+});
+
 test('window mode: no Quit entry (closing the window ends everything), the updater waits for the window process', async () => {
   const ui = createAppUi({ env: { STRATA_UI_MODE: 'window' } });
   assert.equal(ui.state().canQuit, false);

@@ -6,6 +6,8 @@ Run a language model on your PC from **Chat**, the terminal or a local API. Atta
 
 [Releases](https://github.com/zapabob/Strata/releases) · [v0.20.0 release notes](https://github.com/zapabob/Strata/releases/tag/v0.20.0) · [Hardware and models](docs/AI_REFERENCE.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
 
+**Upgrading to 0.20.0** brings the desktop and CLI onto the same unified engine. Muse images use the vision runner. The engine checks for incompatible research and image options before it loads a model.
+
 ## Get started on Windows x64
 
 Look for **v0.20.0** on the releases page before using the links below. Choose one package. The Windows files are unsigned. Install the NVIDIA driver separately and provide your own model weights.

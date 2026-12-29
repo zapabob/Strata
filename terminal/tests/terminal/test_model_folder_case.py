@@ -28,6 +28,19 @@ def _case_sensitive_is_dir(self):
     return self.name in listed and _real_is_dir(self)
 
 
+class CatalogFactoryTest(unittest.TestCase):
+    def test_replaced_factory_does_not_hide_lookup_for_existing_adapters(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            expected = root / "models" / "IQ3_S"
+            expected.mkdir(parents=True)
+            existing = StubCatalog(root)
+            with mock.patch("strata_cli.launch.catalog.Catalog", lambda: existing):
+                trace = existing.model_folder_trace(root, "qwen", "IQ3_S")
+                self.assertEqual(trace["folder"], expected)
+                self.assertEqual(trace["rule"], "exact")
+
+
 class StubCatalog:
     """Just what model_folder and assess use."""
     tables = lambda self: ({}, {"qwen": {"tag": ""}}, None, None)          # noqa: E731

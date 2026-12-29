@@ -572,9 +572,27 @@ def apply_choices(cfg: dict, s: S.LaunchSettings) -> dict:
     if s.family in ("nemochonk",) or str(cfg.get("arch") or "").lower() == "nemochonk":     # NemoChonk-Nano-95B-A7B: --ctx (a pack: ncx, nemochonk_fit.PACK_ENGINE_FLAGS; a GGUF: the PR engine, --kv bf16|q8_0|q4_0), --dmtp5 FILE on opt-in, --vision FILE --vision-mode
         return apply_nemochonk_choices(cfg, args, s)
     if s.family in ("glimmer",) or str(cfg.get("arch") or "").lower() == "muse-glimmer":
-        from strata_control import glimmer_family as GF
+        from strata_control import engine_component, glimmer_family as GF
         if s.context:
             put("--ctx", str(max(4096, min(int(s.context), GF.MAX_CONTEXT))))
+        drafting_word = str(s.drafting or "").strip().lower()
+        if engine_component.muse_research_args(args, cfg.get("exe")):
+            # A count of one or an automatic format is a neutral launcher
+            # setting. The research reader itself accepts neither flag.
+            if s.parallel not in (None, 1) or cfg.get("parallel") not in (None, 1, "1"):
+                raise ValueError("Muse research requires --parallel 1")
+            if s.kv not in (None, "auto") or s.vision in ("on", "cpu", "gpu"):
+                raise ValueError("Explicit --kv formats and pictures require the Glimmer image reader")
+            if s.mtp == "on" or drafting_word in ("dflash2", "mtp", "on"):
+                raise ValueError("DFlash requires the Glimmer image reader")
+            if s.glimmer_lookahead not in (None, "off", "auto") or s.glimmer_resident_kv not in (None, "off"):
+                raise ValueError("Lookahead and resident KV require the Glimmer image reader")
+            if s.glimmer_lookahead in ("off", "auto"):
+                cfg.pop("glimmer_lookahead", None)
+            cfg["args"] = args
+            GF.set_resident_kv(cfg, s.glimmer_resident_kv)
+            engine_component.check_muse_reader(cfg["args"], cfg.get("exe"))
+            return cfg
         if s.parallel:
             put("--parallel", str(max(1, min(int(s.parallel), GF.PARALLEL_MAX))))
         if s.kv and str(s.kv).lower() in GF.KV_FORMATS:
@@ -589,24 +607,21 @@ def apply_choices(cfg: dict, s: S.LaunchSettings) -> dict:
         elif s.vision in ("cpu", "gpu"):
             cfg[GF.VISION_DEVICE_KEY] = s.vision
             put("--vision-mode", s.vision)
-        if s.mtp == "off":
+        if s.mtp == "off" or drafting_word == "off" or (cfg.get("mtp") is False and s.mtp != "on"):
+            cfg["drafting"] = "off"
             cfg.pop(GF.DRAFT_CONFIG_KEY, None)
+            args = [a for a in args if not a.startswith("--draft=")]
             while "--draft" in args:
                 i = args.index("--draft")
                 del args[i:i + (2 if i + 1 < len(args) and not args[i + 1].startswith("--") else 1)]
-        drafting_word = str(s.drafting or "").strip().lower()
-        if drafting_word == "off":
-            cfg.pop(GF.DRAFT_CONFIG_KEY, None)
-            while "--draft" in args:
-                i = args.index("--draft")
-                del args[i:i + (2 if i + 1 < len(args) and not args[i + 1].startswith("--") else 1)]
-        elif drafting_word in ("dflash2", "mtp", "on") and s.mtp != "off":
+        elif drafting_word in ("dflash2", "mtp", "on") or s.mtp == "on":
             draft_cfg = cfg.get(GF.DRAFT_CONFIG_KEY)
             model_arg = s.model_path or next((args[i + 1] for i, a in enumerate(args[:-1]) if a == "--model"), None)
             resolved = Path(draft_cfg) if draft_cfg and Path(draft_cfg).is_file() else None
             if resolved is None:
                 resolved = GF.dflash_sidecar(model_arg, s.data_dir)
             if resolved and resolved.is_file():
+                cfg["drafting"] = "dflash2"
                 cfg[GF.DRAFT_CONFIG_KEY] = str(resolved)
                 put("--draft", str(resolved))
         if s.effort:
@@ -614,6 +629,7 @@ def apply_choices(cfg: dict, s: S.LaunchSettings) -> dict:
         GF.set_lookahead(cfg, s.glimmer_lookahead)
         cfg["args"] = GF.lookahead_args(cfg, args)
         GF.set_resident_kv(cfg, s.glimmer_resident_kv)
+        GF.check_batch(cfg["args"], engram=cfg.get("dsv41_engram_dtype") in ("q8", "hf-q8"))
         return cfg
     if s.family in ("ling-3.2-air", "qwen4-35b-a3b") or str(cfg.get("arch") or "").lower() in ("ling32", "qwen4exp_q4_lite"):     # Ling-3.2-Air and Qwen4-35B-A3B: `--ctx`, and the Vision shard (`--vision FILE`, the encoder's `--vision-device`)
         if str(cfg.get("arch") or "").lower() == "qwen4exp_q4_lite" or s.family == "qwen4-35b-a3b":        # Qwen4: the .strata builds take --max-ctx and no --kv, the GGUF build --max-context and --kv (qwen4_family.KV_CHOICES)
@@ -815,7 +831,8 @@ def apply_cards(cfg: dict, gpus: "list[int] | dict | None") -> None:
                  or exe_low.startswith(("strata-hy4", "strata-inkling")))
     q36 = cfg.get("arch") == "qwen35moe"               # its own engine path (OWN_PATH_FAMILIES): --peer-device, not --layer-split
     hy4f = cfg.get("arch") == "hy4-flash"              # Hy4.1-Flash direct-GGUF: --hy4-peer-device 1, not --layer-split
-    non_split_multi = q36 or hy4f or cfg.get("arch") in ("nemochonk", "muse-glimmer")
+    glimmer = cfg.get("arch") == "muse-glimmer" or cfg.get("family") == "glimmer"
+    non_split_multi = q36 or hy4f or glimmer or cfg.get("arch") == "nemochonk"
     if isinstance(gpus, dict):
         prev_gpu = cfg.get("gpu")
         prev_ordinal = cfg.get("hip_ordinal")
@@ -853,6 +870,9 @@ def apply_cards(cfg: dict, gpus: "list[int] | dict | None") -> None:
             apply_q36_peer(cfg, on if isinstance(on, list) else None)
         if hy4f:
             apply_hy4_peer(cfg, on if isinstance(on, list) else None)
+        if glimmer:
+            from strata_control import glimmer_family
+            glimmer_family.select_gpu_count(cfg, on)
         return
     if not gpus:
         return
@@ -867,7 +887,7 @@ def apply_cards(cfg: dict, gpus: "list[int] | dict | None") -> None:
         resolved = _resolve_single_hip_ordinal({**cfg, "gpu_cards": saved_cards}, gpus[0])
         if resolved is not None:
             cfg["hip_ordinal"] = resolved
-    if len(gpus) > 1 and not native_ep and not q36 and not hy4f:
+    if len(gpus) > 1 and not native_ep and not q36 and not hy4f and not glimmer:
         cfg["layer_split"] = cfg.get("layer_split") or "auto"
     else:
         cfg.pop("layer_split", None)
@@ -875,6 +895,9 @@ def apply_cards(cfg: dict, gpus: "list[int] | dict | None") -> None:
         apply_q36_peer(cfg, gpus if len(gpus) > 1 else None)
     if hy4f:
         apply_hy4_peer(cfg, gpus if len(gpus) > 1 else None)
+    if glimmer:
+        from strata_control import glimmer_family
+        glimmer_family.select_gpu_count(cfg, gpus)
 
 
 def apply_hy4_peer(cfg: dict, gpus: "list[int] | None") -> None:

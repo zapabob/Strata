@@ -7,6 +7,16 @@
 - **Glimmer EXE** is for an existing CUDA installation. Use the complete bundle for a new installation.
 - These Windows files are unsigned. Compare the SHA-256 of each downloaded file with its line in `SHA256SUMS` before use. Model weights, voice recordings, adapters and NVIDIA drivers are separate.
 
+## Desktop, CLI and engine
+
+This release integrates [Strata v0.2.45](https://github.com/Niko1221/Strata/releases/tag/v0.2.45). Export a benchmark as a standard or ranked PNG without sending the result to an image service. For the unsigned Windows package, update manually. Window controls remain available while the in-app updater is disabled.
+
+The unified executable selects the image-capable Muse runner with `--family muse-glimmer --glimmer-image`. Keep the research runner’s GPU ordinal list, RAM budgets and Julietta options separate from image options such as `--parallel`. For example, `--gpus 2` in image mode is a device count. The research runner accepts a comma-separated list such as `--gpus 0,1`.
+
+## Independent decoder comparison
+
+Hakua’s C11, C++20 and CUDA 13.5 paths run independently of the pinned Strata CPU reference. Strata covered 2,141 of 2,285 windows in 26 formats. All 4,078,136 comparable coordinates matched on each GPU. The remaining 144 windows in 11 formats were checked against FP64. See the [reference build and coverage](https://github.com/zapabob/Strata/blob/v0.20.0/engine/tests/muse_glimmer/strata_oracle/README.md).
+
 ## Mixed GGUF
 
 The Universal C11 and CUDA paths decode 37 tensor storage types. The loader checks per-tensor geometry, payload limits and split directories. It handles a metadata-only primary shard and checks the total tensor count across parts. PLE lookup now stops at the most recent EOS in its n-gram window.
@@ -23,6 +33,12 @@ We compared 4,373,048 sampled values per device against an independent C++20 FP6
 - Compatible research paths enable light-cone selection and the residual control by default. The GPU checks apply only where those paths are implemented. The original image-capable Glimmer path remains available.
 
 ## 日本語
+
+公式Strata v0.2.45を取り込みました。ベンチマーク画面から、標準版とランキング版の画像を端末内でPNGに書き出せます。Windowsの手動配布版では、アプリ内の自動更新を無効にし、ウィンドウ操作を使えるようにしています。
+
+GUIとCLIで同じ統合エンジンを使えます。画像対応のMuseでは `--gpus 2` がGPUの台数を表します。研究版でGPU番号を列挙する `--gpus 0,1` やJuliettaの引数は、画像用オプションと分けて指定します。
+
+公式StrataのCPU実装を比較専用に固定し、独自復号器と26形式・4,078,136要素で一致しました。公式側で比較できない11形式は独立したFP64参照で検証しました。
 
 Windows x64 で初めて導入するときは、All-in-One ZIP を空のフォルダーに展開し、`Start-Strata.cmd` を実行してください。既存アプリを更新するときは、会話と設定を保全してから Strata を終了します。配布物は未署名です。実行前に同じリリースの `SHA256SUMS` と照合してください。
 

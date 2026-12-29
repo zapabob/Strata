@@ -91,7 +91,7 @@ export function createAppUi({ env = process.env, shutdown = () => {}, open = ope
       mode,
       reason,
       canQuit: mode === 'browser',
-      appUpdate: mode === 'browser' || mode === null ? 'unavailable' : 'available',
+      appUpdate: mode === 'window' && updater ? 'available' : 'unavailable',
       ...(mode === 'window' && env.STRATA_CUSTOM_CHROME === '1'
         ? { platform: env.STRATA_UI_PLATFORM || process.platform, customChrome: true }
         : {}),

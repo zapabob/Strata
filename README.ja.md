@@ -6,6 +6,8 @@
 
 [配布一覧](https://github.com/zapabob/Strata/releases) · [v0.20.0 リリースノート](https://github.com/zapabob/Strata/releases/tag/v0.20.0) · [対応機器とモデル](docs/AI_REFERENCE.md) · [トラブル対処](docs/TROUBLESHOOTING.md)
 
+**アップデートの範囲**　0.20.0では、GUIとCLIから同じ統合エンジンを使えます。Museの画像入力には画像対応の経路を選びます。Juliettaなどの研究用引数を画像用引数と一緒に指定すると、起動時に理由を表示して停止します。
+
 ## Windows x64で使い始める
 
 配布一覧に **v0.20.0** があることを確認してから、用途に合うファイルを1つ選びます。Windows版は未署名です。NVIDIAドライバーとモデルの重みは別途用意してください。

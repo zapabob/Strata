@@ -47,6 +47,15 @@ class RunSites(unittest.TestCase):
         v = self.verdicts()
         self.assertEqual((v["export_step"], v["built_elsewhere"], v["other_program"]), ("export", "dynamic", "bad"))
 
+    def test_shared_export_checks_the_whole_selector(self):
+        source = """def glimmer_tokenizer_dir():
+    run([str(engine), "--family", "muse-glimmer", "--glimmer-image", "--export-tokenizer", model_arg, dst_arg])
+"""
+        self.assertEqual(G.classify_run_sites(source)[0][2], "export")
+        for old, new in (("glimmer_tokenizer_dir", "other"), ("str(engine)", "str(other)"), ("muse-glimmer", "other"),
+                         ("--glimmer-image", "--device"), ("model_arg", "*args"), ("dst_arg", "dst_arg, extra")):
+            self.assertEqual(G.classify_run_sites(source.replace(old, new))[0][2], "bad")
+
     def test_the_gate_sees_the_real_setup_py(self):
         sites = G.classify_run_sites((HERE.parent / "terminal" / "setup.py").read_text(encoding="utf-8"))
         self.assertGreater(len(sites), 20)

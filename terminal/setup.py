@@ -1735,13 +1735,27 @@ def net_fail(e: "netpolicy.NetFailure", url: str, what=None):
     fail(e.headline(netpolicy.what_words(what)), e.next_step() + extra)
 
 
+def _control_muse_export(argv: list[str]) -> bool:
+    """The shared dispatcher is allowed only for the selected, fully verified image handler."""
+    if len(argv) != 7 or argv[1:5] != ["--family", "muse-glimmer", "--glimmer-image", "--export-tokenizer"]:
+        return False
+    engine = Path(argv[0])
+    if not engine.is_absolute() or engine.name.lower() not in ("strata", "strata.exe"):
+        return False
+    if any(not value or value.startswith("-") for value in argv[5:]):
+        return False
+    from strata_control import shape_engine
+    selected = shape_engine.find("glimmer", backend="cuda", full=True)
+    return selected.id == engine_component.COMPONENT_ID and engine == selected.exe
+
+
 def run(cmd, cwd=None, env=None, check=True, quiet=False):
     """An install, build or preparation step (pip, cmake, a package manager, tools/*.py): never part of a start."""
     acquisition.require("an install or build step (" + Path(str(cmd[0])).name + ")")
     if CONTROL:                                        # the app: only this Python running a bundled tool (or strata-hy4/strata-inkling/strata-ling32/strata-glimmer --export-tokenizer)
         argv = [str(c) for c in cmd]
         hy4_tok = len(argv) >= 2 and Path(argv[0]).name.lower() in ("strata-hy4", "strata-hy4.exe", "strata-inkling", "strata-inkling.exe", "strata-ling32", "strata-ling32.exe", "strata-glimmer", "strata-glimmer.exe") and argv[1] == "--export-tokenizer"
-        if not hy4_tok and (len(argv) < 2 or os.path.normcase(argv[0]) != os.path.normcase(sys.executable) or argv[1] == "-m" or
+        if not hy4_tok and not _control_muse_export(argv) and (len(argv) < 2 or os.path.normcase(argv[0]) != os.path.normcase(sys.executable) or argv[1] == "-m" or
                 Path(argv[1]).resolve().parent not in ((ROOT / "tools").resolve(), (ROOT / "tools" / "dsv41").resolve(), (engine_src() / "metal" / "tools").resolve())):
             raise acquisition.AcquisitionRefused("the desktop app's installer only runs its bundled preparation tools; "
                                                  + " ".join(argv[:2]))
@@ -19606,8 +19620,12 @@ def glimmer_tokenizer_dir(model: Path, dst: Path, engine: Path | None, folder: P
                 else:
                     tmp_out = Path(tempfile.mkdtemp(prefix="strata-tok-"))
                     dst_arg = str(tmp_out)
-            selector = engine_component.glimmer_image_args(engine)
-            run([str(engine), *selector, "--export-tokenizer", model_arg, dst_arg])
+            # Control verifies the selected image component in run() before any probe of a supplied path.
+            shared = engine.name.lower() in ("strata", "strata.exe")
+            if shared and (CONTROL or engine_component.glimmer_image_args(engine)):
+                run([str(engine), "--family", "muse-glimmer", "--glimmer-image", "--export-tokenizer", model_arg, dst_arg])
+            else:
+                run([str(engine), "--export-tokenizer", model_arg, dst_arg])
             if tmp_out is not None:
                 for item in tmp_out.iterdir():
                     if item.is_file():
@@ -19707,12 +19725,12 @@ def install_glimmer(a, family, gpu, hip, amd, cuda_tk, multi, port, ram, adopted
     vis_choice = getattr(a, "vision_mode", None) or (getattr(a, "vision", None) if getattr(a, "vision", None) in ("cpu", "gpu") else None)
     mtp_arg = getattr(a, "mtp", None)
     drafting_arg = str(getattr(a, "drafting", None) or "").strip().lower()
-    if drafting_arg in ("dflash2", "mtp", "on"):
-        draft_choice = True
-    elif drafting_arg == "off":
+    if mtp_arg == "off" or drafting_arg == "off":
         draft_choice = False
+    elif drafting_arg in ("dflash2", "mtp", "on"):
+        draft_choice = True
     else:
-        draft_choice = True if mtp_arg == "on" else False if mtp_arg == "off" else None
+        draft_choice = True if mtp_arg == "on" else None
     pl = glimmer_fit.plan(vram_gb, ram_gib, build=model, context=ctx, parallel=parallel, is_uma=is_uma, sm_major=sm_major, gpus=n_gpus,
                           draft=draft_choice, vision_mode=vis_choice, kv=kv_word)
     say(f"  memory plan: {pl.note}")
@@ -19790,8 +19808,9 @@ def install_glimmer(a, family, gpu, hip, amd, cuda_tk, multi, port, ram, adopted
     if vis_path is not None:
         cfg[glimmer_family.VISION_CONFIG_KEY] = str(vis_path)
         cfg[glimmer_family.VISION_DEVICE_KEY] = pl.vision_mode
-    if draft_path is not None:
+    if draft_path is not None and "--draft" in args:
         cfg[glimmer_family.DRAFT_CONFIG_KEY] = str(draft_path)
+        cfg["drafting"] = "dflash2"
     effort = getattr(a, "effort", None)
     if effort:
         cfg["reasoning_effort"] = glimmer_family.reasoning_level(effort)

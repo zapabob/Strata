@@ -25,6 +25,53 @@ LOOKAHEAD_MODES = ("auto", "standard", "muse", "off")
 LOOKAHEAD_FLAG = "--glimmer-lookahead"
 
 
+def _launch_values(args: list[str], *flags: str) -> list[str]:
+    """Check all occurrences, including a saved --option=value and --batch aliases."""
+    values = []
+    for i, token in enumerate(args):
+        key, sep, value = str(token).partition("=")
+        if key in flags:
+            values.append(value if sep else str(args[i+1]) if i+1 < len(args) else "")
+    return values
+
+
+def check_batch(args: list[str], *, engram: bool = False) -> None:
+    """One Glimmer history cannot be reused for multiple independent requests."""
+    parallel = _launch_values(args, "--parallel", "--batch")
+    multi = any(value != "1" for value in parallel)
+    if multi and engram:
+        raise ValueError("Muse Engram requires --parallel 1 for independent token history")
+    if multi and "2" in _launch_values(args, "--gpus"):
+        raise ValueError("Muse-Glimmer with --gpus 2 requires --parallel 1")
+    if any(value != "0" for value in _launch_values(args, "--slot-cache-mib")):
+        if engram or any(v != "off" for v in _launch_values(args, "--resident-kv", "--qsa-index")):
+            raise ValueError("--slot-cache-mib cannot restore resident KV, QSA or Engram history")
+
+
+def select_gpu_count(cfg: dict, cards: int | list[int] | None) -> None:
+    """Keep the image protocol's count in step with the GPUs exposed to the child."""
+    from strata_control import engine_component
+    args = [str(a) for a in cfg.get("args") or []]
+    if cards is None or cards == [] or engine_component.muse_research_args(args, cfg.get("exe")):
+        return
+    count = len(cards) if isinstance(cards, list) else 1
+    if count not in (1, 2):
+        raise ValueError("Muse-Glimmer supports one or two GPUs")
+    result = []
+    i = 0
+    while i < len(args):
+        if args[i].partition("=")[0] == "--gpus":
+            if args[i] == "--gpus":
+                if i+1 >= len(args) or args[i+1].startswith("--"):
+                    raise ValueError("Missing value for --gpus")
+                i += 1
+        else:
+            result.append(args[i])
+        i += 1
+    # Single-card launches have always omitted the count.
+    cfg["args"] = result + (["--gpus", "2"] if count == 2 else [])
+
+
 def set_lookahead(cfg: dict, mode: str | None) -> None:
     """A missing launcher option keeps the model setting, including desktop choices."""
     if mode is None:

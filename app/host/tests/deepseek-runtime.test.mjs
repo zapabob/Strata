@@ -9,6 +9,20 @@ import {nativeFixture,finishJob} from './helpers/native-fixture.mjs';
 import {inspectLocalModel} from '../server/local-models.mjs';
 import {ggufFixture} from './helpers/local-gguf.mjs';
 
+test('only a ready GGUF DeepSeek shape can defer full resolution to Serve', () => {
+ const cfg={arch:'deepseek41',exe:'component:strata-dsv41',args:['--model','model.gguf']};
+ const path=join(tmpdir(),'strata-dsv41.json');
+ const ready={componentReady:true};
+ assert.equal(deepseekRuntime(cfg,path).available,false);
+ assert.equal(deepseekRuntime(cfg,path,ready).exe,cfg.exe);
+ assert.equal(deepseekRuntime(cfg,path,{...ready,missing:[{part:'engine',status:'invalid'}]}).available,false);
+ for(const patch of [
+  {exe:'component:strata-engine'}, {exe:'component:strata-dsv41/other'}, {args:[]},
+  {args:['--model','a.gguf','--model','b.gguf']}, {args:['--model','a.strata']},
+  {user_args:['--pack','pack']}, {args:['--pack','pack','--model','model.gguf']},
+ ])assert.equal(deepseekRuntime({...cfg,...patch},path,ready).available,false);
+});
+
 test('dedicated DeepSeek availability requires its own regular executable and honors the component report',()=>{
  const root=mkdtempSync(join(tmpdir(),'strata-ds-runtime-'));
  try{

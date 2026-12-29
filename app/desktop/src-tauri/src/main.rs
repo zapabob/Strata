@@ -45,6 +45,13 @@ mod nodeenv;
 mod identity;
 mod recovery;
 mod shell;
+
+// Both unsigned packages keep the shell bridge, but can only update from a manual download.
+const MANUAL_UPDATES_ONLY: bool = cfg!(any(feature = "native-only", feature = "public-full-package"));
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+struct CustomChrome;
+
 // Plain std, built on every platform so its decisions are tested everywhere; only the Linux window process uses it.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod fontguard;
@@ -330,6 +337,11 @@ fn cards_binary(res: &Path) -> Option<PathBuf> {
 /// What every host start gets, packaged or self-test: acquiring is forbidden, Control is where the bundle put it.
 fn apply_runtime_policy(cmd: &mut Command, res: &Path) {
     nodeenv::configure(cmd);
+    // Only the current window may register a bridge. A browser or self-test has none.
+    cmd.env_remove("STRATA_SHELL_BRIDGE")
+        .env_remove("STRATA_SHELL_TOKEN")
+        .env_remove("STRATA_CUSTOM_CHROME")
+        .env_remove("STRATA_APP_UPDATE_FAILURE_FILE");
     // Distribution policy is compiled in. Preserve shell-supplied arguments, not
     // inherited backend selectors, Node preloads or external worker overrides.
     #[cfg(feature = "native-only")]
@@ -369,6 +381,8 @@ fn apply_runtime_policy(cmd: &mut Command, res: &Path) {
             cmd.env("STRATA_COMPONENTS_DIR", res.join("components"));
         }
         cmd.env("STRATA_NATIVE_ONLY", "1");
+    }
+    if MANUAL_UPDATES_ONLY {
         cmd.env("STRATA_DISTRIBUTION_PROFILE", "unsigned-manual");
     }
     cmd.env("STRATA_NO_ACQUIRE", "1");
@@ -802,11 +816,16 @@ fn start_host(app: &tauri::AppHandle) -> Result<u16, String> {
     // the host, which opens it in the default browser (#5072, #4721). Without it the mode was null and the click called window.open,
     // which the app window ignores. The Linux shell sets the same variable in supervisor.rs.
     cmd.env("STRATA_UI_MODE", "window");
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
-    cmd.env("STRATA_CUSTOM_CHROME", "1");
-    // The signed app updater (Tauri) is reached by the host through a token-protected loopback bridge.
     let bridge = updater::start(app, random_token(), port);
     updater::apply_env(&mut cmd, app, bridge.as_ref());
+    // Without the bridge the HTML buttons cannot move or close the window.
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    if bridge.is_some() {
+        cmd.env("STRATA_CUSTOM_CHROME", "1");
+        app.manage(CustomChrome);
+    } else if let Some(log) = desktoplog::run_log() {
+        log.line("shell", "The shell bridge could not start. Keeping the native window controls.");
+    }
     *app.state::<ShutdownToken>().0.lock().unwrap() = Some(token);
     app.manage(WindowToken(window_token));
 
@@ -1158,6 +1177,12 @@ fn write_self_test_report(path: &str, steps: Vec<(String, bool, String)>, error:
     }
 }
 
+fn blocked_recovery_request(args: &[String]) -> bool {
+    MANUAL_UPDATES_ONLY && args.iter().any(|arg| {
+        arg == "--recovery-status" || arg == "--restore-previous" || arg.starts_with("--restore-previous=")
+    })
+}
+
 fn main() {
     // ------------------------------------------------------------------ self-test
     //
@@ -1171,6 +1196,13 @@ fn main() {
     // log, a crash file and a message box instead of a process that is gone with 0xc0000409 and nothing else (Linux: supervisor.rs).
     #[cfg(not(target_os = "linux"))]
     desktoplog::init_startup(self_test_path(&args).is_none());
+    if blocked_recovery_request(&args) {
+        let message = "This build requires a manual installation. Use a matching Strata release.";
+        eprintln!("{message}");
+        #[cfg(windows)]
+        desktoplog::show_error(message);
+        std::process::exit(1);
+    }
     if let Some(wanted) = args.iter().find_map(|a|a.strip_prefix("--restore-previous=")) {
         let result=update_recovery::run(&desktoplog::data_dir().join("app-recovery"),env!("CARGO_PKG_VERSION"),wanted);
         let message=result.as_ref().map(|_|"App-only recovery handed off. Reopen Strata and check the installed version.").unwrap_or_else(|e|e.as_str());
@@ -1249,9 +1281,7 @@ fn run_embedded() {
         }))
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_notification::init());
-    // The unsigned full preview is distributed manually. It must never offer
-    // the upstream signed installer through this fork's desktop window.
-    #[cfg(not(feature = "public-full-package"))]
+    #[cfg(not(any(feature = "public-full-package", feature = "native-only")))]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     builder.manage(HostProcess(Mutex::new(None)))
         .manage(HostPort(Mutex::new(None)))
@@ -1331,9 +1361,13 @@ fn open_window(app: &tauri::App, port: u16, shell_token: &str) -> Result<(), Box
     // Integrated custom top window chrome on Windows (borderless with native shadow/Aero Snap) and macOS (overlay traffic lights);
     // Linux keeps native window-manager decorations so Wayland/X11 window controls and menus stay predictable.
     #[cfg(target_os = "windows")]
-    let builder = builder.decorations(false).shadow(true);
+    let builder = if app.try_state::<CustomChrome>().is_some() { builder.decorations(false).shadow(true) } else { builder };
     #[cfg(target_os = "macos")]
-    let builder = builder.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+    let builder = if app.try_state::<CustomChrome>().is_some() {
+        builder.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true)
+    } else {
+        builder
+    };
     // Dropping pictures on the chat (QA report 1, item 4). Windows: the shell's own file-drop handler is off, because with it on the system hands
     // the dropped file to the shell and the page never sees it; with it off the page gets ordinary drag and drop events (app/host DropZone), as
     // in a browser. Linux and macOS: the page gets the drag events but WebKit gives it no files, so the handler stays on and the shell passes the
@@ -1654,7 +1688,7 @@ fn run_window_process() -> ! {
             std::process::exit(0);
         }
     });
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         // First, as the plugin requires: a second window process ends here after telling the open window to show itself.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(window) = tauri::Manager::get_webview_window(app, "main") {
@@ -1663,11 +1697,12 @@ fn run_window_process() -> ! {
                 let _ = window.set_focus();
             }
         }))
-        .plugin(tauri_plugin_shell::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(WindowToken(window_token))
+        .plugin(tauri_plugin_shell::init());
+    #[cfg(not(any(feature = "public-full-package", feature = "native-only")))]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    builder.manage(WindowToken(window_token))
         .setup(move |app| {
-            // The signed app updater (Tauri) is reached by the host through a token-protected loopback bridge; tell the host where it is.
+            // The supervisor already owns the host, so register this window's bridge with it.
             let bridge_token = random_token();
             if let Some(bridge) = updater::start(app.handle(), bridge_token, port) {
                 let body = serde_json::json!({ "bridge": { "url": bridge.url, "token": bridge.token } }).to_string();
@@ -1677,7 +1712,7 @@ fn run_window_process() -> ! {
                     &[("x-strata-shutdown", token.as_str()), ("content-type", "application/json")],
                     Some(&body),
                 ) {
-                    eprintln!("[strata] the app updater could not be registered with the host: {e}");
+                    eprintln!("[strata] the shell bridge could not be registered with the host: {e}");
                 }
             }
             open_window(app, port, &token)?;
@@ -1699,6 +1734,17 @@ fn run_window_process() -> ! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn manual_packages_do_not_consume_signed_installers() {
+        let manual = cfg!(feature = "native-only") || cfg!(feature = "public-full-package");
+        for arg in ["--restore-previous=0.0.1", "--restore-previous", "--recovery-status"] {
+            assert_eq!(blocked_recovery_request(&["strata".into(), arg.into()]), manual, "{arg}");
+        }
+        for arg in ["--self-test", "--window-child", "--save-logs"] {
+            assert!(!blocked_recovery_request(&["strata".into(), arg.into()]));
+        }
+    }
 
     #[test]
     fn developer_tools_are_off_unless_asked_for() {
@@ -1929,10 +1975,15 @@ mod tests {
                 let mut child = Command::new(std::env::current_exe().unwrap());
                 child.args(["--ignored", "--exact", "tests::host_profile_real_process", "--nocapture"])
                     .env("PROFILE_TEST_CHILD", "1").env_remove("STRATA_NATIVE_ONLY")
-                    .env_remove("NODE_OPTIONS").env_remove("STRATA_SERVER_URL");
+                    .env_remove("NODE_OPTIONS").env_remove("STRATA_SERVER_URL")
+                    .env_remove("STRATA_DISTRIBUTION_PROFILE");
                 if hostile {
                     child.env("STRATA_NATIVE_ONLY", "0").env("STRATA_NO_ACQUIRE", "0")
                         .env("STRATA_DISTRIBUTION_PROFILE", "signed")
+                        .env("STRATA_SHELL_BRIDGE", "http://127.0.0.1:1")
+                        .env("STRATA_SHELL_TOKEN", "inherited")
+                        .env("STRATA_CUSTOM_CHROME", "1")
+                        .env("STRATA_APP_UPDATE_FAILURE_FILE", "inherited")
                         .env("STRATA_SERVER_URL", "http://invalid.invalid")
                         .env("STRATA_LLAMA_SERVER", "external.exe");
                     if cfg!(feature = "native-only") {
@@ -1955,6 +2006,11 @@ mod tests {
             const env=process.env;
             assert.equal(env.STRATA_NO_ACQUIRE,'1');
             assert.equal(env.STRATA_BIND,'127.0.0.1');
+            assert.equal(env.STRATA_WINDOW_TOKEN,'test-window');
+            for(const key of ['STRATA_SHELL_BRIDGE','STRATA_SHELL_TOKEN','STRATA_CUSTOM_CHROME','STRATA_APP_UPDATE_FAILURE_FILE']) {
+                assert.equal(env[key],undefined);
+            }
+            if(process.argv[4]==='manual') assert.equal(env.STRATA_DISTRIBUTION_PROFILE,'unsigned-manual');
             if(process.argv[3]==='native') {
                 assert.equal(env.STRATA_NATIVE_ONLY,'1');
                 assert.equal(env.STRATA_DISTRIBUTION_PROFILE,'unsigned-manual');
@@ -1966,9 +2022,10 @@ mod tests {
                 if(env.STRATA_NATIVE_ONLY==='0') assert.equal(env.STRATA_SERVER_URL,'http://invalid.invalid');
             }
         "#).unwrap();
-        let status = host_command(&res, 47831, "test-only").unwrap()
+        let status = host_command(&res, 47831, "test-only", "test-window").unwrap()
             .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../host/server/local-backends.mjs"))
             .arg(if cfg!(feature = "native-only") { "native" } else { "compat" })
+            .arg(if MANUAL_UPDATES_ONLY { "manual" } else { "signed" })
             .status().unwrap();
         std::fs::remove_dir_all(res).unwrap();
         assert!(status.success());
@@ -2002,6 +2059,12 @@ mod tests {
         assert_eq!(env.get("STRATA_SHUTDOWN_TOKEN").map(String::as_str), Some("s3cret"));
         assert_eq!(env.get("STRATA_PACKAGED").map(String::as_str), Some("1"));
         assert_eq!(env.get("STRATA_NO_ACQUIRE").map(String::as_str), Some("1"));
+        if MANUAL_UPDATES_ONLY {
+            assert_eq!(env.get("STRATA_DISTRIBUTION_PROFILE").map(String::as_str), Some("unsigned-manual"));
+        }
+        for key in ["STRATA_SHELL_BRIDGE", "STRATA_SHELL_TOKEN", "STRATA_CUSTOM_CHROME", "STRATA_APP_UPDATE_FAILURE_FILE"] {
+            assert!(cmd.get_envs().any(|(name, value)| name == key && value.is_none()), "{key}");
+        }
         assert_eq!(env.get("NODE_USE_ENV_PROXY").map(String::as_str), Some("1"));
         let no_proxy = env.get("NO_PROXY").map(String::as_str).unwrap_or("");
         assert!(no_proxy.contains("127.0.0.1") && no_proxy.contains("localhost") && no_proxy.contains("::1"), "{no_proxy}");

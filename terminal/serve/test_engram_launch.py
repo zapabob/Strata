@@ -100,6 +100,17 @@ class BridgeLaunch(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "local"):
                 bridge.launch_args(dict(cfg, dsv41_engram_dtype="hf-q8"), [])
 
+    def test_muse_engram_rejects_unsafe_shared_histories(self):
+        for dtype in ("hf-q8", "q8"):
+            cfg = dict(self.base, dsv41_engram_dtype=dtype, dsv41_shard3=self.q8, dsv41_engram_corr=self.corr)
+            for flags in (["--batch", "2"], ["--parallel", "2"], ["--parallel=2"], ["--slot-cache-mib", "32"]):
+                with self.subTest(dtype=dtype, flags=flags), self.assertRaises(ValueError):
+                    self.render(dict(cfg, args=self.base["args"] + flags))
+            self.assertIn("--engram-dtype", self.render(dict(cfg, args=self.base["args"] + ["--gpus", "2"])))
+        with self.assertRaisesRegex(ValueError, "--parallel 1"):
+            self.render(dict(self.base, args=["--gpus", "2", "--parallel", "2"]))
+        self.assertIn("--parallel", self.render(dict(self.base, dsv41_engram_dtype="off", args=["--parallel", "2"])))
+
     def test_startup_must_be_acknowledged(self):
         args = ["--engram-dtype", "hf-q8", "--q4d4-map", self.map]
         ack = dict(engram_hf=1, engram_corr="1", q4d4_ranked=1)

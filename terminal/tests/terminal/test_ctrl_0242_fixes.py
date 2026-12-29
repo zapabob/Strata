@@ -153,6 +153,29 @@ class TestGlimmerNonAsciiTokenizerExport(unittest.TestCase):
             self.assertFalse(Path(seen_cmd[0][2]).exists())
 
 
+class TestSharedMuseExport(unittest.TestCase):
+    def test_control_only_exports_with_the_selected_image_component(self):
+        from strata_control import shape_engine
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(setup, "CONTROL", True):
+            path = Path(td) / "strata.exe"
+            selected = types.SimpleNamespace(exe=path, id=setup.engine_component.COMPONENT_ID)
+            args = [str(path), "--family", "muse-glimmer", "--glimmer-image", "--export-tokenizer", "model.gguf", "out"]
+            with mock.patch.object(shape_engine, "find", return_value=selected) as resolve, \
+                    mock.patch.object(setup.subprocess, "run", return_value=types.SimpleNamespace(returncode=0)) as child, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                setup.run(args)
+                resolve.assert_called_once_with("glimmer", backend="cuda", full=True)
+                self.assertEqual(child.call_args.args[0], args)
+                for bad in ([str(path.parent / "other" / path.name), *args[1:]], args + ["--gpu"], args[:-1],
+                            [*args[:2], "other", *args[3:]], [args[0], *args[4:]], [*args[:5], "--device", "out"]):
+                    with self.assertRaises(setup.acquisition.AcquisitionRefused):
+                        setup.run(bad)
+                selected.id = "strata-glimmer"
+                with self.assertRaises(setup.acquisition.AcquisitionRefused):
+                    setup.run(args)
+                child.assert_called_once()
+
+
 class TestPinnedEngineDeclares11270(unittest.TestCase):
     """#11270: engine_declares() and qwen4_kind read features from the pinned/selected engine, not have[-1]."""
 

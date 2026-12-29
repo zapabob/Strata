@@ -5,7 +5,7 @@ import { flagValue, setFlag } from './native-user-args.mjs';
 import { isGlimmer, GLIMMER_FAMILY, GLIMMER_ARCH, GLIMMER_DRAFT_KEY, GLIMMER_DFLASH_FILE,
   GLIMMER_VISION_KEY, GLIMMER_VISION_DEVICE_KEY, glimmerPicturesCard, glimmerVisionDevice,
   glimmerVisionShard, glimmerPictureArgs, withoutGlimmerVision, glimmerMtpPatch, glimmerMtpChoice,
-  glimmerEffortChoice, glimmerEffortPatch } from './glimmer.mjs';
+  glimmerEffortChoice, glimmerEffortPatch, museRoute } from './glimmer.mjs';
 import { isDsv41, DSV41_FAMILY, DSV41_ARCH, DSV41_DSPARK_KEY, DSV41_DSPARK_FILE,
   DSV41_VISION_KEY, DSV41_VISION_DEVICE_KEY, dsv41PicturesCard, dsv41VisionDevice,
   dsv41VisionShard, dsv41PictureArgs, withoutDsv41Vision, dsv41MtpPatch, dsv41MtpChoice,
@@ -46,6 +46,19 @@ export function companionPicturePatch(cfg, file, word, hardware) {
 export function applyCompanionOptions(cfg, word, hardware, repo) {
   const e = companionEngine(cfg);
   if (!e) return;
+  if (e === glimmer) {
+    const {research, issue} = museRoute(cfg, word);
+    if (issue) throw new Error(issue);
+    if (research) {
+      // This is a launch copy. Keep prepared files in the saved model only.
+      delete cfg[e.vision];
+      delete cfg[e.device];
+      delete cfg[e.draft];
+      delete cfg.ling_mtp;
+      if (word === 'no') cfg.ui_vision_enabled = false;
+      return;
+    }
+  }
   if (word === 'no' || (word == null && cfg.ui_vision_enabled === false)) {
     delete cfg[e.vision];
     delete cfg[e.device];

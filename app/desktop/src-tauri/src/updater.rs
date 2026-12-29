@@ -1,4 +1,4 @@
-//! The shell's half of the app update: Tauri's signed updater behind a loopback bridge for the App Host.
+//! The App Host's authenticated loopback bridge for shell controls and, in signed builds, app updates.
 //!
 //! The UI is served by the App Host, so it cannot call Tauri's updater plugin; and the host is Node, which has no updater.
 //! The shell therefore opens one loopback listener, protected by a random token it hands only to the host it started
@@ -772,6 +772,34 @@ fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
+/// Authenticate first, then decide whether this distribution serves the route.
+fn bridge_request<'a>(
+    head: &'a str,
+    token: &str,
+) -> Result<(&'a str, &'a str), (&'static str, &'static str)> {
+    let denied = ("401 Unauthorized", "not allowed");
+    let (headers, _) = head.split_once("\r\n\r\n").ok_or(denied)?;
+    let mut lines = headers.lines();
+    let request = lines.next().ok_or(denied)?;
+    let supplied = lines
+        .find_map(|line| {
+            let (key, value) = line.split_once(':')?;
+            key.eq_ignore_ascii_case("authorization").then_some(value.trim())
+        })
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .ok_or(denied)?;
+    if token.is_empty() || !same(supplied, token) {
+        return Err(denied);
+    }
+    let mut parts = request.split_whitespace();
+    let method = parts.next().unwrap_or_default();
+    let path = parts.next().unwrap_or_default();
+    if crate::MANUAL_UPDATES_ONLY && path.starts_with("/app-update/") {
+        return Err(("403 Forbidden", "This build requires a manual app update."));
+    }
+    Ok((method, path))
+}
+
 /// The loopback bridge is served on its own thread. Window construction is an
 /// OS UI operation, so wait for Tauri's main thread to finish it before
 /// answering the host. In particular, WebView2 and macOS reject window work
@@ -861,18 +889,11 @@ fn handle(
             Ok(n) => buf.extend_from_slice(&chunk[..n]),
         }
     }
-    let head = String::from_utf8_lossy(&buf).to_string();
-    let mut lines = head.lines();
-    let request = lines.next().unwrap_or_default().to_string();
-    let supplied = lines
-        .find_map(|l| l.strip_prefix("authorization: ").or_else(|| l.strip_prefix("Authorization: ")))
-        .map(|v| v.trim().trim_start_matches("Bearer ").to_string())
-        .unwrap_or_default();
-    if !same(&supplied, token) {
-        return respond(&mut stream, "401 Unauthorized", &serde_json::json!({ "error": "not allowed" }));
-    }
-    let mut parts = request.split_whitespace();
-    let (method, path) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+    let head = String::from_utf8_lossy(&buf);
+    let (method, path) = match bridge_request(&head, token) {
+        Ok(request) => request,
+        Err((status, error)) => return respond(&mut stream, status, &serde_json::json!({ "error": error })),
+    };
     match (method, path) {
         ("GET", "/app-update/check") => match tauri::async_runtime::block_on(check(app)) {
             Ok(value) => respond(&mut stream, "200 OK", &value),
@@ -1008,9 +1029,7 @@ pub(crate) fn sweep_stale_temp_updates(temp_dir: &Path, now: std::time::SystemTi
     removed
 }
 
-/// Open the bridge on a free loopback port. Returns None if the listener cannot be bound (the app then simply has no
-/// in-app update; the Terminal's `strata update --app` still works).
-#[cfg(not(feature = "public-full-package"))]
+/// Open the authenticated shell bridge on a free loopback port in every distribution.
 pub fn start(app: &AppHandle, token: String, host_port: u16) -> Option<Bridge> {
     let listener = TcpListener::bind(("127.0.0.1", 0)).ok()?;
     let port = listener.local_addr().ok()?.port();
@@ -1019,17 +1038,14 @@ pub fn start(app: &AppHandle, token: String, host_port: u16) -> Option<Bridge> {
     let app = app.clone();
     let secret = token.clone();
     std::thread::spawn(move || {
-        let _ = sweep_stale_temp_updates(&std::env::temp_dir(), std::time::SystemTime::now(), STALE_TEMP_UPDATE_AGE);
+        if !crate::MANUAL_UPDATES_ONLY {
+            let _ = sweep_stale_temp_updates(&std::env::temp_dir(), std::time::SystemTime::now(), STALE_TEMP_UPDATE_AGE);
+        }
         for stream in listener.incoming().flatten() {
             handle(stream, &app, &secret, host_port, &progress, &staged);
         }
     });
     Some(Bridge { url: format!("http://127.0.0.1:{port}"), token })
-}
-
-#[cfg(feature = "public-full-package")]
-pub fn start(_app: &AppHandle, _token: String, _host_port: u16) -> Option<Bridge> {
-    None
 }
 
 /// The file that tells the next App Host why the installer could not be started (#10194).
@@ -1071,19 +1087,21 @@ pub(crate) fn write_failure_record(dir: &Path, from: &str, to: &str, reason: &st
 #[allow(dead_code)]
 pub fn apply_env(cmd: &mut std::process::Command, app: &AppHandle, bridge: Option<&Bridge>) {
     cmd.env("STRATA_APP_VERSION", app.package_info().version.to_string());
-    let failure = crate::desktoplog::data_dir().join(FAILURE_FILE);
-    if failure.is_file() {
-        cmd.env("STRATA_APP_UPDATE_FAILURE_FILE", &failure);
+    if !crate::MANUAL_UPDATES_ONLY {
+        let failure = crate::desktoplog::data_dir().join(FAILURE_FILE);
+        if failure.is_file() {
+            cmd.env("STRATA_APP_UPDATE_FAILURE_FILE", &failure);
+        }
     }
-    #[cfg(feature = "public-full-package")]
-    {
-        cmd.env_remove("STRATA_SHELL_BRIDGE").env_remove("STRATA_SHELL_TOKEN");
-        let _ = bridge;
-        return;
-    }
-    #[cfg(not(feature = "public-full-package"))]
+    set_bridge_env(cmd, bridge);
+}
+
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+fn set_bridge_env(cmd: &mut std::process::Command, bridge: Option<&Bridge>) {
     if let Some(bridge) = bridge {
         cmd.env("STRATA_SHELL_BRIDGE", &bridge.url).env("STRATA_SHELL_TOKEN", &bridge.token);
+    } else {
+        cmd.env_remove("STRATA_SHELL_BRIDGE").env_remove("STRATA_SHELL_TOKEN");
     }
 }
 
@@ -1097,6 +1115,69 @@ mod tests {
         assert!(!same("abc123", "abc124"));
         assert!(!same("abc123", "abc12"));
         assert!(!same("", "x"));
+    }
+
+    #[test]
+    fn bridge_authenticates_before_dispatch_in_every_distribution() {
+        let token = crate::random_token();
+        for route in ["/shell/window", "/app-update/check"] {
+            let start = format!("GET {route} HTTP/1.1\r\n");
+            for bad in [
+                "\r\n".to_owned(),
+                "Authorization: Bearer invalid\r\n\r\n".into(),
+                format!("Authorization: {token}\r\n\r\n"),
+                format!("\r\nAuthorization: Bearer {token}\r\n\r\n"),
+                format!("Authorization: Bearer {token}"),
+            ] {
+                let request = format!("{start}{bad}");
+                assert_eq!(bridge_request(&request, &token).unwrap_err().0, "401 Unauthorized");
+            }
+        }
+    }
+
+    #[test]
+    fn signed_update_routes_are_separate_from_authenticated_shell_actions() {
+        let token = crate::random_token();
+        for (method, path) in [
+            ("GET", "/shell/window"), ("POST", "/shell/window?action=drag"),
+            ("POST", "/shell/window?action=minimize"), ("POST", "/shell/window?action=toggle-maximize"),
+            ("POST", "/shell/window?action=close"), ("GET", "/shell/tray"),
+            ("POST", "/shell/tray?active=1"), ("POST", "/shell/helper?sessionId=demo"),
+            ("POST", "/shell/title?title=demo"), ("POST", "/shell/notify?title=demo"),
+            ("POST", "/shell/autostart?enabled=0"),
+        ] {
+            let head = format!("{method} {path} HTTP/1.1\r\nauthorization: Bearer {token}\r\n\r\n");
+            assert_eq!(bridge_request(&head, &token), Ok((method, path)), "{path}");
+        }
+        for (method, path) in [
+            ("GET", "/app-update/check"), ("GET", "/app-update/status"),
+            ("POST", "/app-update/download"), ("POST", "/app-update/apply"),
+            ("POST", "/app-update/download?package=a"), ("POST", "/app-update/apply?package=a"),
+            ("POST", "/app-update/install"),
+        ] {
+            let head = format!("{method} {path} HTTP/1.1\r\nAuthorization: Bearer {token}\r\n\r\n");
+            let result = bridge_request(&head, &token);
+            if cfg!(feature = "native-only") || cfg!(feature = "public-full-package") {
+                assert_eq!(result.unwrap_err().0, "403 Forbidden", "{path}");
+            } else {
+                assert_eq!(result, Ok((method, path)), "{path}");
+            }
+        }
+    }
+
+    #[test]
+    fn bridge_env_uses_the_current_window_or_clears_both_settings() {
+        let bridge = Bridge { url: "http://127.0.0.1:47832".into(), token: crate::random_token() };
+        let mut cmd = std::process::Command::new("node");
+        cmd.env("STRATA_SHELL_BRIDGE", "previous").env("STRATA_SHELL_TOKEN", "previous");
+        set_bridge_env(&mut cmd, Some(&bridge));
+        for (key, expected) in [("STRATA_SHELL_BRIDGE", &bridge.url), ("STRATA_SHELL_TOKEN", &bridge.token)] {
+            assert!(cmd.get_envs().any(|(k, v)| k == key && v == Some(std::ffi::OsStr::new(expected))));
+        }
+        set_bridge_env(&mut cmd, None);
+        for key in ["STRATA_SHELL_BRIDGE", "STRATA_SHELL_TOKEN"] {
+            assert!(cmd.get_envs().any(|(k, v)| k == key && v.is_none()), "{key}");
+        }
     }
 
     #[test]
