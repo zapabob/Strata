@@ -1,38 +1,38 @@
 {
-  "_about": "Hakua 0.18.0 unsigned Windows x64 test candidate. Upstream and historical records are independent.",
-  "tag": "v0.18.0",
-  "product_version": "0.18.0",
-  "control_version": "0.18.0",
-  "engine_version": "0.18.0",
+  "_about": "Hakua 0.20.0 unsigned Windows x64 test candidate. Upstream and historical records are independent.",
+  "tag": "v0.20.0",
+  "product_version": "0.20.0",
+  "control_version": "0.20.0",
+  "engine_version": "0.20.0",
   "planned_families": [
     "ling32"
   ],
   "distribution": "unsigned-manual",
   "windows_qualified": false,
   "additional_assets": [
-    "Strata-All-in-One-v0.18.0-windows-x64-cuda135.zip",
-    "Strata-0.18.0-ubuntu-x86_64-cuda135-flash-next.tar.gz",
-    "Strata-0.18.0-ubuntu-x86_64-cuda135-q4-lite.tar.gz",
-    "Strata-All-in-One-v0.18.0-ubuntu-x86_64-cuda135.tar.gz"
+    "Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip",
+    "Strata-0.20.0-ubuntu-x86_64-cuda135-flash-next.tar.gz",
+    "Strata-0.20.0-ubuntu-x86_64-cuda135-q4-lite.tar.gz",
+    "Strata-All-in-One-v0.20.0-ubuntu-x86_64-cuda135.tar.gz"
   ],
   "additional_assets_qualified": false,
   "installer_names": [
-    "Strata-0.18.0-windows-x64-setup.exe"
+    "Strata-0.20.0-windows-x64-setup.exe"
   ],
   "assets": [
-    "Strata-0.18.0-windows-x64-setup.exe",
-    "Strata-0.18.0-windows-x64-portable.zip",
+    "Strata-0.20.0-windows-x64-setup.exe",
+    "Strata-0.20.0-windows-x64-portable.zip",
     "SHA256SUMS"
   ],
   "upstream": {
     "_about": "The release the current docs describe. tools/release_manifest.py --write puts these values into the version lines and installer file names of the current pages; --check fails when a page or a version source disagrees. Historical pages (release notes, measurements, history/) keep their own versions.",
-    "tag": "v0.2.42",
-    "published": "2026-12-24",
-    "product_version": "0.2.42",
-    "terminal_version": "0.2.42",
-    "control_version": "0.1.94",
-    "engines_from": "v0.2.42",
-    "engine_version": "0.1.94",
+    "tag": "v0.2.44",
+    "published": "2026-12-25",
+    "product_version": "0.2.44",
+    "terminal_version": "0.2.44",
+    "control_version": "0.1.96",
+    "engines_from": "v0.2.44",
+    "engine_version": "0.1.96",
     "planned_families": [
       "ling32",
       "nemochonk",
@@ -41,11 +41,11 @@
     ],
     "assets": [
       "SHA256SUMS.txt",
-      "Strata-0.2.42-linux-x86_64.AppImage",
-      "Strata-0.2.42-linux-x86_64.AppImage.sig",
-      "Strata-0.2.42-macos-arm64.dmg",
-      "Strata-0.2.42-windows-x64-setup.exe",
-      "Strata-0.2.42-windows-x64-setup.exe.sig",
+      "Strata-0.2.44-linux-x86_64.AppImage",
+      "Strata-0.2.44-linux-x86_64.AppImage.sig",
+      "Strata-0.2.44-macos-arm64.dmg",
+      "Strata-0.2.44-windows-x64-setup.exe",
+      "Strata-0.2.44-windows-x64-setup.exe.sig",
       "Strata.app.tar.gz",
       "Strata.app.tar.gz.sig",
       "install-manifest.txt",
@@ -54,10 +54,10 @@
       "latest.json",
       "qwen3.8-flash-next-dflash2.strata1.q4_0-bf16sel.pack",
       "qwen3.8-flash-next-dflash2.strata1.q4_0-selq4.pack",
-      "strata-control-0.1.94-linux-aarch64.tar.gz",
-      "strata-control-0.1.94-linux-x86_64.tar.gz",
-      "strata-control-0.1.94-macos-arm64.tar.gz",
-      "strata-control-0.1.94-windows-x86_64.zip",
+      "strata-control-0.1.96-linux-aarch64.tar.gz",
+      "strata-control-0.1.96-linux-x86_64.tar.gz",
+      "strata-control-0.1.96-macos-arm64.tar.gz",
+      "strata-control-0.1.96-windows-x86_64.zip",
       "strata-dsv41-0.1.94-linux-aarch64-cuda-cuda13.tar.gz",
       "strata-dsv41-0.1.94-linux-x86_64-cuda-cuda12.tar.gz",
       "strata-dsv41-0.1.94-linux-x86_64-cuda-cuda13.tar.gz",
@@ -101,6 +101,19 @@
       "strata-glimmer-0.1.94-windows-x86_64-cuda-cuda13.tar.gz",
       "strata-glimmer-0.1.94-windows-x86_64-hip.tar.gz",
       "strata-glimmer-0.1.94-windows-x86_64-sycl.tar.gz",
+      "strata-hy4-0.1.95-linux-aarch64-cuda-cuda13.tar.gz",
+      "strata-hy4-0.1.95-linux-x86_64-cuda-cuda12.tar.gz",
+      "strata-hy4-0.1.95-linux-x86_64-cuda-cuda13.tar.gz",
+      "strata-hy4-0.1.95-linux-x86_64-hip-halo.tar.gz",
+      "strata-hy4-0.1.95-linux-x86_64-hip-rx6000.tar.gz",
+      "strata-hy4-0.1.95-linux-x86_64-hip-rx7900.tar.gz",
+      "strata-hy4-0.1.95-linux-x86_64-hip-rx9070.tar.gz",
+      "strata-hy4-0.1.95-linux-x86_64-sycl.tar.gz",
+      "strata-hy4-0.1.95-macos-arm64-metal.tar.gz",
+      "strata-hy4-0.1.95-windows-x86_64-cuda-cuda12.tar.gz",
+      "strata-hy4-0.1.95-windows-x86_64-cuda-cuda13.tar.gz",
+      "strata-hy4-0.1.95-windows-x86_64-hip.tar.gz",
+      "strata-hy4-0.1.95-windows-x86_64-sycl.tar.gz",
       "strata-inkling-0.1.83-linux-aarch64-cuda-cuda13.tar.gz",
       "strata-inkling-0.1.83-linux-x86_64-cuda-cuda12.tar.gz",
       "strata-inkling-0.1.83-linux-x86_64-cuda-cuda13.tar.gz",
@@ -127,19 +140,19 @@
       "strata-ling32-0.1.83-windows-x86_64-cuda-cuda13.tar.gz",
       "strata-ling32-0.1.83-windows-x86_64-hip.tar.gz",
       "strata-ling32-0.1.83-windows-x86_64-sycl.tar.gz",
-      "strata-nemochonk-0.1.94-linux-aarch64-cuda-cuda13.tar.gz",
-      "strata-nemochonk-0.1.94-linux-x86_64-cuda-cuda12.tar.gz",
-      "strata-nemochonk-0.1.94-linux-x86_64-cuda-cuda13.tar.gz",
-      "strata-nemochonk-0.1.94-linux-x86_64-hip-halo.tar.gz",
-      "strata-nemochonk-0.1.94-linux-x86_64-hip-rx6000.tar.gz",
-      "strata-nemochonk-0.1.94-linux-x86_64-hip-rx7900.tar.gz",
-      "strata-nemochonk-0.1.94-linux-x86_64-hip-rx9070.tar.gz",
-      "strata-nemochonk-0.1.94-linux-x86_64-sycl.tar.gz",
-      "strata-nemochonk-0.1.94-macos-arm64-metal.tar.gz",
-      "strata-nemochonk-0.1.94-windows-x86_64-cuda-cuda12.tar.gz",
-      "strata-nemochonk-0.1.94-windows-x86_64-cuda-cuda13.tar.gz",
-      "strata-nemochonk-0.1.94-windows-x86_64-hip.tar.gz",
-      "strata-nemochonk-0.1.94-windows-x86_64-sycl.tar.gz",
+      "strata-nemochonk-0.1.96-linux-aarch64-cuda-cuda13.tar.gz",
+      "strata-nemochonk-0.1.96-linux-x86_64-cuda-cuda12.tar.gz",
+      "strata-nemochonk-0.1.96-linux-x86_64-cuda-cuda13.tar.gz",
+      "strata-nemochonk-0.1.96-linux-x86_64-hip-halo.tar.gz",
+      "strata-nemochonk-0.1.96-linux-x86_64-hip-rx6000.tar.gz",
+      "strata-nemochonk-0.1.96-linux-x86_64-hip-rx7900.tar.gz",
+      "strata-nemochonk-0.1.96-linux-x86_64-hip-rx9070.tar.gz",
+      "strata-nemochonk-0.1.96-linux-x86_64-sycl.tar.gz",
+      "strata-nemochonk-0.1.96-macos-arm64-metal.tar.gz",
+      "strata-nemochonk-0.1.96-windows-x86_64-cuda-cuda12.tar.gz",
+      "strata-nemochonk-0.1.96-windows-x86_64-cuda-cuda13.tar.gz",
+      "strata-nemochonk-0.1.96-windows-x86_64-hip.tar.gz",
+      "strata-nemochonk-0.1.96-windows-x86_64-sycl.tar.gz",
       "strata-q4-lite-0.1.94-linux-aarch64-cuda-cuda13.tar.gz",
       "strata-q4-lite-0.1.94-linux-x86_64-cuda-cuda12.tar.gz",
       "strata-q4-lite-0.1.94-linux-x86_64-cuda-cuda13.tar.gz",
@@ -618,13 +631,34 @@
       "assets": [
         "Strata-0.13.6a-windows-x64-setup.exe"
       ]
+    },
+    {
+      "tag": "v0.15.1",
+      "product_version": "0.15.1",
+      "assets": [
+        "Strata-0.15.1-windows-x64-setup.exe"
+      ]
+    },
+    {
+      "tag": "v0.16.0",
+      "product_version": "0.16.0",
+      "assets": [
+        "Strata-0.16.0-windows-x64-setup.exe"
+      ]
+    },
+    {
+      "tag": "v0.17.0",
+      "product_version": "0.17.0",
+      "assets": [
+        "Strata-0.17.0-windows-x64-setup.exe"
+      ]
     }
   ],
-  "terminal_version": "0.18.0",
-  "engine_source_version": "0.18.0",
+  "terminal_version": "0.20.0",
+  "engine_source_version": "0.20.0",
   "status": "unreleased",
   "upstream_patch": {
-    "tag": "v0.2.42",
+    "tag": "v0.2.44",
     "commit": "464a7bde8c67caf98a65a971fa8bc9856720941c",
     "engine_source_version": "0.1.96"
   }
