@@ -1,4 +1,5 @@
 #pragma once
+#include "julietta_monitor.hpp"
 
 #include "strata/artifact/gguf_reader.hpp"
 #include "strata/spec/draft_source.hpp"
@@ -96,7 +97,7 @@ public:
                 runner_up = std::max(runner_up, score);
             }
         }
-        return winner < ids_.size() && best - runner_up >= 2.0f ? ids_[winner] : -1;
+        return julietta_confident(int(winner), int(ids_.size()), best, runner_up) ? ids_[winner] : -1;
     }
 
     int propose(const int32_t* tail, int n, int, int max_k, int32_t* out, int* match) override {

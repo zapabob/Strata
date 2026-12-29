@@ -48,7 +48,7 @@ __global__ void propose_jtd(DraftView w, int a, int b, int c, int* choice, int s
             if (v > x) { y = x; x = v; best = i; }
             else y = fmaxf(y,v);
         }
-        choice[1] = best >= 0 && best < w.count && x-y >= 2.f ? w.ids[best] : -1;
+        choice[1] = spec::julietta_confident(best,w.count,x,y) ? w.ids[best] : -1;
     }
 }
 

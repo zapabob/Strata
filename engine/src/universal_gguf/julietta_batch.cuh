@@ -152,7 +152,7 @@ int prepare_block(int token, int64_t pos, int cap) {
     auto s=gpus_[0].stream;
     if (verify_only_) return 1;
     p.using_branch = false;
-    if (p.minimum && p.can_reuse(pos,token)) {
+    if ((p.minimum || p.monitor) && p.can_reuse(pos,token)) {
         p.slot ^= 1;
         p.expected_pos=-1;
         p.using_branch=p.from_branch && p.expected_length>0 && cap>1;
@@ -174,6 +174,7 @@ int prepare_block(int token, int64_t pos, int cap) {
     int length=0;
     ck(cudaMemcpyAsync(&length,p.buffers[p.slot]+2*max_batch,sizeof(int),cudaMemcpyDeviceToHost,s),"chain length");
     ck(cudaStreamSynchronize(s),"chain ready");
+    ++p.length_reads;
     p.response_bytes += sizeof(int);
     if (length<0 || length>max_batch) throw std::runtime_error("invalid chain length");
     return std::min(cap,length+1);
@@ -243,6 +244,12 @@ std::vector<int32_t> decode_block(int32_t token, int64_t pos, int64_t limit) {
             p.minimum,static_cast<int>(cfg_.eos_id),remaining);
         ck(cudaGetLastError(),"resolve adaptive plan");
     }
+    if (p.monitor) {
+        if (ahead) ck(cudaStreamWaitEvent(s,p.ready[p.slot^1]),"join JTD1 plan");
+        advance_jtd<<<1,128,0,s>>>(draft_,tail[1],tail[2],token,n,static_cast<int>(cfg_.eos_id),
+                                    remaining,choice,p.buffers[p.slot^1],ahead);
+        ck(cudaGetLastError(),"JTD1 next-plan decision");
+    }
     const size_t bytes=(p.minimum ? adaptive_words : verified_words)*sizeof(int);
     ck(cudaMemcpyAsync(result,choice,bytes,cudaMemcpyDeviceToHost,s),"verified IDs");
     ck(cudaStreamSynchronize(s),"verified prefix");
@@ -274,7 +281,20 @@ std::vector<int32_t> decode_block(int32_t token, int64_t pos, int64_t limit) {
             p.reuse_offered+=n-1;
         }
     }
-    if (p.minimum ? (keep<remaining && winner!=cfg_.eos_id) : (ahead && result[2])) {
+    if (p.monitor) {
+        const bool publish = keep < remaining && winner != cfg_.eos_id;
+        if ((publish && (result[2] < 2 || result[2] > 2*(max_batch+1)+1)) ||
+            (!publish && result[2]) || ((result[2]&1) && (!ahead || keep != max_batch)))
+            throw std::runtime_error("invalid JTD1 control word");
+        p.expected_length = publish ? (result[2]/2 - 1) : 0;
+        p.from_branch = (result[2]&1) != 0;
+        p.refreshed += publish && !p.from_branch;
+        if (p.using_branch) {
+            p.reuse_hits += result[1];
+            p.reuse_offered += n - 1;
+        }
+    }
+    if ((p.minimum || p.monitor) ? (keep<remaining && winner!=cfg_.eos_id) : (ahead && result[2])) {
         p.expected_pos=pos+keep;
         p.expected_id=winner;
         p.expected_generation=p.generation;

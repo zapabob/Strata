@@ -31,6 +31,61 @@ template <typename T> struct Allocation {
     Allocation& operator=(const Allocation&)=delete;
 };
 
+void monitor_contract() {
+    static_assert(spec::julietta_confident(1, 3, 6.f, 4.f));
+    static_assert(!spec::julietta_confident(1, 3, 6.f, 4.001f));
+    static_assert(!spec::julietta_confident(3, 3, 6.f, 4.f));
+    Allocation<int> indices(5), ids(2), current(11), next(11), choice(8);
+    Allocation<float> weights(32*48), offsets(3);
+    const int map[] = {-1, 0, 1, -1, -1}, classes[] = {1, 2};
+    ck(cudaMemcpy(ids.p, classes, sizeof(classes), cudaMemcpyHostToDevice), "JTD classes");
+    ck(cudaMemcpy(indices.p, map, sizeof(map), cudaMemcpyHostToDevice), "JTD map");
+    ck(cudaMemset(weights.p, 0, 32*48*sizeof(float)), "JTD weights");
+    DraftView w{ids.p, indices.p, weights.p, weights.p, weights.p, weights.p, offsets.p, 2, 5};
+    const auto propose = [&](float a, float b, float abstain, int token) {
+        float bias[] = {a, b, abstain};
+        ck(cudaMemcpy(offsets.p, bias, sizeof(bias), cudaMemcpyHostToDevice), "JTD offsets");
+        ck(cudaMemset(current.p, 0x5a, 11*sizeof(int)), "JTD sentinel");
+        propose_chain<<<1,128>>>(w, 1, 2, token, current.p, nullptr);
+        int plan[11];
+        ck(cudaMemcpy(plan, current.p, sizeof(plan), cudaMemcpyDeviceToHost), "JTD chain");
+        for (int i = 0; i < 5; ++i) {
+            require(plan[2*i] == 0x5a5a5a5a, "monitor touched target ID");
+            require(plan[2*i+1] == (i < plan[10] ? 1 : -1), "stale proposal");
+        }
+        return plan[10];
+    };
+    require(!propose(3.f, 2.f, 0.f, 1), "weak margin");
+    require(!propose(3.f, 3.f, 0.f, 1), "ambiguous");
+    require(!propose(3.f, 0.f, 5.f, 1), "abstention class");
+    require(!propose(NAN, 0.f, 0.f, 1), "nonfinite");
+    require(!propose(3.f, 1.f, 0.f, 0), "unknown ID");
+    require(!propose(3.f, 1.f, 0.f, 5), "outside vocab");
+    require(propose(3.f, 1.f, 0.f, 1) == 5, "exact threshold");
+    for (int bad = 0; bad <= 5; ++bad) {
+        int plan[11] = {1,1,1,1,1,1,1,1,1,1,5};
+        if (bad < 5) plan[2*bad] = 4;
+        ck(cudaMemcpy(current.p, plan, sizeof(plan), cudaMemcpyHostToDevice), "verified plan");
+        propose_chain<<<1,128>>>(w, 0, 0, 0, next.p, current.p);
+        commit_prefix<<<1,1>>>(current.p, 5, 3, choice.p);
+        advance_jtd<<<1,128>>>(w, 1, 2, 1, 5, 3, 6, choice.p, next.p, true);
+        int out[8];
+        ck(cudaMemcpy(out, choice.p, sizeof(out), cudaMemcpyDeviceToHost), "next plan");
+        require(out[0] == std::min(5,bad+1), "prefix length");
+        require(out[2] == (bad == 5 ? 13 : 2), "unverified prefix or bonus reused");
+        require(out[2+out[0]] == (bad == 5 ? 1 : 4), "correction lost");
+    }
+    // Simulate a one-row 64-token tile edge. Rebuild a plan from the
+    // confirmed row unless the generation limit or EOS terminates it.
+    for (int test = 0; test < 3; ++test) {
+        int out[8] = {1,0,0,2};
+        ck(cudaMemcpy(choice.p, out, sizeof(out), cudaMemcpyHostToDevice), "tile");
+        advance_jtd<<<1,128>>>(w, 1, 1, 2, 1, test == 1 ? 2 : 3, test == 2 ? 1 : 6, choice.p, next.p, false);
+        ck(cudaMemcpy(out, choice.p, sizeof(out), cudaMemcpyDeviceToHost), "terminal control");
+        require(out[2] == (test == 0 ? 12 : 0), "tile, EOS or limit");
+    }
+}
+
 void prefixes() {
     Allocation<int> src(11), dst(8);
     for (int n=1; n<=5; ++n) {
@@ -158,10 +213,11 @@ int main(int argc, char** argv) {
     try {
         if (argc!=2) throw std::invalid_argument("expected device");
         ck(cudaSetDevice(std::stoi(argv[1])),"device");
+        monitor_contract();
         prefixes();
         argmax_and_epoch();
         conditional_contract();
-        std::printf("GPU %s PASS 90 prefix/EOS cases, 5 ties, 5 tiled top1 cases, position/ID/generation guards, ring/branch controls, 917504 log budgets\n",argv[1]);
+        std::printf("GPU %s PASS JTD1 monitor, 90 prefix/EOS cases, 5 ties, 5 tiled top1 cases, position/ID/generation guards, ring/branch controls, 917504 log budgets\n",argv[1]);
         return 0;
     } catch (const std::exception& e) {
         std::fprintf(stderr,"%s\n",e.what());

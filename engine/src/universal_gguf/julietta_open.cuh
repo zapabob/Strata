@@ -91,7 +91,7 @@ __device__ inline int propose_open(DraftView w, DraftContext ctx, int* plan, int
         }
         const int first=rank[0];
         const int guess=copy>=0 ? copy :
-            (first>=0 && first<w.count && rank[1]>=0 && scores[first]-scores[rank[1]]>=2.f
+            (first>=0 && rank[1]>=0 && spec::julietta_confident(first,w.count,scores[first],scores[rank[1]])
              ? w.ids[first] : -1);
         if (!t) {
             int* out=plan+chain_size+step*branch_width;

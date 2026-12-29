@@ -1,4 +1,4 @@
-"""Frozen bilingual Julietta study. Run one GPU at a time, with no other benchmark."""
+"""Frozen Japanese, English and code Julietta study. Run on one idle GPU at a time."""
 from __future__ import annotations
 
 import argparse
@@ -20,7 +20,8 @@ from scan_transfer import compare
 # Counters include the warm-up pass. Exactly divide only deterministic quantities.
 COUNTS = ("calls kv_h2d kv_d2h greedy offered hits rounds bonus rejected scheduled ahead reused "
           "control_d2h emb_h2d logits_d2h streamed_h2d covered hot_read cold_read pp_kv_h2d pp_kv_d2h "
-          "table_h2d seed_h2d branches seed_matches empty_seed reused_hits reused_offered secondary terminal_hits").split()
+          "table_h2d seed_h2d branches seed_matches empty_seed reused_hits reused_offered secondary terminal_hits "
+          "length_reads refreshed").split()
 
 
 def measure(args, exe, flags, group, limit, name, meter):
@@ -86,12 +87,16 @@ def modes(args):
     old = ["--julietta-async", "--julietta-draft", args.old / "memory-smol.jtd"]
     open_head = ["--julietta-draft", args.root / "open-smol.jtd", "--julietta-adaptive", "4"]
     fast = ["--julietta-fast", "--scan-log-pages", "16", "--julietta-graph"]
-    return {"resident": (args.base, []), "full": (args.base, ["--full-scan"]),
+    variants = {"resident": (args.base, []), "full": (args.base, ["--full-scan"]),
             "prior": (args.base, old), "cache": (args.exe, old + ["--scan-log-pages", "16"]),
             "fast_old": (args.exe, old + fast),
             "target": (args.exe, ["--julietta-verify-only"] + fast),
             "sync": (args.exe, ["--julietta-batch"] + open_head + fast),
             "async": (args.exe, ["--julietta-async"] + open_head + fast)}
+    if args.before:
+        variants["before"] = (args.before, old + fast)
+        variants["before_adaptive"] = (args.before, ["--julietta-async"] + open_head + fast)
+    return variants
 
 
 def run(args):
@@ -110,6 +115,8 @@ def run(args):
     manifest = dict(model=MODEL_SHA, base=sha(args.base), candidate=sha(args.exe), head=fit["jtd"],
                     old_head=sha(args.old / "memory-smol.jtd"), script=sha(Path(__file__)),
                     gpu=name, device=args.device, split=args.split, order=list(current), trials=args.trials)
+    if args.before:
+        manifest["before"] = sha(args.before)
     dest = args.out / (prefix + ".manifest.json")
     if dest.exists():
         check(read(dest) == manifest, "changed benchmark manifest")
@@ -151,6 +158,7 @@ if __name__ == "__main__":
     p.add_argument("out", type=Path)
     p.add_argument("device", type=int, choices=(0, 1))
     p.add_argument("split", choices=("previous", "fresh"))
+    p.add_argument("--before", type=Path, help="previous GPU build for identical draft comparisons")
     p.add_argument("--modes", default="resident,prior,fast_old,target,sync,async")
     p.add_argument("--trials", type=int, default=4)
     p.add_argument("--model", type=Path, default=Path("smol135.gguf"))

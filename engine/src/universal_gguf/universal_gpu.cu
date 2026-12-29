@@ -176,7 +176,10 @@ struct GpuUniversalRunner::Impl {
         if (w.vocab!=cfg_.n_vocab) throw std::invalid_argument("draft vocabulary mismatch");
         const size_t n = w.count+1;
         draft_ = {upload(w.ids,n-1),upload(w.index,cfg_.n_vocab),upload(w.embedding,n*16),
-                  upload(w.hidden,32*48),upload(w.bias,32),upload(w.head,n*32),upload(w.offset,n),w.count};
+                  upload(w.hidden,32*48),upload(w.bias,32),upload(w.head,n*32),upload(w.offset,n),w.count,w.vocab};
+        // Upload finishes on the default stream before the non-blocking
+        // speculative stream can observe any of the pointers.
+        ck(cudaStreamSynchronize(nullptr), "JTD1 weights ready");
     }
     void verify(GpuWorkspace& g, bool proposed) {
         if (fast_batch_ && cfg_.n_embd>=2*target_parts)
@@ -251,6 +254,8 @@ struct GpuUniversalRunner::Impl {
         if ((suffix && (!batch || suffix<2 || suffix>4)) || (verify_only && (!batch || ahead || draft || suffix)))
             throw std::invalid_argument("invalid adaptive draft or target-only mode");
         pipeline.minimum = suffix;
+        const char* monitor = std::getenv("STRATA_JULIETTA_GPU_CONTROL");
+        pipeline.monitor = batch && draft && !suffix && !verify_only && (!monitor || monitor[0] != '0');
         verify_only_ = verify_only;
         if (log_factor<0 || log_factor>64 || (log_factor && (hot_pages || !scan)) ||
             (graph && (!log_factor || !fast_batch)))
@@ -541,7 +546,7 @@ struct GpuUniversalRunner::Impl {
                 mirrored += std::min(l.history.rows,l.history.mirrored)*l.history.stride*sizeof(__half);
                 capacity += l.history.capacity()*sizeof(__half);
             }
-            std::fprintf(stderr,"scan calls=%zu kv_h2d=%zu kv_d2h=%zu host=%zu capacity=%zu pinned=%zu workspace=%zu device_peak=%zu checked=%zu max_abs=%.12g greedy=%zu offered=%zu hits=%zu rounds=%zu bonus=%zu rejected=%zu scheduled=%zu ahead=%zu reused=%zu timed=%zu interval_ms=%.6f control_d2h=%zu emb_h2d=%zu logits_d2h=%zu streamed_h2d=%zu prompt_h2d=%zu prompt_d2h=%zu midpoint=%.12g covered=%zu hot_pages=%zu mirrored=%zu pp_kv_h2d=%zu pp_kv_d2h=%zu hot_read=%zu cold_read=%zu log_factor=%d log_peak=%zu log_live=%zu table_h2d=%zu graphs=%zu replays=%zu seed_h2d=%zu branches=%zu seed_matches=%zu empty_seed=%zu reused_hits=%zu reused_offered=%zu secondary=%zu terminal_hits=%zu\n",
+            std::fprintf(stderr,"scan calls=%zu kv_h2d=%zu kv_d2h=%zu host=%zu capacity=%zu pinned=%zu workspace=%zu device_peak=%zu checked=%zu max_abs=%.12g greedy=%zu offered=%zu hits=%zu rounds=%zu bonus=%zu rejected=%zu scheduled=%zu ahead=%zu reused=%zu timed=%zu interval_ms=%.6f control_d2h=%zu emb_h2d=%zu logits_d2h=%zu streamed_h2d=%zu prompt_h2d=%zu prompt_d2h=%zu midpoint=%.12g covered=%zu hot_pages=%zu mirrored=%zu pp_kv_h2d=%zu pp_kv_d2h=%zu hot_read=%zu cold_read=%zu log_factor=%d log_peak=%zu log_live=%zu table_h2d=%zu graphs=%zu replays=%zu seed_h2d=%zu branches=%zu seed_matches=%zu empty_seed=%zu reused_hits=%zu reused_offered=%zu secondary=%zu terminal_hits=%zu gpu_control=%d length_reads=%zu refreshed=%zu\n",
                          scan_.calls,scan_.h2d,scan_.d2h,used,capacity,scan_.pinned,scan_.workspace,gpus_[0].vram_used,
                          scan_.checked,scan_.worst,positions,offered,hits,rounds,bonus,rejected,scheduled,pipeline.launched,
                          pipeline.reused,pipeline.timed,pipeline.intersect_ms,pipeline.response_bytes,
@@ -550,7 +555,8 @@ struct GpuUniversalRunner::Impl {
                          scan_.log_factor,scan_.pool.size(),scan_.ordered.size(),scan_.table_bytes,
                          scan_.graph_builds,scan_.graph_calls,pipeline.seed_bytes,
                          pipeline.branched,pipeline.correct_seed,pipeline.empty_seed,pipeline.reuse_hits,
-                         pipeline.reuse_offered,pipeline.alternatives,terminal_hits);
+                         pipeline.reuse_offered,pipeline.alternatives,terminal_hits,
+                         int(pipeline.monitor),pipeline.length_reads,pipeline.refreshed);
         }
         for (size_t i = 0; i < owned_allocs_.size(); ++i) {
             cudaSetDevice(owned_alloc_gpus_[i]);

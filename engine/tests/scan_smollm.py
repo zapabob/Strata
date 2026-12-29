@@ -107,7 +107,11 @@ def run(args, mode, n, gen, ctx, name, read, dump=None, prompt=None):
             require(data["workspace"] == 61032 and data["greedy"] == gen, out)
             require(data["scheduled"] == data["rounds"] + data["offered"], out)
             require(data["hits"] + data["rounds"] == gen-1, out)
-            require(data["control_d2h"] == 4 + data["rounds"] * 36, out)
+            # One target prefill ID, a fixed eight-word verified packet
+            # per round, and only the first chain length in GPU control mode.
+            reads = 1 if data["gpu_control"] else data["rounds"]
+            require(data["length_reads"] == reads, out)
+            require(data["control_d2h"] == 4 + data["rounds"] * 32 + reads * 4, out)
         else:
             require(data["kv_h2d"] == 23040*t*(t+1)//2 and data["workspace"] == 51528, out)
     return data
