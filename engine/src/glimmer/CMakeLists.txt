@@ -427,6 +427,7 @@ else()
   )
   set(_glimmer_gpu_srcs
     glimmer_engine.cu
+    glimmer_pseudo_p2p.cu
     nc_kquant_kernels.cu
     glimmer_vision_cuda.cu
     ${_glimmer_volta_srcs}
@@ -489,7 +490,7 @@ if(STRATA_ENABLE_HIP)
 else()
   target_compile_definitions(${_glimmer_impl} PRIVATE STRATA_VISION_CUDA=1)
   target_compile_options(${_glimmer_impl} PRIVATE
-    $<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr;-lineinfo>
+    $<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr>
     $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<NOT:$<CXX_COMPILER_ID:MSVC>>>:-ffp-contract=off>
   )
 endif()

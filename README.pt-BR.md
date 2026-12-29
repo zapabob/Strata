@@ -22,15 +22,15 @@ A versão para desktop v0.17.0 não é assinada. Faça backup das conversas e co
 | Pacote | Como iniciar |
 | --- | --- |
 | `Strata-All-in-One-v0.17.0-windows-x64-cuda135.zip` | Extraia tudo em um caminho local curto, feche o Strata e execute `Start-Strata.cmd`. |
-| `Strata-0.17.0-windows-x64-setup.exe` | Execute o instalador para a sua conta do Windows e abra o Strata. |
-| `Strata-0.17.0-windows-x64-portable.zip` | Extraia para uma pasta nova e abra `Strata\strata-desktop.exe`. |
+| `Strata-0.19.0-windows-x64-setup.exe` | Execute o instalador para a sua conta do Windows e abra o Strata. |
+| `Strata-0.19.0-windows-x64-portable.zip` | Extraia para uma pasta nova e abra `Strata\strata-desktop.exe`. |
 
 Antes de abrir um pacote, baixe o `SHA256SUMS` da mesma versão. No PowerShell, execute o comando correspondente na pasta de downloads e compare o valor **Hash** completo com a linha desse nome de arquivo.
 
 ```powershell
 Get-FileHash .\Strata-All-in-One-v0.17.0-windows-x64-cuda135.zip -Algorithm SHA256
-Get-FileHash .\Strata-0.17.0-windows-x64-setup.exe -Algorithm SHA256
-Get-FileHash .\Strata-0.17.0-windows-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\Strata-0.19.0-windows-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Strata-0.19.0-windows-x64-portable.zip -Algorithm SHA256
 ```
 
 ## Ubuntu 24.04 x86_64

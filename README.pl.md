@@ -22,15 +22,15 @@ Wersja desktopowa v0.17.0 nie jest podpisana. Przed aktualizacją wykonaj kopię
 | Pakiet | Uruchomienie |
 | --- | --- |
 | `Strata-All-in-One-v0.17.0-windows-x64-cuda135.zip` | Rozpakuj wszystko do krótkiej ścieżki lokalnej, zamknij Strata i uruchom `Start-Strata.cmd`. |
-| `Strata-0.17.0-windows-x64-setup.exe` | Uruchom instalator dla swojego konta Windows, a następnie otwórz Strata. |
-| `Strata-0.17.0-windows-x64-portable.zip` | Rozpakuj do nowego folderu i otwórz `Strata\strata-desktop.exe`. |
+| `Strata-0.19.0-windows-x64-setup.exe` | Uruchom instalator dla swojego konta Windows, a następnie otwórz Strata. |
+| `Strata-0.19.0-windows-x64-portable.zip` | Rozpakuj do nowego folderu i otwórz `Strata\strata-desktop.exe`. |
 
 Przed otwarciem pakietu pobierz `SHA256SUMS` z tego samego wydania. W folderze pobranych plików uruchom w PowerShell odpowiednie polecenie i porównaj całą wartość **Hash** z wpisem dla tej nazwy pliku.
 
 ```powershell
 Get-FileHash .\Strata-All-in-One-v0.17.0-windows-x64-cuda135.zip -Algorithm SHA256
-Get-FileHash .\Strata-0.17.0-windows-x64-setup.exe -Algorithm SHA256
-Get-FileHash .\Strata-0.17.0-windows-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\Strata-0.19.0-windows-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Strata-0.19.0-windows-x64-portable.zip -Algorithm SHA256
 ```
 
 ## Ubuntu 24.04 x86_64

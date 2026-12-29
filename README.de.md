@@ -22,15 +22,15 @@ Die Desktop-Version v0.17.0 ist nicht signiert. Sichere Chats und Einstellungen 
 | Paket | Start |
 | --- | --- |
 | `Strata-All-in-One-v0.17.0-windows-x64-cuda135.zip` | Alles in einen kurzen lokalen Pfad entpacken, Strata schließen und `Start-Strata.cmd` starten. |
-| `Strata-0.17.0-windows-x64-setup.exe` | Das Installationsprogramm für dein Windows-Konto ausführen und Strata öffnen. |
-| `Strata-0.17.0-windows-x64-portable.zip` | In einen neuen Ordner entpacken und `Strata\strata-desktop.exe` öffnen. |
+| `Strata-0.19.0-windows-x64-setup.exe` | Das Installationsprogramm für dein Windows-Konto ausführen und Strata öffnen. |
+| `Strata-0.19.0-windows-x64-portable.zip` | In einen neuen Ordner entpacken und `Strata\strata-desktop.exe` öffnen. |
 
 Lade vor dem Öffnen eines Pakets `SHA256SUMS` aus derselben Veröffentlichung herunter. Führe in PowerShell den passenden Befehl im Downloadordner aus und vergleiche den gesamten **Hash**-Wert mit dem Eintrag für diesen Dateinamen.
 
 ```powershell
 Get-FileHash .\Strata-All-in-One-v0.17.0-windows-x64-cuda135.zip -Algorithm SHA256
-Get-FileHash .\Strata-0.17.0-windows-x64-setup.exe -Algorithm SHA256
-Get-FileHash .\Strata-0.17.0-windows-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\Strata-0.19.0-windows-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Strata-0.19.0-windows-x64-portable.zip -Algorithm SHA256
 ```
 
 ## Ubuntu 24.04 x86_64

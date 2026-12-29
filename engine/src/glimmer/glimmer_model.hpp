@@ -126,6 +126,12 @@ struct GlimmerLayerWeights {
     GpuMatrix wq, wk, wv, wkv, wgate, wo; // wkv owns memory when Q8_0 K+V stacked; wk/wv are views
     GpuMatrix wffn_gate, wffn_up, wffn_down;
     HostFfnLayer host_ffn;
+    // Pseudo-SLI Asymmetric FFN TP2 peer shard (resides on 1 - device when tp2_ffn == true)
+    bool tp2_ffn = false;
+    int tp2_peer_dev = -1;
+    int tp2_owner_ff = 0;
+    int tp2_peer_ff = 0;
+    GpuMatrix peer_wffn_gate, peer_wffn_up, peer_wffn_down;
 };
 
 struct DFlashLayerWeights {
@@ -149,6 +155,7 @@ struct GlimmerLoadOptions {
     int cpu_ffn_groups[52] = {};    // per-layer FFN intermediate groups (x256) kept on CPU before upload
     bool pack_q4k_sm70 = true;      // GLIMMER_PACK_Q4K (read in GlimmerEngine::Impl init list)
     bool tiles70_sm70 = true;       // GLIMMER_TILES70 (read in GlimmerEngine::Impl init list)
+    int tp2_ffn_dev0_groups = 0;    // Pseudo-SLI Asymmetric FFN TP2: GPU 0 groups (x256); 0 = off
 };
 
 struct CudaError : std::runtime_error {
@@ -429,6 +436,99 @@ public:
         out_wkv = GpuMatrix{};
         out_wk = load_mat(gm, k_name, dev, expected_in, expected_out);
         out_wv = load_mat(gm, v_name, dev, expected_in, expected_out);
+    }
+
+    // Pseudo-SLI Asymmetric FFN TP2: shard gate/up/down across GPU 0 and GPU 1 along 256-channel superblocks.
+    void load_ffn_tp2(const GgufReader& gm, int layer_idx, int dev,
+                      int n_embd, int n_ff, int dev0_groups, GlimmerLayerWeights& lw) {
+        constexpr int kGrp = HostFfnLayer::kGroupSize;
+        const int total_groups = n_ff / kGrp;
+        const int owner_groups = (dev == 0) ? dev0_groups : (total_groups - dev0_groups);
+        const int peer_groups = total_groups - owner_groups;
+        const int peer_dev = 1 - dev;
+        const int owner_ff = owner_groups * kGrp;
+        const int peer_ff = peer_groups * kGrp;
+
+        const std::string p = "blk." + std::to_string(layer_idx) + ".";
+        const std::string g_name = p + "ffn_gate.weight";
+        const std::string u_name = p + "ffn_up.weight";
+        const std::string d_name = p + "ffn_down.weight";
+
+        size_t g_sh = 0, u_sh = 0, d_sh = 0;
+        const GgufTensorInfo* g_ti = gm.find_tensor(g_name, &g_sh);
+        const GgufTensorInfo* u_ti = gm.find_tensor(u_name, &u_sh);
+        const GgufTensorInfo* d_ti = gm.find_tensor(d_name, &d_sh);
+        if (!g_ti || !u_ti || !d_ti) {
+            throw std::runtime_error("Missing FFN tensor on layer " + std::to_string(layer_idx));
+        }
+
+        const size_t g_row = row_byte_size(static_cast<uint32_t>(g_ti->qtype), n_embd);
+        const size_t u_row = row_byte_size(static_cast<uint32_t>(u_ti->qtype), n_embd);
+        const size_t d_full_row = row_byte_size(static_cast<uint32_t>(d_ti->qtype), n_ff);
+        const size_t d_own_row  = row_byte_size(static_cast<uint32_t>(d_ti->qtype), owner_ff);
+        const size_t d_peer_row = row_byte_size(static_cast<uint32_t>(d_ti->qtype), peer_ff);
+
+        auto upload_rows = [&](const GgufTensorInfo& ti, size_t sh, const std::string& name,
+                               int target_dev, size_t row_bytes, int row_off, int rows, GpuMatrix& out) {
+            const size_t nbytes = static_cast<size_t>(rows) * row_bytes;
+            std::vector<uint8_t> buf(nbytes);
+            gm.read_tensor_slice(sh, ti, static_cast<uint64_t>(row_off) * row_bytes, buf.data(), nbytes);
+            out.qtype = ti.qtype;
+            out.n_in = n_embd;
+            out.n_out = rows;
+            out.bytes = nbytes;
+            out.device = target_dev;
+            out.owns_mem = true;
+            if (ti.qtype == 40) out.nvfp4_scale = probe_nvfp4_scale(gm, name);
+            out.d_ptr = gpu_alloc_upload(target_dev, buf.data(), nbytes);
+        };
+
+        upload_rows(*g_ti, g_sh, g_name, dev,      g_row, 0,        owner_ff, lw.wffn_gate);
+        upload_rows(*g_ti, g_sh, g_name, peer_dev, g_row, owner_ff, peer_ff,  lw.peer_wffn_gate);
+        upload_rows(*u_ti, u_sh, u_name, dev,      u_row, 0,        owner_ff, lw.wffn_up);
+        upload_rows(*u_ti, u_sh, u_name, peer_dev, u_row, owner_ff, peer_ff,  lw.peer_wffn_up);
+
+        std::vector<uint8_t> d_own_buf(static_cast<size_t>(n_embd) * d_own_row);
+        std::vector<uint8_t> d_peer_buf(static_cast<size_t>(n_embd) * d_peer_row);
+        const uint8_t* d_mmap = gm.shard(d_sh).tensor_ptr(*d_ti);
+        std::vector<uint8_t> row_tmp;
+        if (!d_mmap) row_tmp.resize(d_full_row);
+
+        for (int r = 0; r < n_embd; ++r) {
+            const uint8_t* row_src = nullptr;
+            if (d_mmap) {
+                row_src = d_mmap + static_cast<size_t>(r) * d_full_row;
+            } else {
+                gm.read_tensor_slice(d_sh, *d_ti, static_cast<uint64_t>(r) * d_full_row, row_tmp.data(), d_full_row);
+                row_src = row_tmp.data();
+            }
+            std::memcpy(d_own_buf.data() + static_cast<size_t>(r) * d_own_row, row_src, d_own_row);
+            std::memcpy(d_peer_buf.data() + static_cast<size_t>(r) * d_peer_row, row_src + d_own_row, d_peer_row);
+        }
+
+        lw.wffn_down.qtype = d_ti->qtype;
+        lw.wffn_down.n_in = owner_ff;
+        lw.wffn_down.n_out = n_embd;
+        lw.wffn_down.bytes = d_own_buf.size();
+        lw.wffn_down.device = dev;
+        lw.wffn_down.owns_mem = true;
+        if (d_ti->qtype == 40) lw.wffn_down.nvfp4_scale = probe_nvfp4_scale(gm, d_name);
+        lw.wffn_down.d_ptr = gpu_alloc_upload(dev, d_own_buf.data(), d_own_buf.size());
+
+        lw.peer_wffn_down.qtype = d_ti->qtype;
+        lw.peer_wffn_down.n_in = peer_ff;
+        lw.peer_wffn_down.n_out = n_embd;
+        lw.peer_wffn_down.bytes = d_peer_buf.size();
+        lw.peer_wffn_down.device = peer_dev;
+        lw.peer_wffn_down.owns_mem = true;
+        if (d_ti->qtype == 40) lw.peer_wffn_down.nvfp4_scale = probe_nvfp4_scale(gm, d_name);
+        lw.peer_wffn_down.d_ptr = gpu_alloc_upload(peer_dev, d_peer_buf.data(), d_peer_buf.size());
+
+        lw.host_ffn = HostFfnLayer{};
+        lw.tp2_ffn = true;
+        lw.tp2_peer_dev = peer_dev;
+        lw.tp2_owner_ff = owner_ff;
+        lw.tp2_peer_ff = peer_ff;
     }
 
     // Slice FFN gate/up/down along 256-channel intermediate boundaries before GPU upload.
@@ -806,7 +906,13 @@ public:
             lw.wo             = load_mat(gm, p + "attn_output.weight", dev, q_dim, cfg.n_embd, true, max_pack_elems,
                                          opts.pack_q4k_sm70, opts.tiles70_sm70);
             const int cpu_grp = (l < 52) ? opts.cpu_ffn_groups[l] : 0;
-            load_ffn_sliced(gm, l, dev, cfg.n_embd, cfg.n_ff, cpu_grp, lw);
+            if (num_gpus == 2 && cpu_grp == 0 && opts.tp2_ffn_dev0_groups > 0 &&
+                (cfg.n_ff % HostFfnLayer::kGroupSize) == 0 &&
+                opts.tp2_ffn_dev0_groups < (cfg.n_ff / HostFfnLayer::kGroupSize)) {
+                load_ffn_tp2(gm, l, dev, cfg.n_embd, cfg.n_ff, opts.tp2_ffn_dev0_groups, lw);
+            } else {
+                load_ffn_sliced(gm, l, dev, cfg.n_embd, cfg.n_ff, cpu_grp, lw);
+            }
         }
 
         output_norm = load_vec(gm, "output_norm.weight", tail_dev);

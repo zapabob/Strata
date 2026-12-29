@@ -29,6 +29,7 @@
 #include "glimmer_mxfp8_prefill.cuh"
 #include "glimmer_nvfp4_prefill.cuh"
 #include "glimmer_planner.hpp"
+#include "glimmer_pseudo_p2p.hpp"
 #include "glimmer_qsa_engram.cuh"
 #include "glimmer_prefill70.cuh"
 #include "glimmer_protocol.hpp"
@@ -1136,6 +1137,7 @@ struct DeviceWorkspace {
 
     // DFlash-2 tap & scratch buffers (only on draft / tail device when draft enabled)
     float* tap_stage = nullptr; // [max_t, H] staging on GPU0 for stall-free cross-device tap copies
+    float* taps_local = nullptr; // [5, kMaxSoloVerify, H] local GPU0 tap buffer for 2-GPU CUDA Graph capture
     bool tap_stage_busy = false;
     float* taps = nullptr;      // [max_t, 5 * H]
     float* df_ctx = nullptr;    // aliases Arena B
@@ -1557,6 +1559,9 @@ struct GlimmerEngine::Impl {
 
     // Dual-GPU synchronization & staging
     PinnedBuf<float> h_stage_res;
+    PinnedBuf<float> h_stage_taps;
+    pseudo_p2p::PseudoP2PChannel pseudo_p2p_;
+    bool use_pseudo_sli_tp2 = false;
     bool p2p_ok = false;
     CudaEventGuard ev_tap[2];
     CudaEventGuard ev_tap_done;
@@ -1576,6 +1581,15 @@ struct GlimmerEngine::Impl {
     uint8_t graph_raw_no_taps_state[kGraphWidthCount] = {};
     cudaGraphExec_t graph_raw_taps[kGraphWidthCount] = {};
     uint8_t graph_raw_taps_state[kGraphWidthCount] = {};
+    // Dual-GPU tail-device (GPU 1) per-width CUDA Graphs (paired with GPU 0 graphs above).
+    cudaGraphExec_t graph_dev1_greedy_no_taps[kGraphWidthCount] = {};
+    uint8_t graph_dev1_greedy_no_taps_state[kGraphWidthCount] = {};
+    cudaGraphExec_t graph_dev1_greedy_taps[kGraphWidthCount] = {};
+    uint8_t graph_dev1_greedy_taps_state[kGraphWidthCount] = {};
+    cudaGraphExec_t graph_dev1_raw_no_taps[kGraphWidthCount] = {};
+    uint8_t graph_dev1_raw_no_taps_state[kGraphWidthCount] = {};
+    cudaGraphExec_t graph_dev1_raw_taps[kGraphWidthCount] = {};
+    uint8_t graph_dev1_raw_taps_state[kGraphWidthCount] = {};
     cudaGraphExec_t graph_draft = nullptr;
     cudaGraph_t graph_draft_raw = nullptr;
     uint8_t graph_draft_state = 0;
@@ -1735,6 +1749,7 @@ struct GlimmerEngine::Impl {
                               cudaGraphExec_t& exec, uint8_t& state, Fn&& body,
                               cudaGraph_t* out_raw_graph = nullptr,
                               bool warmup_first = false) {
+        GLIMMER_CUDA_CHECK(cudaSetDevice(dev));
         if (state == 0 && warmup_first) {
             // Run 1 eager pass first so cuBLASLt heuristic caches & lazy modules initialize outside capture.
             state = 1;
@@ -1913,6 +1928,8 @@ struct GlimmerEngine::Impl {
             vram_cap_override_bytes = static_cast<uint64_t>(flags.vram_gib_cap * static_cast<double>(kGiB));
         }
 
+        bool any_sm86_probe = false;
+        bool any_sm_has_fp8_probe = false;
         for (int d = 0; d < opts.gpus; ++d) {
             GLIMMER_CUDA_CHECK(cudaSetDevice(d));
             cudaDeviceProp prop{};
@@ -1924,6 +1941,15 @@ struct GlimmerEngine::Impl {
                 preq.sm_minor = prop.minor;
                 preq.sm_count = prop.multiProcessorCount;
                 preq.is_uma = (prop.integrated != 0);
+            }
+            if (prop.major == 8 && prop.minor == 6) any_sm86_probe = true;
+            if (prop.major > 8 || (prop.major == 8 && prop.minor >= 9)) any_sm_has_fp8_probe = true;
+            int mem_clk_khz = 0;
+            int bus_bits = 0;
+            if (cudaDeviceGetAttribute(&mem_clk_khz, cudaDevAttrMemoryClockRate, d) == cudaSuccess &&
+                cudaDeviceGetAttribute(&bus_bits, cudaDevAttrGlobalMemoryBusWidth, d) == cudaSuccess &&
+                mem_clk_khz > 0 && bus_bits > 0) {
+                preq.mem_bw_gbs[d] = 2.0 * (static_cast<double>(mem_clk_khz) * 1e-6) * (static_cast<double>(bus_bits) / 8.0);
             }
             const uint64_t res_b = glimmer_vram_safety_reserve(static_cast<uint64_t>(total_b), prop.integrated != 0);
             uint64_t eff_total = std::min<uint64_t>(
@@ -1947,7 +1973,7 @@ struct GlimmerEngine::Impl {
             // Auto-ON on Pascal (sm_61) which lacks Tensor Cores; Volta (sm_70) uses 125-TFLOPS FP16 TC!
             enable_sm61_dp4a = (preq.sm_major == 6 && preq.sm_minor >= 1);
         }
-        if (preq.sm_major == 8 && preq.sm_minor == 6) {
+        if (any_sm86_probe) {
             if (flags.q4k_group_repack_override < 0) {
                 use_q4k_group_repack = true;
             }
@@ -2016,18 +2042,18 @@ struct GlimmerEngine::Impl {
             flags.suffix_prewarm = flags.muse_lookahead = opts.glimmer_lookahead == "muse";
         }
 
-        // FP8 / MXFP8 / NVFP4 tiled TC prefill policy (SM89/90/120/121).
-        const bool sm_has_fp8 = (preq.sm_major > 8) || (preq.sm_major == 8 && preq.sm_minor >= 9);
+        // FP8 / MXFP8 / NVFP4 tiled TC prefill policy (SM89/90/120/121, per-device in heterogeneous 2-GPU).
+        const bool sm_has_fp8 = any_sm_has_fp8_probe;
         if (opts.prefill_fp8 == 0) {
             use_fp8_prefill = false;
         } else if (opts.prefill_fp8 == 1) {
             use_fp8_prefill = sm_has_fp8;
         } else {
-            use_fp8_prefill = sm_has_fp8 && plan.tuning.supports_fp8_tc && !flags.bf16_prefill;
+            use_fp8_prefill = sm_has_fp8 && !flags.bf16_prefill;
         }
         // Ampere sm_86 (RTX 3090/3080): Per-Token Scaled FP16-16F (142 TFLOPS, Pos0KL < 0.0015) by default;
         // respects --no-fp8-prefill and GLIMMER_BF16_PREFILL=1 for bit-exact BF16+FP32 fallback.
-        use_sm86_fast_prefill = (preq.sm_major == 8 && preq.sm_minor == 6) &&
+        use_sm86_fast_prefill = any_sm86_probe &&
                                 (opts.prefill_fp8 != 0) && !flags.bf16_prefill;
         // GB10 (sm_121) on CUDA 12.8 cuBLASLt corrupts NVFP4 prefill while MXFP8 is 4.6x faster than BF16 and 100% bit-exact.
         // On discrete SM120a (both BwBig and BwSmall), NVFP4 beats MXFP8 by +43% to +55% across pp512..pp32768 on Q4_K & IQ3_XXS.
@@ -2057,9 +2083,41 @@ struct GlimmerEngine::Impl {
             }
         }
 
-        const int split_override = (opts.split_layer > 0)
-                                       ? opts.split_layer
-                                       : ((opts.gpus == 2) ? plan.split_layer : 0);
+        const int split_override_init = (opts.split_layer > 0)
+                                            ? opts.split_layer
+                                            : ((opts.gpus == 2) ? plan.split_layer : 0);
+        int split_override = split_override_init;
+
+        // Pseudo-SLI Asymmetric FFN TP2 (2-GPU simultaneous 1,208 GB/s FFN execution via Pseudo-P2P).
+        bool any_cpu_ffn_planned = false;
+        for (int l = 0; l < kGlimmerLayers; ++l) {
+            if (load_opts.cpu_ffn_groups[l] > 0) any_cpu_ffn_planned = true;
+        }
+        const char* env_sli = std::getenv("GLIMMER_PSEUDO_SLI");
+        const bool want_sli = (opts.gpus == 2 && parallel_slots == 1 && !any_cpu_ffn_planned &&
+                               opts.engram_corr.empty() &&
+                               (env_sli == nullptr || std::atoi(env_sli) != 0));
+        if (want_sli) {
+            // Weight SM86 slightly higher (+12%) to reflect sm86_tiled Q4_K effective bandwidth advantage over SM120.
+            const double raw_bw0 = (preq.mem_bw_gbs[0] > 1.0) ? preq.mem_bw_gbs[0] : 1.0;
+            const double raw_bw1 = (preq.mem_bw_gbs[1] > 1.0) ? preq.mem_bw_gbs[1] : 1.0;
+            const double bw0 = (preq.sm_major == 8 && preq.sm_minor == 6) ? (raw_bw0 * 1.15) : raw_bw0;
+            const double bw1 = raw_bw1;
+            int g0 = static_cast<int>(std::llround(static_cast<double>(kGlimmerFfnGroups) * (bw0 / (bw0 + bw1))));
+            if (const char* env_g0 = std::getenv("GLIMMER_PSEUDO_SLI_DEV0_GROUPS"); env_g0 && *env_g0) {
+                g0 = std::atoi(env_g0);
+            }
+            // Clamp dev0 FFN groups so GPU 0 stays comfortably within usable VRAM alongside ~24 Attention layers.
+            g0 = std::clamp(g0, 16, kGlimmerFfnGroups - 16);
+            load_opts.tp2_ffn_dev0_groups = g0;
+            use_pseudo_sli_tp2 = true;
+            if (opts.split_layer <= 0) {
+                split_override = 24;
+            }
+            std::fprintf(stderr,
+                         "[glimmer] pseudo_sli_tp2: enabled (FFN groups dev0=%d dev1=%d of %d, bw=%.0f/%.0f GB/s, attn_split=%d)\n",
+                         g0, kGlimmerFfnGroups - g0, kGlimmerFfnGroups, raw_bw0, raw_bw1, split_override);
+        }
 
         // 3. Load optional CPU vision encoder & image caches.
         if (opts.image_cache_mib > 0) {
@@ -2314,6 +2372,25 @@ struct GlimmerEngine::Impl {
             ev_stage_h2d[1].create(1, cudaEventDisableTiming);
             GLIMMER_CUDA_CHECK(cudaSetDevice(0));
             h_stage_res.alloc(static_cast<size_t>(kMaxChunk) * static_cast<size_t>(H));
+            if (model.df_cfg.enabled) {
+                h_stage_taps.alloc(5u * static_cast<size_t>(kMaxSoloVerify) * static_cast<size_t>(H));
+            }
+            const char* env_pp2p = std::getenv("GLIMMER_PSEUDO_P2P");
+            const bool want_pseudo_p2p = use_pseudo_sli_tp2 || (!p2p_ok && (env_pp2p == nullptr || std::atoi(env_pp2p) != 0));
+            if (want_pseudo_p2p) {
+                const char* env_fp32 = std::getenv("GLIMMER_PSEUDO_P2P_FP32");
+                const bool use_bf16 = !(env_fp32 != nullptr && std::atoi(env_fp32) != 0);
+                const size_t max_p2p_rows = static_cast<size_t>(std::max(kMaxChunk, kMaxSoloVerify));
+                if (pseudo_p2p_.init(max_p2p_rows * static_cast<size_t>(H),
+                                     5u * max_p2p_rows * static_cast<size_t>(H),
+                                     use_bf16)) {
+                    std::fprintf(stderr,
+                                 "[glimmer] pseudo_p2p: active (format=%s, mapped portable zero-copy + sys acquire/release)\n",
+                                 use_bf16 ? "bf16" : "fp32");
+                } else if (use_pseudo_sli_tp2) {
+                    throw std::runtime_error("Pseudo-SLI TP2 requires Pseudo-P2P mapped portable host memory");
+                }
+            }
         }
 
         // 9. Allocate per-device workspaces, 32 MiB double-buffered tile unpack pool, and KV caches.
@@ -2505,6 +2582,7 @@ struct GlimmerEngine::Impl {
 
             if (model.num_gpus == 2 && d != model.draft_device && model.df_cfg.enabled) {
                 w.tap_stage = w.alloc<float>(static_cast<size_t>(kMaxChunk) * static_cast<size_t>(H));
+                w.taps_local = w.alloc<float>(5u * static_cast<size_t>(std::max(kMaxChunk, kMaxSoloVerify)) * static_cast<size_t>(H));
             }
 
             // Shared activation quant buffer (Q8_1 / FP16 / BF16 / FP8 / NVFP4 / MXFP8)
@@ -3072,6 +3150,16 @@ struct GlimmerEngine::Impl {
             if (graph_raw_no_taps[i])    { cudaGraphExecDestroy(graph_raw_no_taps[i]);    graph_raw_no_taps[i] = nullptr; }
             if (graph_raw_taps[i])       { cudaGraphExecDestroy(graph_raw_taps[i]);       graph_raw_taps[i] = nullptr; }
         }
+        if (model.num_gpus == 2) {
+            cudaSetDevice(1);
+            for (int i = 0; i < kGraphWidthCount; ++i) {
+                if (graph_dev1_greedy_no_taps[i]) { cudaGraphExecDestroy(graph_dev1_greedy_no_taps[i]); graph_dev1_greedy_no_taps[i] = nullptr; }
+                if (graph_dev1_greedy_taps[i])    { cudaGraphExecDestroy(graph_dev1_greedy_taps[i]);    graph_dev1_greedy_taps[i] = nullptr; }
+                if (graph_dev1_raw_no_taps[i])    { cudaGraphExecDestroy(graph_dev1_raw_no_taps[i]);    graph_dev1_raw_no_taps[i] = nullptr; }
+                if (graph_dev1_raw_taps[i])       { cudaGraphExecDestroy(graph_dev1_raw_taps[i]);       graph_dev1_raw_taps[i] = nullptr; }
+            }
+            cudaSetDevice(0);
+        }
         for (int i = 0; i < kBatchBucketCount; ++i) {
             if (graph_batch_greedy[i]) { cudaGraphExecDestroy(graph_batch_greedy[i]); graph_batch_greedy[i] = nullptr; }
             if (graph_batch_raw[i])    { cudaGraphExecDestroy(graph_batch_raw[i]);    graph_batch_raw[i] = nullptr; }
@@ -3112,6 +3200,7 @@ struct GlimmerEngine::Impl {
         ev_stage_h2d[1].reset();
         stage_h2d_dev = -1;
         stage_h2d_pending = false;
+        pseudo_p2p_.release();
         if (emb_table_registered && !model.tok_embd.data.empty()) {
             cudaHostUnregister(const_cast<uint8_t*>(model.tok_embd.data.data()));
             emb_table_registered = false;
@@ -3202,6 +3291,11 @@ struct GlimmerEngine::Impl {
             repack_one(lw.wffn_gate);
             repack_one(lw.wffn_up);
             repack_one(lw.wffn_down);
+            if (lw.tp2_ffn) {
+                repack_one(lw.peer_wffn_gate);
+                repack_one(lw.peer_wffn_up);
+                repack_one(lw.peer_wffn_down);
+            }
         }
         repack_one(model.output_weight);
         if (model.output_weight_draft.d_ptr == old_out_ptr && !model.output_weight_draft.owns_mem &&
@@ -3305,6 +3399,11 @@ struct GlimmerEngine::Impl {
             repack_one(lw.wffn_gate);
             repack_one(lw.wffn_up);
             repack_one(lw.wffn_down);
+            if (lw.tp2_ffn) {
+                repack_one(lw.peer_wffn_gate);
+                repack_one(lw.peer_wffn_up);
+                repack_one(lw.peer_wffn_down);
+            }
         }
         // Keep output_weight raw if BitplaneHead Stage 2 reads raw GGUF blocks from it.
         if (!use_bitplane_head) {
@@ -3364,6 +3463,20 @@ struct GlimmerEngine::Impl {
             graph_greedy_taps_state[i] = 0;
             graph_raw_no_taps_state[i] = 0;
             graph_raw_taps_state[i] = 0;
+        }
+        if (model.num_gpus == 2) {
+            cudaSetDevice(1);
+            for (int i = 0; i < kGraphWidthCount; ++i) {
+                if (graph_dev1_greedy_no_taps[i]) { cudaGraphExecDestroy(graph_dev1_greedy_no_taps[i]); graph_dev1_greedy_no_taps[i] = nullptr; }
+                if (graph_dev1_greedy_taps[i])    { cudaGraphExecDestroy(graph_dev1_greedy_taps[i]);    graph_dev1_greedy_taps[i] = nullptr; }
+                if (graph_dev1_raw_no_taps[i])    { cudaGraphExecDestroy(graph_dev1_raw_no_taps[i]);    graph_dev1_raw_no_taps[i] = nullptr; }
+                if (graph_dev1_raw_taps[i])       { cudaGraphExecDestroy(graph_dev1_raw_taps[i]);       graph_dev1_raw_taps[i] = nullptr; }
+                graph_dev1_greedy_no_taps_state[i] = 0;
+                graph_dev1_greedy_taps_state[i] = 0;
+                graph_dev1_raw_no_taps_state[i] = 0;
+                graph_dev1_raw_taps_state[i] = 0;
+            }
+            cudaSetDevice(0);
         }
         for (int i = 0; i < kBatchBucketCount; ++i) {
             if (graph_batch_greedy[i]) { cudaGraphExecDestroy(graph_batch_greedy[i]); graph_batch_greedy[i] = nullptr; }
@@ -3461,9 +3574,10 @@ struct GlimmerEngine::Impl {
             if (!m.d_ptr || !m.owns_mem || m.packed || m.d_repack != nullptr) return;
             const int mode = r4::repack_mode_for_qtype(m.qtype);
             if (mode < 0) return;
-            // On SM80+, IQ3_S (3.44 bpw) and IQ3_XXS (3.06 bpw) already saturate native TC kernels (511-692 GB/s);
-            // repacking only ultra-low-bit IQ1_M/IQ1_S/IQ2_XXS/IQ2_XS/IQ2_S yields +25%..+81% wins and saves 2.5-4 GiB VRAM.
-            if (ws[0].sm_major >= 8 && !(ws[0].sm_major == 8 && ws[0].sm_minor == 6) && (mode == r4::R4_IQ3S_32 || mode == r4::R4_IQ3XXS_32)) return;
+            // On SM80+ (excluding SM86 where R4Tiled wins), IQ3_S and IQ3_XXS already saturate native TC kernels;
+            // check per-device m.device so heterogeneous (sm_86 + sm_120) systems apply each card's optimal policy.
+            const auto& mw = ws[m.device];
+            if (mw.sm_major >= 8 && !(mw.sm_major == 8 && mw.sm_minor == 6) && (mode == r4::R4_IQ3S_32 || mode == r4::R4_IQ3XXS_32)) return;
             if (m.n_in <= 0 || m.n_out <= 0 || (m.n_in & 255) != 0) return;
             const size_t rb = r4::repack_r4_bytes(m.n_in, m.n_out);
             if (rb == 0) return;
@@ -3476,6 +3590,11 @@ struct GlimmerEngine::Impl {
             add_cand(lw.wffn_gate, l, 0, 40);
             add_cand(lw.wffn_up,   l, 1, 40);
             add_cand(lw.wffn_down, l, 2, 30);
+            if (lw.tp2_ffn) {
+                add_cand(lw.peer_wffn_gate, l, 0, 40);
+                add_cand(lw.peer_wffn_up,   l, 1, 40);
+                add_cand(lw.peer_wffn_down, l, 2, 30);
+            }
             add_cand(lw.wq,        l, 3, 20);
             add_cand(lw.wgate,     l, 4, 20);
             add_cand(lw.wo,        l, 5, 10);
@@ -5039,7 +5158,20 @@ struct GlimmerEngine::Impl {
         const int H = cfg.n_embd;
 
         if (!lw.host_ffn.active()) {
-            run_gpu_ffn_slice(w, l, lw, T, cfg.n_ff, is_batched_decode);
+            if (lw.tp2_ffn && pseudo_p2p_.active) {
+                const bool peer_wants_q8 = (T <= kMaxSoloVerify) && w.q8_1_valid &&
+                                           will_use_q8_1_proj(ws[lw.tp2_peer_dev], lw.peer_wffn_gate, T, false);
+                if (peer_wants_q8) {
+                    const int q8_bytes = T * (H / 32) * 36;
+                    pseudo_p2p_.enqueue_tp_q8_bcast_send(w.dev, static_cast<const uint8_t*>(w.q8_1), q8_bytes, w.stream);
+                } else {
+                    pseudo_p2p_.enqueue_tp_bcast_send(w.dev, w.x_norm, T * H, w.stream);
+                }
+                run_gpu_ffn_slice(w, l, lw, T, lw.tp2_owner_ff, is_batched_decode);
+                pseudo_p2p_.enqueue_tp_reduce_recv_add(w.dev, w.branch, T * H, w.stream);
+            } else {
+                run_gpu_ffn_slice(w, l, lw, T, cfg.n_ff, is_batched_decode);
+            }
             if (emit_next_q8) {
                 kernels::launch_residual_rmsnorm_q8_1(
                     w.res, w.branch, lw.post_ffw_norm.d_ptr, next_w, w.x_norm,
@@ -5755,35 +5887,177 @@ struct GlimmerEngine::Impl {
 
     // ---- Solo Forward Pass ----
 
-    void forward_target_body(int T, LogitMode logit_mode, bool capture_taps) {
+    void run_tp2_peer_ffn_layer(int peer_dev, int l, int T) {
+        const auto& lw = model.layers[l];
+        if (!lw.tp2_ffn || lw.tp2_peer_dev != peer_dev) return;
+        auto& pw = ws[peer_dev];
+        GLIMMER_CUDA_CHECK(cudaSetDevice(peer_dev));
+        const int H = model.cfg.n_embd;
+        const bool owner_sends_q8 = (T <= kMaxSoloVerify) &&
+                                    will_use_q8_1_proj(ws[lw.device], lw.wffn_gate, T, false) &&
+                                    will_use_q8_1_proj(pw, lw.peer_wffn_gate, T, false);
+        if (owner_sends_q8) {
+            const int q8_bytes = T * (H / 32) * 36;
+            pseudo_p2p_.enqueue_tp_q8_bcast_recv(peer_dev, static_cast<uint8_t*>(pw.q8_1), q8_bytes, pw.stream);
+            pw.q8_1_valid = true;
+            pw.x_f16_fmt = ActBufFormat::Invalid;
+        } else {
+            pseudo_p2p_.enqueue_tp_bcast_recv(peer_dev, pw.x_norm, T * H, pw.stream);
+            pw.q8_1_valid = false;
+            pw.x_f16_fmt = ActBufFormat::Invalid;
+        }
+        GlimmerLayerWeights peer_view{};
+        peer_view.device = peer_dev;
+        peer_view.wffn_gate = lw.peer_wffn_gate;
+        peer_view.wffn_up   = lw.peer_wffn_up;
+        peer_view.wffn_down = lw.peer_wffn_down;
+        run_gpu_ffn_slice(pw, l, peer_view, T, lw.tp2_peer_ff, /*is_batched_decode=*/false);
+        pseudo_p2p_.enqueue_tp_reduce_send(peer_dev, pw.branch, T * H, pw.stream);
+    }
+
+    template <typename Fn>
+    bool capture_graph_only(int dev, cudaStream_t stream,
+                            cudaGraphExec_t& exec, uint8_t& state, Fn&& body) {
+        GLIMMER_CUDA_CHECK(cudaSetDevice(dev));
+        if (exec != nullptr) return true;
+        if (state >= 2) return false;
+        state = 2;
+        cudaGraph_t g = nullptr;
+        if (cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal) == cudaSuccess) {
+            try {
+                body();
+            } catch (...) {
+                cudaStreamEndCapture(stream, &g);
+                if (g) cudaGraphDestroy(g);
+                throw;
+            }
+            if (cudaStreamEndCapture(stream, &g) == cudaSuccess && g) {
+                const cudaError_t inst_err = cudaGraphInstantiate(&exec, g, nullptr, nullptr, 0);
+                if (inst_err != cudaSuccess) {
+                    (void)cudaGetLastError();
+                    cudaGraphDestroy(g);
+                    exec = nullptr;
+                } else if (exec) {
+                    const cudaError_t up_err = cudaGraphUpload(exec, stream);
+                    if (up_err != cudaSuccess) {
+                        (void)cudaGetLastError();
+                        cudaGraphExecDestroy(exec);
+                        exec = nullptr;
+                    }
+                    cudaGraphDestroy(g);
+                }
+            } else {
+                (void)cudaGetLastError();
+                if (g) cudaGraphDestroy(g);
+            }
+        } else {
+            (void)cudaGetLastError();
+        }
+        return exec != nullptr;
+    }
+
+    void transfer_split_dev0_to_dev1(int T, bool capture_taps) {
         const auto& cfg = model.cfg;
+        const int H = cfg.n_embd;
+        const size_t res_bytes = static_cast<size_t>(T) * static_cast<size_t>(H) * sizeof(float);
+        int n_taps_dev0 = 0;
+        if (capture_taps && model.df_cfg.enabled && model.draft_device == 1 && ws[0].taps_local != nullptr) {
+            for (int tl : model.df_cfg.target_layers) {
+                if (tl <= model.split_layer) ++n_taps_dev0;
+            }
+        }
+        GLIMMER_CUDA_CHECK(cudaSetDevice(0));
+        if (p2p_ok) {
+            GLIMMER_CUDA_CHECK(cudaMemcpyPeerAsync(ws[1].res, 1, ws[0].res, 0, res_bytes, ws[0].stream));
+            for (int ti = 0; ti < n_taps_dev0; ++ti) {
+                GLIMMER_CUDA_CHECK(cudaMemcpy2DAsync(
+                    ws[1].taps + static_cast<size_t>(ti) * static_cast<size_t>(H),
+                    5ULL * static_cast<size_t>(H) * sizeof(float),
+                    ws[0].taps_local + static_cast<size_t>(ti) * static_cast<size_t>(T) * static_cast<size_t>(H),
+                    static_cast<size_t>(H) * sizeof(float),
+                    static_cast<size_t>(H) * sizeof(float), static_cast<size_t>(T),
+                    cudaMemcpyDefault, ws[0].stream));
+            }
+            GLIMMER_CUDA_CHECK(cudaEventRecord(ev_tap[0].get(), ws[0].stream));
+            GLIMMER_CUDA_CHECK(cudaSetDevice(1));
+            GLIMMER_CUDA_CHECK(cudaStreamWaitEvent(ws[1].stream, ev_tap[0].get(), 0));
+        } else {
+            if (stage_h2d_pending) {
+                GLIMMER_CUDA_CHECK(cudaStreamWaitEvent(ws[0].stream, ev_stage_h2d[stage_h2d_dev].get(), 0));
+                stage_h2d_pending = false;
+            }
+            GLIMMER_CUDA_CHECK(cudaMemcpyAsync(h_stage_res.get(), ws[0].res, res_bytes,
+                                               cudaMemcpyDeviceToHost, ws[0].stream));
+            if (n_taps_dev0 > 0) {
+                const size_t taps_bytes = static_cast<size_t>(n_taps_dev0) * res_bytes;
+                GLIMMER_CUDA_CHECK(cudaMemcpyAsync(h_stage_taps.get(), ws[0].taps_local, taps_bytes,
+                                                   cudaMemcpyDeviceToHost, ws[0].stream));
+            }
+            GLIMMER_CUDA_CHECK(cudaEventRecord(ev_tap[0].get(), ws[0].stream));
+            GLIMMER_CUDA_CHECK(cudaSetDevice(1));
+            GLIMMER_CUDA_CHECK(cudaStreamWaitEvent(ws[1].stream, ev_tap[0].get(), 0));
+            try {
+                GLIMMER_CUDA_CHECK(cudaMemcpyAsync(ws[1].res, h_stage_res.get(), res_bytes,
+                                                   cudaMemcpyHostToDevice, ws[1].stream));
+                for (int ti = 0; ti < n_taps_dev0; ++ti) {
+                    GLIMMER_CUDA_CHECK(cudaMemcpy2DAsync(
+                        ws[1].taps + static_cast<size_t>(ti) * static_cast<size_t>(H),
+                        5ULL * static_cast<size_t>(H) * sizeof(float),
+                        h_stage_taps.get() + static_cast<size_t>(ti) * static_cast<size_t>(T) * static_cast<size_t>(H),
+                        static_cast<size_t>(H) * sizeof(float),
+                        static_cast<size_t>(H) * sizeof(float), static_cast<size_t>(T),
+                        cudaMemcpyHostToDevice, ws[1].stream));
+                }
+                GLIMMER_CUDA_CHECK(cudaEventRecord(ev_stage_h2d[1].get(), ws[1].stream));
+                stage_h2d_dev = 1;
+                stage_h2d_pending = true;
+            } catch (...) {
+                (void)cudaSetDevice(1);
+                (void)cudaStreamSynchronize(ws[1].stream);
+                stage_h2d_pending = false;
+                throw;
+            }
+        }
+    }
+
+    void forward_target_body(int T, LogitMode logit_mode, bool capture_taps,
+                             int layer_begin = 0, int layer_end = -1, bool local_taps_dev0 = false) {
+        const auto& cfg = model.cfg;
+        if (layer_end < 0) layer_end = cfg.n_layers;
         const int H = cfg.n_embd;
         const int q_dim = cfg.n_head * cfg.head_dim;
         const int kv_dim = cfg.n_kv * cfg.head_dim;
         const float attn_scale = 1.0f / std::sqrt(static_cast<float>(cfg.head_dim));
         const bool compute_logits = (logit_mode != LogitMode::None);
 
-        GLIMMER_CUDA_CHECK(cudaSetDevice(0));
-        if (will_use_q8_1_proj(ws[0], model.layers[0].wq, T, false)) {
+        const int start_dev = model.layers[layer_begin].device;
+        auto& sw = ws[start_dev];
+        GLIMMER_CUDA_CHECK(cudaSetDevice(start_dev));
+        if (will_use_q8_1_proj(sw, model.layers[layer_begin].wq, T, false)) {
             kernels::launch_rmsnorm_q8_1(
-                ws[0].res, model.layers[0].attn_norm.d_ptr, ws[0].x_norm,
-                reinterpret_cast<kernels::Q81BlockRaw*>(ws[0].q8_1), T, H, cfg.rms_eps, ws[0].stream);
-            ws[0].q8_1_valid = true;
-            ws[0].x_f16_fmt = ActBufFormat::Invalid;
+                sw.res, model.layers[layer_begin].attn_norm.d_ptr, sw.x_norm,
+                reinterpret_cast<kernels::Q81BlockRaw*>(sw.q8_1), T, H, cfg.rms_eps, sw.stream);
+            sw.q8_1_valid = true;
+            sw.x_f16_fmt = ActBufFormat::Invalid;
         } else {
             kernels::launch_rmsnorm(
-                ws[0].res, model.layers[0].attn_norm.d_ptr, ws[0].x_norm, T, H, cfg.rms_eps, ws[0].stream);
-            ws[0].q8_1_valid = false;
-            ws[0].x_f16_fmt = ActBufFormat::Invalid;
+                sw.res, model.layers[layer_begin].attn_norm.d_ptr, sw.x_norm, T, H, cfg.rms_eps, sw.stream);
+            sw.q8_1_valid = false;
+            sw.x_f16_fmt = ActBufFormat::Invalid;
         }
 
         int tap_idx = 0;
-        for (int l = 0; l < cfg.n_layers; ++l) {
+        if (capture_taps && model.df_cfg.enabled && layer_begin > 0) {
+            for (int tl : model.df_cfg.target_layers) {
+                if (tl <= layer_begin) ++tap_idx;
+            }
+        }
+        for (int l = layer_begin; l < layer_end; ++l) {
             const auto& lw = model.layers[l];
             const int d = lw.device;
             auto& w = ws[d];
 
-            if (model.num_gpus == 2 && l == model.split_layer) {
+            if (model.num_gpus == 2 && l == model.split_layer && layer_begin == 0) {
                 const size_t bytes = static_cast<size_t>(T) * static_cast<size_t>(H) * sizeof(float);
                 GLIMMER_CUDA_CHECK(cudaSetDevice(0));
                 if (stage_h2d_pending) {
@@ -6118,6 +6392,11 @@ struct GlimmerEngine::Impl {
                         w.res, static_cast<size_t>(H) * sizeof(float),
                         static_cast<size_t>(H) * sizeof(float), static_cast<size_t>(T),
                         cudaMemcpyDeviceToDevice, w.stream));
+                } else if (local_taps_dev0 && w.taps_local != nullptr) {
+                    GLIMMER_CUDA_CHECK(cudaMemcpyAsync(
+                        w.taps_local + static_cast<size_t>(tap_idx) * static_cast<size_t>(T) * static_cast<size_t>(H),
+                        w.res, static_cast<size_t>(T) * static_cast<size_t>(H) * sizeof(float),
+                        cudaMemcpyDeviceToDevice, w.stream));
                 } else if (tap_pinned) {
                     // Async pinned-host bounce using cross-device stream events (zero host CPU sync stalls!).
                     const size_t t_bytes = static_cast<size_t>(T) * static_cast<size_t>(H) * sizeof(float);
@@ -6172,7 +6451,7 @@ struct GlimmerEngine::Impl {
             }
         }
 
-        if (compute_logits) {
+        if (compute_logits && layer_end == cfg.n_layers) {
             const int td = model.num_gpus - 1;
             GLIMMER_CUDA_CHECK(cudaSetDevice(td));
             emit_target_logits(ws[td], T, logit_mode, /*is_batched_decode=*/false);
@@ -6203,7 +6482,92 @@ struct GlimmerEngine::Impl {
                                            static_cast<size_t>(T) * static_cast<size_t>(H) * sizeof(float),
                                            cudaMemcpyHostToDevice, ws[0].stream));
         note_target_kv_write(pos0, T);
+        if (model.num_gpus == 2 && use_pseudo_sli_tp2) {
+            forward_target_tp2_eager(T, logit_mode, capture_taps, /*gpu_emb=*/false);
+            return;
+        }
         forward_target_body(T, logit_mode, capture_taps);
+    }
+
+    int tp2_dev1_ffn_end(LogitMode logit_mode, bool capture_taps) const noexcept {
+        const auto& cfg = model.cfg;
+        const bool compute_logits = (logit_mode != LogitMode::None);
+        bool last_is_tap = false;
+        if (capture_taps && model.df_cfg.enabled) {
+            for (int tl : model.df_cfg.target_layers) {
+                if (tl == cfg.n_layers) last_is_tap = true;
+            }
+        }
+        return (!compute_logits && !last_is_tap) ? (cfg.n_layers - 1) : cfg.n_layers;
+    }
+
+    template <typename Fn0, typename Fn1>
+    void run_dual_gpu_concurrent(Fn0&& fn0, Fn1&& fn1) {
+        std::exception_ptr ep0;
+        std::thread t0([&]() {
+            try {
+                GLIMMER_CUDA_CHECK(cudaSetDevice(0));
+                fn0();
+                (void)cudaStreamQuery(ws[0].stream);
+            } catch (...) {
+                ep0 = std::current_exception();
+            }
+        });
+        std::exception_ptr ep1;
+        try {
+            GLIMMER_CUDA_CHECK(cudaSetDevice(1));
+            fn1();
+            (void)cudaStreamQuery(ws[1].stream);
+        } catch (...) {
+            ep1 = std::current_exception();
+        }
+        t0.join();
+        if (ep0) std::rethrow_exception(ep0);
+        if (ep1) std::rethrow_exception(ep1);
+    }
+
+    void forward_target_tp2_eager(int T, LogitMode logit_mode, bool capture_taps, bool gpu_emb) {
+        const int dev1_ffn_end = tp2_dev1_ffn_end(logit_mode, capture_taps);
+        const bool use_pp2p_split = pseudo_p2p_.active && T <= std::max(kMaxChunk, kMaxSoloVerify) &&
+                                    (!capture_taps || !model.df_cfg.enabled ||
+                                     (model.draft_device == 1 && ws[0].taps_local != nullptr));
+        int n_taps_dev0 = 0;
+        if (use_pp2p_split && capture_taps && model.df_cfg.enabled && model.draft_device == 1) {
+            for (int tl : model.df_cfg.target_layers) {
+                if (tl <= model.split_layer) ++n_taps_dev0;
+            }
+        }
+        // Phase 1: layers [0 .. split_layer) — GPU 0 owns Attention+FFN_0, GPU 1 runs TP2 peer FFN_1 concurrently.
+        run_dual_gpu_concurrent(
+            [&]() {
+                if (gpu_emb) gather_embed_gpu(ws[0], ws[0].d_tok_ids, ws[0].res, T, /*rms_norm=*/true);
+                forward_target_body(T, logit_mode, capture_taps, 0, model.split_layer, /*local_taps_dev0=*/use_pp2p_split);
+                if (use_pp2p_split) {
+                    pseudo_p2p_.enqueue_dev0_send(ws[0].res, ws[0].taps_local, T, model.cfg.n_embd, n_taps_dev0, ws[0].stream);
+                }
+            },
+            [&]() {
+                for (int l = 0; l < model.split_layer; ++l) {
+                    run_tp2_peer_ffn_layer(1, l, T);
+                }
+                if (use_pp2p_split) {
+                    pseudo_p2p_.enqueue_dev1_recv(ws[1].res, ws[1].taps, T, model.cfg.n_embd, n_taps_dev0, ws[1].stream);
+                }
+            });
+        if (!use_pp2p_split) {
+            // Large prefill chunk (T > kMaxSoloVerify): transfer res via standard pinned DMA before Phase 2.
+            transfer_split_dev0_to_dev1(T, capture_taps && ws[0].taps_local != nullptr && T <= kMaxSoloVerify);
+        }
+        // Phase 2: layers [split_layer .. n_layers) — GPU 1 owns Attention+FFN_1+Head, GPU 0 runs TP2 peer FFN_0 concurrently.
+        run_dual_gpu_concurrent(
+            [&]() {
+                for (int l = model.split_layer; l < dev1_ffn_end; ++l) {
+                    run_tp2_peer_ffn_layer(0, l, T);
+                }
+            },
+            [&]() {
+                forward_target_body(T, logit_mode, capture_taps, model.split_layer, model.cfg.n_layers, /*local_taps_dev0=*/false);
+            });
     }
 
     void forward_target(const int32_t* token_ids, int T, int pos0,
@@ -6221,12 +6585,15 @@ struct GlimmerEngine::Impl {
         }
         cur_pos0 = pos0;
         const int H = model.cfg.n_embd;
-        const bool gpu_emb = can_gpu_embed() && model.num_gpus == 1 && T <= std::max(kMaxChunk, kMaxSoloVerify);
+        const bool gpu_emb = can_gpu_embed() && T <= std::max(kMaxChunk, kMaxSoloVerify);
         if (gpu_emb) {
             wait_h_tok();
             std::memcpy(h_tok_ids.get(), token_ids, static_cast<size_t>(T) * sizeof(int32_t));
+            for (int d = 0; d < model.num_gpus; ++d) {
+                GLIMMER_CUDA_CHECK(cudaSetDevice(d));
+                kernels::k_set_int<<<1, 1, 0, ws[d].stream>>>(ws[d].d_pos, pos0);
+            }
             GLIMMER_CUDA_CHECK(cudaSetDevice(0));
-            kernels::k_set_int<<<1, 1, 0, ws[0].stream>>>(ws[0].d_pos, pos0);
             GLIMMER_CUDA_CHECK(cudaMemcpyAsync(ws[0].d_tok_ids, h_tok_ids.get(),
                                                static_cast<size_t>(T) * sizeof(int32_t),
                                                cudaMemcpyHostToDevice, ws[0].stream));
@@ -6269,9 +6636,9 @@ struct GlimmerEngine::Impl {
             forward_target_body(T, logit_mode, capture_taps);
         };
 
-        // Per-width CUDA Graphs for W in {1, 2, 4, 8, 16, 32, 64} (single GPU, no CPU FFN split, not profiling).
+        // Per-width CUDA Graphs for W in {1, 2, 4, 8, 16, 32, 64} (1-GPU monolithic or 2-GPU per-device split).
         const int gidx = width_to_graph_idx(T);
-        if (!prof_ops_active && !has_cpu_ffn && model.num_gpus == 1 && gidx >= 0 &&
+        if (!prof_ops_active && !has_cpu_ffn && gidx >= 0 &&
             !engram_corr_.valid() && !qsa_indexer_.valid()) {
             const bool is_greedy_mode =
                 (T == 1 && logit_mode == LogitMode::LastGreedyArgmax) ||
@@ -6280,20 +6647,105 @@ struct GlimmerEngine::Impl {
                 (T == 1 && logit_mode == LogitMode::LastRaw) ||
                 (T > 1  && logit_mode == LogitMode::AllRaw);
             const bool warm_lt = (T >= 16) || elastic;
-            if (is_greedy_mode) {
-                cudaGraphExec_t& g_exec = capture_taps ? graph_greedy_taps[gidx] : graph_greedy_no_taps[gidx];
-                uint8_t& g_state = capture_taps ? graph_greedy_taps_state[gidx] : graph_greedy_no_taps_state[gidx];
-                cudaGraph_t* raw_out = (capture_taps && T == kMaxDraft) ? &graph_verify16_raw : nullptr;
-                if (run_or_capture_graph(0, ws[0].stream, g_exec, g_state, run_target, raw_out, warm_lt)) {
+            if (model.num_gpus == 1) {
+                if (is_greedy_mode) {
+                    cudaGraphExec_t& g_exec = capture_taps ? graph_greedy_taps[gidx] : graph_greedy_no_taps[gidx];
+                    uint8_t& g_state = capture_taps ? graph_greedy_taps_state[gidx] : graph_greedy_no_taps_state[gidx];
+                    cudaGraph_t* raw_out = (capture_taps && T == kMaxDraft) ? &graph_verify16_raw : nullptr;
+                    if (run_or_capture_graph(0, ws[0].stream, g_exec, g_state, run_target, raw_out, warm_lt)) {
+                        return;
+                    }
+                } else if (is_raw_mode) {
+                    cudaGraphExec_t& g_exec = capture_taps ? graph_raw_taps[gidx] : graph_raw_no_taps[gidx];
+                    uint8_t& g_state = capture_taps ? graph_raw_taps_state[gidx] : graph_raw_no_taps_state[gidx];
+                    if (run_or_capture_graph(0, ws[0].stream, g_exec, g_state, run_target, nullptr, warm_lt)) {
+                        return;
+                    }
+                }
+            } else if (model.num_gpus == 2 && (is_greedy_mode || is_raw_mode) &&
+                       (!capture_taps || !model.df_cfg.enabled ||
+                        (model.draft_device == 1 && ws[0].taps_local != nullptr))) {
+                const bool use_pp2p = pseudo_p2p_.active && T <= kMaxSoloVerify;
+                const int dev1_ffn_end = tp2_dev1_ffn_end(logit_mode, capture_taps);
+                int n_taps_dev0 = 0;
+                if (use_pp2p && capture_taps && model.df_cfg.enabled && model.draft_device == 1) {
+                    for (int tl : model.df_cfg.target_layers) {
+                        if (tl <= model.split_layer) ++n_taps_dev0;
+                    }
+                }
+                auto run_dev0 = [&]() {
+                    if (gpu_emb) {
+                        gather_embed_gpu(ws[0], ws[0].d_tok_ids, ws[0].res, T, /*rms_norm=*/true);
+                    }
+                    forward_target_body(T, logit_mode, capture_taps, 0, model.split_layer, /*local_taps_dev0=*/true);
+                    if (use_pp2p) {
+                        pseudo_p2p_.enqueue_dev0_send(ws[0].res, ws[0].taps_local, T, model.cfg.n_embd, n_taps_dev0, ws[0].stream);
+                    }
+                    if (use_pseudo_sli_tp2) {
+                        for (int l = model.split_layer; l < dev1_ffn_end; ++l) {
+                            run_tp2_peer_ffn_layer(0, l, T);
+                        }
+                    }
+                };
+                auto run_dev1 = [&]() {
+                    if (use_pseudo_sli_tp2) {
+                        for (int l = 0; l < model.split_layer; ++l) {
+                            run_tp2_peer_ffn_layer(1, l, T);
+                        }
+                    }
+                    if (use_pp2p) {
+                        pseudo_p2p_.enqueue_dev1_recv(ws[1].res, ws[1].taps, T, model.cfg.n_embd, n_taps_dev0, ws[1].stream);
+                    }
+                    forward_target_body(T, logit_mode, capture_taps, model.split_layer, model.cfg.n_layers, /*local_taps_dev0=*/false);
+                };
+                cudaGraphExec_t& g0_exec = is_greedy_mode
+                    ? (capture_taps ? graph_greedy_taps[gidx] : graph_greedy_no_taps[gidx])
+                    : (capture_taps ? graph_raw_taps[gidx]    : graph_raw_no_taps[gidx]);
+                uint8_t& g0_state = is_greedy_mode
+                    ? (capture_taps ? graph_greedy_taps_state[gidx] : graph_greedy_no_taps_state[gidx])
+                    : (capture_taps ? graph_raw_taps_state[gidx]    : graph_raw_no_taps_state[gidx]);
+                cudaGraphExec_t& g1_exec = is_greedy_mode
+                    ? (capture_taps ? graph_dev1_greedy_taps[gidx] : graph_dev1_greedy_no_taps[gidx])
+                    : (capture_taps ? graph_dev1_raw_taps[gidx]    : graph_dev1_raw_no_taps[gidx]);
+                uint8_t& g1_state = is_greedy_mode
+                    ? (capture_taps ? graph_dev1_greedy_taps_state[gidx] : graph_dev1_greedy_no_taps_state[gidx])
+                    : (capture_taps ? graph_dev1_raw_taps_state[gidx]    : graph_dev1_raw_no_taps_state[gidx]);
+
+                if (use_pp2p) {
+                    if (g0_state == 0 && warm_lt) {
+                        g0_state = 1;
+                        g1_state = 1;
+                        run_dual_gpu_concurrent(run_dev0, run_dev1);
+                        return;
+                    }
+                    // Capture BOTH graphs BEFORE launching EITHER so cross-GPU Pseudo-P2P/SLI signals cannot deadlock!
+                    const bool ok0 = capture_graph_only(0, ws[0].stream, g0_exec, g0_state, run_dev0);
+                    const bool ok1 = capture_graph_only(1, ws[1].stream, g1_exec, g1_state, run_dev1);
+                    if (ok0 && ok1) {
+                        GLIMMER_CUDA_CHECK(cudaSetDevice(0));
+                        GLIMMER_CUDA_CHECK(cudaGraphLaunch(g0_exec, ws[0].stream));
+                        (void)cudaStreamQuery(ws[0].stream); // Immediate WDDM KMD flush!
+                        GLIMMER_CUDA_CHECK(cudaSetDevice(1));
+                        GLIMMER_CUDA_CHECK(cudaGraphLaunch(g1_exec, ws[1].stream));
+                        (void)cudaStreamQuery(ws[1].stream); // Immediate WDDM KMD flush!
+                        return;
+                    }
+                    run_dual_gpu_concurrent(run_dev0, run_dev1);
                     return;
                 }
-            } else if (is_raw_mode) {
-                cudaGraphExec_t& g_exec = capture_taps ? graph_raw_taps[gidx] : graph_raw_no_taps[gidx];
-                uint8_t& g_state = capture_taps ? graph_raw_taps_state[gidx] : graph_raw_no_taps_state[gidx];
-                if (run_or_capture_graph(0, ws[0].stream, g_exec, g_state, run_target, nullptr, warm_lt)) {
-                    return;
+                if (!run_or_capture_graph(0, ws[0].stream, g0_exec, g0_state, run_dev0, nullptr, warm_lt)) {
+                    run_dev0();
                 }
+                transfer_split_dev0_to_dev1(T, capture_taps);
+                if (!run_or_capture_graph(1, ws[1].stream, g1_exec, g1_state, run_dev1, nullptr, warm_lt)) {
+                    run_dev1();
+                }
+                return;
             }
+        }
+        if (model.num_gpus == 2 && use_pseudo_sli_tp2) {
+            forward_target_tp2_eager(T, logit_mode, capture_taps, gpu_emb);
+            return;
         }
         run_target();
     }
@@ -9110,8 +9562,8 @@ std::vector<int32_t> GlimmerEngine::generate_with_prefix_cache(
             const double t2 = prof ? now_sec() : 0.0;
             const int commit_n = accepted + 1;
             if (W == Impl::kMaxDraft && commit_n <= Impl::kMaxDraft &&
-                impl_->model.num_gpus == 1 && !impl_->prof_ops_active && !impl_->has_cpu_ffn &&
-                ada_sm89::is_ada_sm89(impl_->ws[0].sm_major, impl_->ws[0].sm_minor) &&
+                !impl_->prof_ops_active && !impl_->has_cpu_ffn &&
+                impl_->ws[impl_->model.draft_device].sm_major >= 8 &&
                 condloop::draft_ring_cap_valid(impl_->draft_kv_ring_cap, impl_->draft_sw_win, impl_->max_ctx)) {
                 impl_->ingest_draft_taps_16_graph(pos);
             } else {

@@ -22,15 +22,15 @@ v0.17.0 桌面版未签名。更新前请备份聊天记录和设置。请先查
 | 安装包 | 启动方式 |
 | --- | --- |
 | `Strata-All-in-One-v0.17.0-windows-x64-cuda135.zip` | 解压到较短的本地路径，关闭正在运行的 Strata，运行 `Start-Strata.cmd`。 |
-| `Strata-0.17.0-windows-x64-setup.exe` | 为当前 Windows 账户运行安装程序，然后打开 Strata。 |
-| `Strata-0.17.0-windows-x64-portable.zip` | 解压到新文件夹，打开 `Strata\strata-desktop.exe`。 |
+| `Strata-0.19.0-windows-x64-setup.exe` | 为当前 Windows 账户运行安装程序，然后打开 Strata。 |
+| `Strata-0.19.0-windows-x64-portable.zip` | 解压到新文件夹，打开 `Strata\strata-desktop.exe`。 |
 
 打开安装包前，请从同一版本下载 `SHA256SUMS`。在下载文件夹中打开 PowerShell，运行对应的命令，并将完整的 **Hash** 值与同名文件条目核对。
 
 ```powershell
 Get-FileHash .\Strata-All-in-One-v0.17.0-windows-x64-cuda135.zip -Algorithm SHA256
-Get-FileHash .\Strata-0.17.0-windows-x64-setup.exe -Algorithm SHA256
-Get-FileHash .\Strata-0.17.0-windows-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\Strata-0.19.0-windows-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Strata-0.19.0-windows-x64-portable.zip -Algorithm SHA256
 ```
 
 ## Ubuntu 24.04 x86_64

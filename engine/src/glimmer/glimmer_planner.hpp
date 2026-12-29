@@ -289,6 +289,7 @@ inline uint64_t glimmer_vram_safety_reserve(uint64_t vram_bytes, bool is_uma) no
 
 struct GlimmerPlacementRequest {
     uint64_t vram_bytes[2] = {0, 0};
+    double mem_bw_gbs[2] = {0.0, 0.0};
     int n_gpus = 1;
     int sm_major = 12;
     int sm_minor = 0;
@@ -425,8 +426,11 @@ inline GlimmerPlacementPlan plan_glimmer_placement(const GlimmerPlacementRequest
     }
     const uint64_t total_usable_vram = plan.usable_vram_bytes[0] + plan.usable_vram_bytes[1];
 
-    // 2. Host Selector placement (<= 16 GB VRAM discrete).
-    if (!req.is_uma && req.vram_bytes[0] > 0 && req.vram_bytes[0] <= 16ull * kGiB + 512ull * kMiB) {
+    // 2. Host Selector placement (<= 16 GB total discrete VRAM; on 2-GPU systems with >16.5 GiB combined VRAM,
+    // keep the ~197 MiB DFlash-2 selector on GPU to avoid ~230 ms/round CPU matmul stalls).
+    const uint64_t total_raw_vram =
+        (n_gpus == 2) ? (req.vram_bytes[0] + req.vram_bytes[1]) : req.vram_bytes[0];
+    if (!req.is_uma && total_raw_vram > 0 && total_raw_vram <= 16ull * kGiB + 512ull * kMiB) {
         plan.selector_on_host = true;
     }
 
@@ -775,7 +779,7 @@ inline GlimmerPlacementPlan plan_glimmer_placement(const GlimmerPlacementRequest
         }
     }
 
-    // 11. Dual-GPU byte-balanced layer cut.
+    // 11. Dual-GPU bandwidth-aware, VRAM-clamped layer cut.
     if (n_gpus == 2 && plan.usable_vram_bytes[0] > 0 && plan.usable_vram_bytes[1] > 0) {
         std::array<uint64_t, kGlimmerLayers> gpu_layer_bytes{};
         uint64_t total_gpu_layer_b = 0;
@@ -785,14 +789,33 @@ inline GlimmerPlacementPlan plan_glimmer_placement(const GlimmerPlacementRequest
             gpu_layer_bytes[l] = non_ffn_b[l] + (ffn_b[l] - cpu_b);
             total_gpu_layer_b += gpu_layer_bytes[l];
         }
-        // Account for head/norms + draft on GPU 1 (tail device).
+        // Account for head/norms + draft + GPU selector on GPU 1 (tail device).
         const uint64_t tail_overhead =
-            req.head_and_norms_bytes + (plan.draft_enabled ? req.draft_bytes : 0);
-        const double ratio0 =
-            static_cast<double>(plan.usable_vram_bytes[0]) /
-            static_cast<double>(plan.usable_vram_bytes[0] + plan.usable_vram_bytes[1]);
-        const uint64_t target0 = static_cast<uint64_t>(
+            req.head_and_norms_bytes +
+            (plan.draft_enabled ? (req.draft_bytes + (plan.selector_on_host ? 0ull : req.selector_bytes)) : 0ull);
+        const bool have_bw = (req.mem_bw_gbs[0] > 1.0 && req.mem_bw_gbs[1] > 1.0);
+        const double ratio0 = have_bw
+            ? (req.mem_bw_gbs[0] / (req.mem_bw_gbs[0] + req.mem_bw_gbs[1]))
+            : (static_cast<double>(plan.usable_vram_bytes[0]) /
+               static_cast<double>(plan.usable_vram_bytes[0] + plan.usable_vram_bytes[1]));
+        uint64_t target0 = static_cast<uint64_t>(
             ratio0 * static_cast<double>(total_gpu_layer_b + tail_overhead));
+        // Clamp target0 so neither GPU exceeds its usable VRAM budget minus KV/workspace headroom.
+        const uint64_t kv_per_dev = (plan.swa_kv_bytes + plan.global_kv_vram_bytes) / 2ull;
+        const uint64_t ws_guard = 768ull * kMiB;
+        const uint64_t max_dev0 = (plan.usable_vram_bytes[0] > kv_per_dev + ws_guard)
+            ? (plan.usable_vram_bytes[0] - kv_per_dev - ws_guard)
+            : (plan.usable_vram_bytes[0] * 3ull / 4ull);
+        const uint64_t max_dev1_total = (plan.usable_vram_bytes[1] > kv_per_dev + ws_guard)
+            ? (plan.usable_vram_bytes[1] - kv_per_dev - ws_guard)
+            : (plan.usable_vram_bytes[1] * 3ull / 4ull);
+        const uint64_t max_dev1_layers = (max_dev1_total > tail_overhead) ? (max_dev1_total - tail_overhead) : 0ull;
+        const uint64_t min_dev0 = (total_gpu_layer_b > max_dev1_layers) ? (total_gpu_layer_b - max_dev1_layers) : 0ull;
+        if (min_dev0 <= max_dev0) {
+            target0 = std::clamp(target0, min_dev0, max_dev0);
+        } else {
+            target0 = max_dev0;
+        }
         uint64_t accum = 0;
         int best_cut = kGlimmerLayers / 2;
         uint64_t best_diff = ~uint64_t{0};
