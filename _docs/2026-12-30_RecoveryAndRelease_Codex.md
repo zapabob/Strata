@@ -55,3 +55,14 @@ R1 は配布用コードと記録の復旧、R2 は既存設定・音声・画�
 - `app/host/server/agent/agent-bridge.mjs` の close はセッション所有者の保管先を閉じる。直後の runTurn で所有確認を先に呼ぶと、閉じた保管先を復元すべき破損として扱っていた。allowWork の入口で checkOpen を先に実行し、終了時には bridge-closed で拒否。稼働時の所有確認、更新停止、非アクティブ会話の拒否は保持した。
 - `app/host/tests/agent-bridge.test.mjs` は拒否の型、コード、メッセージ、再起動されないことを確認する。実 Harness を指定し `node scripts/test.mjs --test-reporter=tap --test-name-pattern="closing during cold startup" tests/agent-bridge.test.mjs` を実行。修正前は誤った復旧要求を再現、修正後は 1 件合格（hh73a、hh74a）。同時負荷時に時間切れ等になったフォルダー試験とモデル交代の試験は条件、制限時間を変えず単独で合格（hh73a の最初の試験、hh74b）。全件合格とは区別する。
 - 自己レビューではセッション障害を一律に無視する案、通常設定への試験アダプター登録、書込み確定を省略する案を不採用。今回の診断用手順を有効な配布設定にしない。
+
+### 登録済み 0.16.0 の復旧と 0.20.0 への移行準備
+
+- 要求 R-CLI。登録先のディレクトリ名は 0.17.0 だが、Windows の両レジストリビューと GUI、Host の実体は 0.16.0。見つかった Control は Python 関連の 4 ファイルだけだった。欠損の発生時期と原因は特定できていない。別の Programs 配下のインストールを流用せず、検証済み 0.16.0 portable ZIP（SHA-256 5b1f37f634d1f5df828d62f6f0c37dc495083a43dc5a653e5bca4fdeaaa364cc）で欠損を補った。
+- ローカル証跡は C:/Dev/vfc19 配下。checkreg73.py、rec73.py と control74.py を隔離 Python で実行。ir73a の事前棚卸しと rc73a の別置き検査で 3,719 件の欠損を確認し、fix74a が元の 4 件を job-fix74a/previous-incomplete-control に退避。登録先 Control 3,723 件を検証して既存の strata.cmd で 0.16.0 の起動を確認。pack37/protect.ps1 による kept74 と vault74a の保全対象 21 項目に差なし。これは旧 CLI の復旧である。
+- R-RESTORE。初回バックアップは旧 portable と異なる host/server/native-settings.mjs 1 件を検知して停止。照合した 1 行の差は利用中の Fast-Weight KV 既定 Off の反映だった。元の内容と証明済み 0.19.0 画像エンジン一式、アンインストーラをそれぞれ別のハッシュで固定し、backup76.py で job-rb76a/registered-pre-0200.zip に 27,611 件を保存。全項目を ZIP から照合後、direct20.py で非キャッシュ再読。vrd76a と SHA-256 0803d618888dbed11c22855e94d934eaae7ee56b5567a16699c851e7c9ddf0c8 が一致。非公開の復旧用に限定する。
+- R-DEFAULT。app/host/server/native-settings.mjs の選択順と既定表示を、稼働中の旧版、catalog、Python 正規化、C++ の環境変数未設定時と同じ Off に修正。draft-layer.test.mjs 12 件合格（fw76b）。いずれも個人の設定ファイルには書き込まない。
+- R-HOST。メモリを使う 6 件が既定 Off の一時プロファイルに対して実行されていた。実 Harness の agent-host.test.mjs で初期 Off 確認後、対象のときだけ POST /api/agent/memory で明示的に有効化し、応答を確認。hh75b の再現から hh76a は 6 件合格。親スイート実行中の初回失敗は別に集計。
+- R-CONTROL。旧プレビューで許容していた 4 KiB 以内の余白差は診断に保持し、既知名称と規定長の両方が合う時だけサイズ固定とする。完全性の SHA-256 は別途必要。画像未対応の projector と Universal の Llama 候補、未対応の idefics3 は別々に試験。bench の CLI 試験はソースの文字列一致を、実際の引数解釈と run に渡した profile、hash_model、engine_mode の検査に変更。
+- R-LINK。terminal/strata_control/benchmarking.py はリース、取消し、結果参照のディレクトリ検査を共通化し、再解析ポイントを拒否。2 系統の test_bench で Windows の実ジャンクションを使用。ファイルリンクは権限不足の WinError 1314 を確認（link76a）。tests/fixtures/file_link.py は実シンボリックリンクを優先し、このエラーに限り同じ内容のハードリンクと lstat の型の模擬を使う。Windows の実ファイルシンボリックリンクは未検証。実機能の検査条件は変更せず、OS 権限も変更していない。
+- 実行は job-fp76e/do.ps1 等に記録した python -B -m pytest -q -p no:cacheprovider --tb=short と node scripts/test.mjs --test-reporter=tap。先行 fp76d では負荷中の開始期限を超えた。期限は変更せず fp76e は 37 件とサブテスト 2 件、link76b は 3 件合格。変更 Python の ruff check と git diff --check は合格。自己レビューでは権限昇格、サイズ近似での固定版扱い、メモリの一律有効化を却下。全体回帰、両エンジン、上書き、配布の完了判定は個別に行う。

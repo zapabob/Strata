@@ -24,6 +24,15 @@ from strata_control import posix_owner
 #: therefore sits far past the marker bytes, so another process can still read who holds the lease.
 WINDOWS_LOCK_OFFSET = 1 << 16
 
+def _check_directory(directory: Path, role: str) -> None:
+    details = directory.lstat()
+    # Windows junctions can have directory mode even when lstat did not follow them.
+    if (not stat.S_ISDIR(details.st_mode)
+            or getattr(details, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            or (os.name == "posix" and posix_owner.owner_only_wrong(directory, details))):
+        raise ProfileError(posix_owner.owner_only_text(f"benchmark {role} directory must be owner-only", directory), 5)
+
+
 def _lease_file(profile: str, *, create: bool) -> Path | None:
     if not profiles.PROFILE_ID.fullmatch(profile):
         raise ProfileError("benchmark lease needs a saved profile")
@@ -32,10 +41,7 @@ def _lease_file(profile: str, *, create: bool) -> Path | None:
         _private_mkdir(directory, parents=True, exist_ok=True)
     elif not directory.exists():
         return None
-    details = directory.lstat()
-    if not stat.S_ISDIR(details.st_mode) or (os.name == "posix" and
-            (posix_owner.owner_only_wrong(directory, details))):
-        raise ProfileError(posix_owner.owner_only_text("benchmark lease directory must be owner-only", directory), 5)
+    _check_directory(directory, "lease")
     return directory / f".bench-{profile}.lock"
 
 
@@ -138,10 +144,7 @@ def benchmark_activity(profile: str, path: Path) -> str:
 def request_cancel(profile: str, path: Path) -> dict:
     """Request cancellation only for the exact active owner-local benchmark."""
     directory = path.parent if path.name in ("results.json", "progress.json") else path
-    details = directory.lstat()
-    if not stat.S_ISDIR(details.st_mode) or (os.name == "posix" and
-            (posix_owner.owner_only_wrong(directory, details))):
-        raise ProfileError(posix_owner.owner_only_text("benchmark output directory must be owner-only", directory), 5)
+    _check_directory(directory, "output")
     if benchmark_activity(profile, directory) != "active":
         raise ProfileError("the exact benchmark run is not active", 6)
     if bench.progress(directory)["state"] != "running":
@@ -320,10 +323,7 @@ def job_status(profile: str, job_id: str) -> dict:
     directory = Path(record["intent"]["path"])
     path = directory / "results.json"
     if directory.exists() or directory.is_symlink():
-        details = directory.lstat()
-        if not stat.S_ISDIR(details.st_mode) or (os.name == "posix" and
-                (posix_owner.owner_only_wrong(directory, details))):
-            raise ProfileError(posix_owner.owner_only_text("benchmark output directory must be owner-only", directory), 5)
+        _check_directory(directory, "output")
     activity = benchmark_activity(profile, directory)
     try:
         phase = bench.progress(directory)

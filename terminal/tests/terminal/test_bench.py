@@ -159,10 +159,13 @@ class BenchTests(unittest.TestCase):
             wrong.mkdir(mode=0o700)
             with self.assertRaisesRegex(ProfileError, "exact benchmark run is not active"):
                 benchmarking.request_cancel("local", wrong)
+            from tests.fixtures.bench_directory_link import directory_link
+
             linked = self.root / "linked-run"
-            linked.symlink_to(output, target_is_directory=True)
-            with self.assertRaisesRegex(ProfileError, "owner-only"):
-                benchmarking.request_cancel("local", linked)
+            with directory_link(linked, output):
+                with self.assertRaisesRegex(ProfileError, "owner-only"):
+                    benchmarking.request_cancel("local", linked)
+                self.assertFalse(benchmarking.cancel_requested(output))
             with mock.patch("strata_control.profiles.load", return_value=({"id": "local"}, "a" * 16)):
                 request = management.dispatch({"schema_version": 1, "action": "bench.cancel",
                                                "profile": "local",

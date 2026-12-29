@@ -208,9 +208,11 @@ class RecipeTests(unittest.TestCase):
         path.unlink()
         outside = self.root / "outside.json"
         outside.write_bytes(original)
-        path.symlink_to(outside)
-        with self.assertRaisesRegex(profiles.ProfileError, "regular file"):
-            recipes.load("local", "restart")
+        from tests.fixtures.file_link import file_link
+
+        with file_link(path, outside):
+            with self.assertRaisesRegex(profiles.ProfileError, "regular file"):
+                recipes.load("local", "restart")
 
     def test_init_rejects_conflicting_default_name_before_other_writes(self):
         recipes.create("local", "check", "runtime.restart")

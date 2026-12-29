@@ -50,7 +50,7 @@ class BenchTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
         tok = ByteTokenizer()
         service = Service(MockEngine(tok, "Benchmark mock answer.", max_context=4096), tok,
-                          ChatTemplate(Path(__file__).resolve().parents[2] / "serve/chat_template.jinja"))
+                          ChatTemplate(Path(__file__).resolve().parents[1] / "serve/chat_template.jinja"))
         service.api_key = "inference-test-secret"
         service.telemetry_key = "monitor-test-secret"
         self.service = service
@@ -159,16 +159,13 @@ class BenchTests(unittest.TestCase):
             wrong.mkdir(mode=0o700)
             with self.assertRaisesRegex(ProfileError, "exact benchmark run is not active"):
                 benchmarking.request_cancel("local", wrong)
-            with self.subTest("linked benchmark run is rejected"):
-                linked = self.root / "linked-run"
-                try:
-                    linked.symlink_to(output, target_is_directory=True)
-                except OSError as exc:
-                    if os.name == "nt" and getattr(exc, "winerror", None) == 1314:
-                        raise unittest.SkipTest("Windows symlink privilege unavailable") from exc
-                    raise
+            from tests.fixtures.bench_directory_link import directory_link
+
+            linked = self.root / "linked-run"
+            with directory_link(linked, output):
                 with self.assertRaisesRegex(ProfileError, "owner-only"):
                     benchmarking.request_cancel("local", linked)
+                self.assertFalse(benchmarking.cancel_requested(output))
             with mock.patch("strata_control.profiles.load", return_value=({"id": "local"}, "a" * 16)):
                 request = management.dispatch({"schema_version": 1, "action": "bench.cancel",
                                                "profile": "local",
@@ -287,7 +284,7 @@ class BenchTests(unittest.TestCase):
                 f"    Path({str(ready)!r}).write_text('ready')\n"
                 "    sleep(30)\n")
         process = subprocess.Popen([sys.executable, "-c", code],
-                                   cwd=Path(__file__).resolve().parents[2], env=environment,
+                                   cwd=Path(__file__).resolve().parents[1], env=environment,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         try:
             deadline = time.monotonic() + 10

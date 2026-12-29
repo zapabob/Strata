@@ -208,13 +208,9 @@ class RecipeTests(unittest.TestCase):
         path.unlink()
         outside = self.root / "outside.json"
         outside.write_bytes(original)
-        with self.subTest("symlink rejection"):
-            try:
-                path.symlink_to(outside)
-            except OSError as error:
-                if getattr(error, "winerror", None) == 1314:
-                    self.skipTest("Windows does not grant this session symlink creation")
-                raise
+        from tests.fixtures.file_link import file_link
+
+        with file_link(path, outside):
             with self.assertRaisesRegex(profiles.ProfileError, "regular file"):
                 recipes.load("local", "restart")
 

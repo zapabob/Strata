@@ -887,6 +887,8 @@ PINNED_PROJECTORS = {
     "mmproj-hy4.1-flash-bf16.gguf": (971849088,),
 }
 OUR_PROJECTOR_TYPES = {"qwen3vl_merger", "hy_v4_flash"}
+# Older previews treated up to 4 KiB of padding as an exact pin. Retain that range only as a diagnostic.
+PROJECTOR_ALIGNMENT_HINT_BYTES = 4096
 
 
 def _assess_projector(path: Path) -> dict:
@@ -917,6 +919,11 @@ def _assess_projector(path: Path) -> dict:
     else:
         row["status"] = "other_name"
         row["plain"] = f"{path.name} is a picture reader. Check which picture reader the chosen model needs."
+        if pinned_sizes and size >= 0:
+            difference = min((size - expected for expected in pinned_sizes), key=abs)
+            if abs(difference) <= PROJECTOR_ALIGNMENT_HINT_BYTES:
+                row["plain"] = (f"{path.name} is a picture reader. Its size differs from the nearest pinned file "
+                                f"by {difference:+d} bytes. Check the file before using it.")
     return row
 
 

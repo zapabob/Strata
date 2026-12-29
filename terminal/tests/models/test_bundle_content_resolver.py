@@ -6,7 +6,7 @@ from strata_control.bundle_resolver import (
     ReplacementRecipe,
     resolve_bundle,
 )
-from strata_control.models import _assess_projector, plan_import
+from strata_control.models import PINNED_PROJECTORS, _assess_projector, plan_import
 from tests.fixtures.gguf_builder import MinimalGgufBuilder
 
 
@@ -59,25 +59,27 @@ def test_shards_missing_detection(tmp_path: Path):
         resolve_bundle(selection)
 
 
-def test_projector_size_tolerance(tmp_path: Path):
-    """Verify that mmproj with minor alignment difference is marked pinned and ok."""
+@pytest.mark.parametrize("delta", [-4096, -64, -1, 0, 1, 64, 4096])
+def test_projector_size_tolerance(tmp_path: Path, monkeypatch, delta: int):
+    """Alignment changes permit discovery, but only an exact supported length is pinned."""
     builder = MinimalGgufBuilder(version=3)
     builder.add_string("general.architecture", "clip")
     builder.add_string("clip.projector_type", "qwen3vl_merger")
     raw = builder.build()
-
-    # Target pinned size is 907543008. Simulate 64 bytes less (907542944)
-    target_size = 907542944
+    # Use a small synthetic pin to cover both sides without allocating a 900 MB reader.
     mmproj_file = tmp_path / "mmproj-Qwen3.8-Flash-Next-BF16.gguf"
-    with open(mmproj_file, "wb") as f:
-        f.write(raw)
-        if len(raw) < target_size:
-            f.seek(target_size - 1)
-            f.write(b"\x00")
-
+    key = mmproj_file.name.lower()
+    assert 907543008 in PINNED_PROJECTORS[key]
+    pinned = len(raw) + 8192
+    monkeypatch.setitem(PINNED_PROJECTORS, key, (pinned,))
+    mmproj_file.write_bytes(raw + bytes(pinned + delta - len(raw)))
     res = _assess_projector(mmproj_file)
-    assert res["status"] == "ok"
-    assert res["pinned"] is True
+    assert res["architecture"] == "clip"
+    assert res["projector_type"] == "qwen3vl_merger"
+    assert res["status"] == ("other_name" if delta else "ok")
+    assert res["pinned"] is (delta == 0)
+    if delta:
+        assert f"{delta:+d} bytes" in res["plain"]
 
 
 def test_candidate_fallback_qwen4exp_custom_name(tmp_path: Path):

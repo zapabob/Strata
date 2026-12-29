@@ -57,6 +57,12 @@ test('"Draft layer (MTP)" is a setting of the app, not frozen, and "MTP per requ
   } finally { await f.native.close(); f.cleanup(); }
 });
 
+test('Fast-Weight KV offers the same disabled default as Control and the native engine', () => {
+  const setting = NATIVE_FIELDS.find(f => f.id === 'fast_weight_kv');
+  assert.deepEqual(setting.choices, ['off', 'auto', 'strict']);
+  assert.equal(setting.defaultLabel, 'Off (default)');
+});
+
 test('Glimmer resident KV is opt-in and preserves saved image and cache choices', async () => {
   const args=['--model','local.gguf','--mmproj','vision.gguf','--vision-mode','cpu','--kv','auto','--draft','drafter.gguf'];
   const f=fixture({arch:'muse-glimmer',exe:'component:strata-glimmer',args,drafting:'off'});

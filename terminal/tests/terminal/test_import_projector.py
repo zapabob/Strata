@@ -103,9 +103,21 @@ class ImportProjectorTests(unittest.TestCase):
         self.assertEqual(plan["projectors"][0]["status"], "other_name")
         self.assertIn("Check which picture reader the chosen model needs", plan["projectors"][0]["plain"])
 
-    def test_unsupported_model_type_says_custom_api(self):
+    def test_universal_llama_does_not_adopt_an_unsupported_projector(self):
         first = self.source / "SmolVLM-256M-Q8_0.gguf"
         first.write_bytes(gguf_fixture(architecture="llama"))
+        (self.source / "mmproj-SmolVLM-256M-Instruct-Q8_0.gguf").write_bytes(projector_fixture("idefics3"))
+        plan = self.plan(self.source)
+        self.assertEqual(plan["file_set_status"], "plausible")
+        self.assertEqual(plan["candidate_selection"]["basis"], "universal_gguf")
+        self.assertEqual(plan["candidate_selection"]["architecture"], "llama")
+        self.assertEqual(plan["execution_compatibility"], "unverified")
+        self.assertFalse(plan["reads_pictures"])
+        self.assertFalse(plan["would_write"])
+
+    def test_unsupported_model_type_says_custom_api(self):
+        first = self.source / "SmolVLM-256M-Q8_0.gguf"
+        first.write_bytes(gguf_fixture(architecture="idefics3"))
         (self.source / "mmproj-SmolVLM-256M-Instruct-Q8_0.gguf").write_bytes(projector_fixture("idefics3"))
         plan = self.plan(self.source)
         self.assertEqual(plan["file_set_status"], "invalid_or_incomplete")

@@ -264,9 +264,11 @@ class MonitorBundleTests(unittest.TestCase):
             bundle = root / "monitor.pyz"
             build(bundle)
             linked = root / "linked.pyz"
-            linked.symlink_to(bundle)
-            with self.assertRaisesRegex(ValueError, "bounded regular"):
-                verify(linked)
+            from tests.fixtures.file_link import file_link
+
+            with file_link(linked, bundle):
+                with self.assertRaisesRegex(ValueError, "bounded regular"):
+                    verify(linked)
             with bundle.open("ab") as stream:
                 stream.write(b"x" * (1024 * 1024))
             with self.assertRaisesRegex(ValueError, "bounded regular"):

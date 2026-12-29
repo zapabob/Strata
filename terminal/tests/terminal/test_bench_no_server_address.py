@@ -6,9 +6,11 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
+from unittest import mock
 
-from strata_cli import bench_standard as B
+from strata_cli import bench_standard as B, cli
 from strata_control.profiles import ProfileError
 
 
@@ -35,8 +37,26 @@ class NoServer(unittest.TestCase):
         self.assertIn("strata profile set bench1 port=N", str(cm.exception))
 
     def test_the_command_passes_the_profile(self):
-        src = (Path(__file__).resolve().parents[2] / "strata_cli" / "cli.py").read_text(encoding="utf-8")
-        self.assertIn("hash_model=not a.skip_model_hash, profile=a.profile)", src)
+        for options, mode, hash_model in (([], "strata", True), (["--engine", "other", "--skip-model-hash"], "other", False)):
+            with self.subTest(mode=mode):
+                raw = ["bench", "run", "--profile", "bench1", *options]
+                args = cli.parser().parse_args(raw)
+                args.raw_argv = raw
+                plan = {"effective": {"host": "127.0.0.1", "port": 8080}}
+                with (
+                    mock.patch.dict("os.environ", {"STRATA_API_KEY": ""}),
+                    mock.patch.object(cli, "_source", return_value=(None, {"id": "bench1"}, None, {})),
+                    mock.patch.object(cli, "_launch_plan", return_value=(plan, None)),
+                    mock.patch("strata_control.benchmarking.benchmark_lease", return_value=nullcontext()),
+                    mock.patch.object(B.Target, "get", return_value={"ok": True}),
+                    mock.patch.object(B, "run", side_effect=ProfileError("stopped at run", 5)) as run,
+                    self.assertRaisesRegex(ProfileError, "stopped at run"),
+                ):
+                    cli._bench_standard(args, machine=True)
+                run.assert_called_once()
+                self.assertEqual(run.call_args.kwargs["profile"], "bench1")
+                self.assertIs(run.call_args.kwargs["hash_model"], hash_model)
+                self.assertEqual(run.call_args.kwargs["engine_mode"], mode)
 
 
 if __name__ == "__main__":
