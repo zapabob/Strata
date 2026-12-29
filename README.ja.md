@@ -2,63 +2,75 @@
 
 [English](README.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Français](README.fr.md) · [Polski](README.pl.md) · [Português do Brasil](README.pt-BR.md) · [简体中文](README.zh-CN.md)
 
-手元のPCで言語モデルを動かし、画像を添えて質問したり、同じモデルをほかのアプリから使ったりできます。デスクトップとターミナルでモデル設定を共有し、**Monitor** でメモリ使用量、入力の処理速度、生成速度を確認できます。
+手元のPCで言語モデルを動かし、**Chat**、ターミナル、ローカルAPIから利用できます。画像対応モデルには写真を添えて質問できます。**Monitor** にはメモリ使用量と、入力処理・回答生成それぞれの速度が表示されます。速度を比較するときは、モデル、入力文、コンテキスト上限、投機設定、温度を揃えてください。
 
-[v0.19.0 をダウンロード](https://github.com/zapabob/Strata/releases/tag/v0.19.0) · [リリースノート](_docs/RELEASE_NOTES_v0.19.0.md) · [対応機器とモデル](docs/AI_REFERENCE.md) · [トラブル対処](docs/TROUBLESHOOTING.md)
+[配布一覧](https://github.com/zapabob/Strata/releases) · [v0.20.0 リリースノート](https://github.com/zapabob/Strata/releases/tag/v0.20.0) · [対応機器とモデル](docs/AI_REFERENCE.md) · [トラブル対処](docs/TROUBLESHOOTING.md)
 
-## Windowsで使い始める
+## Windows x64で使い始める
 
-用途に合わせて1つ選びます。Windows x64版は未署名です。モデルの重みは別途用意してください。
+配布一覧に **v0.20.0** があることを確認してから、用途に合うファイルを1つ選びます。Windows版は未署名です。NVIDIAドライバーとモデルの重みは別途用意してください。
 
-| 用途 | ダウンロード | 使い方 |
-| --- | --- | --- |
-| CUDA 13.5エンジンも一緒に導入する | [All-in-One ZIP](https://github.com/zapabob/Strata/releases/download/v0.19.0/Strata-All-in-One-v0.19.0-windows-x64-cuda135.zip) | 短いパスの空フォルダーに展開し、Strataを閉じて `Start-Strata.cmd` を実行します。 |
-| すでに使っているアプリを更新する | [インストーラー](https://github.com/zapabob/Strata/releases/download/v0.19.0/Strata-0.19.0-windows-x64-setup.exe) | 会話と設定をバックアップし、Strataを閉じて従来と同じ場所に上書きします。 |
-| フォルダー単位でアプリを管理する | [ポータブルZIP](https://github.com/zapabob/Strata/releases/download/v0.19.0/Strata-0.19.0-windows-x64-portable.zip) | 全体を展開し、`strata-desktop.exe` を起動します。 |
+| ファイル | 用途と手順 |
+| --- | --- |
+| [`Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip) | **アプリとCUDA 13.5エンジンをまとめて導入**。Strataを閉じ、短いパスの空フォルダーにすべて展開して `Start-Strata.cmd` を実行します。初回はユーザーごとのフォルダーに配置します。 |
+| [`Strata-0.20.0-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-0.20.0-windows-x64-setup.exe) | **既存アプリの更新**。会話と設定をバックアップしてStrataを閉じ、従来と同じインストール先を指定します。エンジンは別に導入します。 |
+| [`Strata-0.20.0-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-0.20.0-windows-x64-portable.zip) | **ポータブル版**。新しいフォルダーに全体を展開し、`strata-desktop.exe` を起動します。エンジンは別に導入します。 |
+| [`Strata-glimmer-v0.20.0-windows-x64-cuda135.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-glimmer-v0.20.0-windows-x64-cuda135.exe) | **Muse-Glimmerエンジン単体**。CUDA環境を構築済みの方向けです。初めて使う場合はAll-in-One ZIPを選びます。 |
 
-実行前に [SHA256SUMS](https://github.com/zapabob/Strata/releases/download/v0.19.0/SHA256SUMS) と照合してください。All-in-One ZIP の場合は PowerShell から次を実行します。
+ファイルを開く前に、同じリリースの [`SHA256SUMS`](https://github.com/zapabob/Strata/releases/download/v0.20.0/SHA256SUMS) にある同名ファイルの値と、SHA-256の全桁を照合します。All-in-One ZIPなら、ダウンロード先で次のPowerShellコマンドを実行します。
 
 ```powershell
-Get-FileHash .\Strata-All-in-One-v0.19.0-windows-x64-cuda135.zip -Algorithm SHA256
+Get-FileHash .\Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip -Algorithm SHA256
 ```
 
-1. **Models** でVRAMとメインメモリに収まるモデルを選ぶか、手元の対応GGUFを読み込みます。インストーラー版とポータブル版ではエンジンを別に管理します。
-2. **Chat** で短い質問を送ります。画像を使うときは、そのモデル用の画像プロジェクターを選び、画像を添付してください。画像ボタンが見えない場合は **Settings** でモデルとエンジンの組み合わせを確認します。
-3. 別のアプリで使うときは **Serving** から接続先とモデルIDをコピーします。このPCだけで使う場合、待ち受けアドレスは `127.0.0.1` のままにします。
+## 最初の会話
 
-## 0.19.0で変わったこと
+1. **Models** で対応モデルを選ぶか、手元のGGUFを読み込みます。GPUごとの空きVRAMとメインメモリの空きを確認します。
+2. **Chat** で短い質問を送ります。画像を使う場合は **Settings** で画像対応モデルとそのモデル用のプロジェクターを選び、画像を添付します。
+3. ほかのアプリから使うときは **Serving** で接続先とモデルIDをコピーします。このPCだけで使う場合は `127.0.0.1` のままにします。
 
-**Muse-Glimmer Windows WDDM 向けシュード GPU P2P & シュード SLI 非対称 FFN TP2**　ネイティブ `cudaDeviceEnablePeerAccess` が使えない Windows WDDM の異種 2GPU 環境（例：RTX 3080 10 GB `sm_86` 760 GB/s ＋ RTX 5060 Ti 16 GB `sm_120` 448 GB/s）において、`strata-glimmer` が以下を統合しました：
+## 0.20.0の混合量子化GGUF対応
 
-- **シュード GPU P2P (`glimmer_pseudo_p2p.cu`)**: `cudaHostAllocMapped | cudaHostAllocPortable` ゼロコピー共有メモリとシステムスコープの acquire/release アトミック（`st.release.sys` / `ld.acquire.sys` + `__threadfence_system()`）、および WDDM キュー即時フラッシュ（`cudaStreamQuery`）を各 GPU の CUDA Graph（`graph_dev0` + `graph_dev1`）内部へ直接組み込みました。
-- **シュード SLI 非対称 FFN TP2**: 全 52 層の 78 FFN スーパーブロックを両 GPU の実効帯域比で分割（例：RTX 3080 52 グループ : RTX 5060 Ti 26 グループ＝合計 1,208 GB/s 同時稼働）し、事前量子化済み `Q8_1` 活性を単一ブロック融合カーネルで直接転送します（BF16 比 PCIe 転送量 44% 削減・Peer 側量子化ゼロ）。
-- **2GPU プランナー・異種 GPU 機能検出修正**: 合計 VRAM が 16.5 GiB 超の 2GPU 環境では DFlash-2 セレクタを既定で GPU 配置（CPU 側 232ms/round 劣化を解消）し、実測帯域比分割および `sm_86` タイル化 + `sm_120` NVFP4/FP8 Prefill の同時有効化に対応しました。
+CMakeでビルドしたUniversalの復号器は、**37種類のテンソル格納形式**を読めます。ファイル名が `Q4_K_M` でも、一部のテンソルには `Q6_K` が使われることがあります。分割ファイルごとに各テンソルの型、形状、データ範囲を確認します。
 
-実機計測（**RTX 3080 10 GB + RTX 5060 Ti 16 GB**, `Muse-Glimmer-1.5-30B-CHiPS-Abliterated-UD-IQ4_XS.gguf` + `dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf`, Windows 11, CUDA 13.5, `--gpus 2 --ctx 8192 --kv q8_0 --temp 0`）：
+独立したFP64復号器で格納済みの重みを抜き取り検証します。量子化前の重みとの差は測れません。モデルを動かすには構造や演算にも対応したエンジンが必要です。活性の回転を伴うGyroやPrismには、該当する変換を扱える専用エンジンを使います。
 
-| ワークロード（256 tok 生成） | 0.15.0 既定ベースライン | 0.18.0 調整ベースライン | **0.19.0 Pseudo-SLI TP2 + Pseudo-P2P** | 備考 |
-| --- | --- | --- | --- | --- |
-| 新規コード生成 (`draft-k=7`) | `13.92 tok/s` (`pp=5049ms`) | `56.13 tok/s` (`avg_target=44.2ms`) | **`59.41 tok/s`** (`avg_target=38.8ms`, `pp=226ms`) | 検証遅延 -17%、既定比 4.27× |
-| クラスリファクタリング (`draft-k=15, muse`) | — | `102.88 tok/s` (PP Graphs) | **`126.61 tok/s`** (`pp=950ms`) | PP Graphs 比 +23% |
-| コード編集・拡張 (`draft-k=15, muse`) | — | `avg_target=88.8ms` (`pp=1163ms`) | **`171.5–216.7 tok/s`** (BF16) / **`202.09 tok/s`** (FP32) | FP32 モードで 256/256 トークン完全ビット一致確認済み |
-
-切替・調整用環境変数: `GLIMMER_PSEUDO_SLI=0`（TP2 無効化）、`GLIMMER_PSEUDO_P2P=0`（DMA フォールバック）、`GLIMMER_PSEUDO_P2P_FP32=1`（完全 FP32 一致リデュース）、`GLIMMER_PSEUDO_SLI_DEV0_GROUPS=N`（GPU 0 FFN グループ数手動指定）。
-
-**0.18.0 からの継続機能**　Muse-Glimmer 先読み（`auto` / `muse`）、DeepSeek Engram（ローカル表 / `hf-q8`）、研究用 `--muse-log-pages` KV 履歴管理もそのまま利用できます。
+[形式別の仕様と制約](engine/src/universal_gguf/ORACLE_LAYERS.md) · [FP64検証手順](engine/tests/muse_glimmer/FP64_AUDIT.md)
 
 ## ターミナルから使う
 
-[ターミナル版の設定](docs/TERMINAL_LAUNCH.md) が済んだら、まず起動計画を表示できます。`--plan` は推論を開始しません。
+`strata` にパスが通っていれば、1行目でEngramを無効にしたMuse-Glimmerの起動計画を確認できます。推論は始まりません。2行目はサーバーの稼働状況を表示します。
 
 ```sh
-strata launch --plan --family glimmer --glimmer-lookahead auto
+strata launch --plan --family glimmer --parallel 1 --engram-dtype off
 strata launch --status
 ```
 
+### Muse-GlimmerとQ4D4
+
+**設定 → DSV4.1 Engram の取得先** は通常オフで使えます。手元の表を読む場合はローカルのQ8_0を選びます。**Hugging Face Q8_0（必要な行のみ）** を選ぶと、固定リビジョンからHTTPSで必要な行を取得します。取得先には入力に応じて変わる行の位置が伝わります。
+
+同時実行数を1に設定し、Muse用の対応するmHCアダプターを指定します。語彙の結合順位を含むQ4D4変換表がアダプターに埋め込まれていない場合は、その表も指定します。以下はオンライン取得の起動計画を確認する例です。ファイル名は実際のパスに置き換えてください。
+
+```sh
+strata launch --plan --family glimmer --parallel 1 --engram-dtype hf-q8 --engram-corr "muse-adapter.gguf" --q4d4-map "muse.q4d4"
+```
+
+モデルやエンジンのダウンロード予定を確認し、起動するときだけ `--plan` を外します。Engramを無効に戻すには、上の最初の例のようにファイル指定を外し、`--engram-dtype off` で起動します。
+
+### 実験機能
+
+- **Muse 常駐KV（BasinKV）** は既定でオフです。`--resident-kv all` は候補の全ページを採点し、`--resident-kv rotate256` は各ステップでヘッドごとに最大256ページを巡回します。どちらもスパース注意を使うため回答が変わることがあります。INT8の履歴を置くメインメモリは文脈長に応じて増えます。同時実行数は1、KVは自動またはFP16を選び、投機、先読み、QSA索引はオフにします。比較用の通常動作には `--resident-kv off` で戻せます。
+- **光円錐による選択**は対応するQSA層で、**二重確率行列による残差の混合**は対応する4ストリーム層で既定オンです。比較するときは起動コマンドに `--hp-lightcone off --hp-residual off` を追加して両方とも無効にできます。
+
+### QSA indexer
+
+任意の補助索引には、[`MGQSA001`](docs/MUSE_MOE4.md#qsa-indexer) と `SFQSA002` の2形式があります。ネイティブエンジン `strata-glimmer` に `--qsa-index FILE` で指定します。`SFQSA002` は同時実行数1、投機と先読みをオフにして使います。同じ入力で `--qsa-index off` の結果と比較してください。
+
 ## 開発と検証
 
-[ソースからの導入](docs/SOURCE_INSTALL.md) · [複数GPUの設定](docs/MULTI_GPU.md) · [Windowsの配布手順](docs/HAKUA_RELEASE.md)
+リポジトリ直下で `python tools/check` を実行します。`app/host` の検査は `npm ci`、`npm run typecheck`、`npm test`、`npm run build` の順です。ブラウザーでの動作とGPUでの実推論は個別に確認します。
 
-デスクトップの検査は `app/host` で `npm ci`、`npm run typecheck`、`npm test`、`npm run build` の順に実行します。リポジトリ直下の `python tools/check` は利用できる開発環境に応じて各検査を実行します。
+[Terminal](docs/TERMINAL_LAUNCH.md) · [ソースからの導入](docs/SOURCE_INSTALL.md) · [複数GPUの設定](docs/MULTI_GPU.md) · [上流のStrata](https://github.com/Niko1221/Strata) · [MITライセンス](LICENSE)
 
-[上流のStrata](https://github.com/Niko1221/Strata) · [MITライセンス](LICENSE) · モデルと同梱ライブラリにはそれぞれのライセンスが適用されます。
+モデルの重みと同梱ライブラリにはそれぞれのライセンスが適用されます。

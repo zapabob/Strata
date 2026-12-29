@@ -1,75 +1,76 @@
 # Hakua / Strata
 
-[English](README.md) · [日本語](README.ja.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Français](README.fr.md) · [Polski](README.pl.md) · [Português (Brasil)](README.pt-BR.md) · [简体中文](README.zh-CN.md)
+[English](README.md) · [日本語](README.ja.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Français](README.fr.md) · [Polski](README.pl.md) · [Português do Brasil](README.pt-BR.md)
 
-在本机运行 AI 模型，在 **Chat** 中提问，并在 **Monitor** 中查看内存占用和生成速度。其他应用可通过本机兼容 OpenAI 或 Anthropic 的 API 连接。
+在本机运行语言模型，通过 **Chat**、终端或本地 API 使用。支持视觉的模型还可以接收图片。**Monitor** 分别显示内存占用、输入处理速度和生成速度。比较性能时，请保持模型、输入、上下文上限、推测解码模式和温度一致。
 
-[下载](https://github.com/zapabob/Strata/releases) · [v0.17.0 发布说明](_docs/RELEASE_NOTES_v0.17.0.md) · [故障排查](docs/TROUBLESHOOTING.md)
+[版本列表](https://github.com/zapabob/Strata/releases) · [v0.20.0 发布说明](https://github.com/zapabob/Strata/releases/tag/v0.20.0) · [硬件与模型](docs/AI_REFERENCE.md) · [故障排查](docs/TROUBLESHOOTING.md)
 
-## v0.17.0 更新亮点
+## 在 Windows x64 上开始使用
 
-- **4-Token 步进双曲插值 + HorizonKV `SBOX-8` 稀疏 O(1) KV + `SalienceNeedleVault`**：采用闭式相位对齐 4-Token 双曲插值（`Z_4` / `M_4`，插值误差从质心法的 **2.17×10⁻²** 降至 **4.41×10⁻¹⁰**，降低 **4.9×10⁷ 倍**），接入精确钉住中段数字与标识符的 4 路组相联 `SalienceNeedleVault`，并集成 Cleanroom MIT HorizonKV `QBox × KBox`（`SBOX-8`）双通道固定预算稀疏召回与主机内存 INT8 冷环（`ri=16` 交错刷新、`</think>` 墓碑回收，RTX 3080 与 RTX 5060 Ti 实测连续 3 次 GPU Rebase **显存增长 0 B**）。
+请先确认版本列表中已有 **v0.20.0**，再从下表中选择一个文件。Windows 文件没有数字签名。NVIDIA 驱动和模型权重需另行准备。
 
-- **完整三方合并上游 (`Niko1221/Strata` v0.2.44 / 引擎 0.1.96)**：集成全平台原生 **Hy4.1-Flash GGUF**（CUDA / HIP / Metal / SYCL、DFly2.1 + Vision、30×512 SWA 环形 KV、4K–1M 上下文、`--parallel`）、**NemoChonk GSQ-RCO** CUDA Stage 1 & 2 优化及 TUI/CLI 下载修复，同时完整保留 Hakua 全部自研特性并对齐上游 API。
-- **DSV4.1 Engram (N-gram) 全链路 GUI & CLI 接线（GLM-5.4 / Meta Glimmer / Qwen4）**：将 `DeepSeek-V4.1-Flash-1214-engram-Q8_0.gguf_file` 与 BF16 Engram 表端到端接入 C++ 引擎、桌面 GUI（`NativeSettings`）及 CLI（`--engram-dtype`、`--dsv41-shard3` / `--ngram-table`、`--engram-corr`）。
-- **O(1) 检索 + Prefill 阶段读取延迟隐藏**：4 路组相联严格 O(1) 有界缓存 + 常驻工作线程 + 非阻塞 CUDA H2D 流将 Engram 读取延迟 **100.0%** 隐藏于 Layer 0 Prefill GEMM 之后（暴露等待 **0 µs**，热缓存 **512/512** 命中，RTX 3080 与 RTX 5060 Ti 实测逐比特一致）。
-- **Cleanroom MIT CUDA 13.5 / C++20 工具集与新版 Oracle GGUF (`tools/`)**：新增 RTX 3080 (`sm_86`) 软件 **MXFP4/NVFP4** 推理层（Decode **201.5 / 279.1 GB/s**，Prefill **69.9 TFLOPS**）、1-SM **GPU Soft-MCU**（**6.92×–8.09×** 加速）、**Total-O(1) 分层 KV**、RTX 3080 FP16-accum **105.8 TFLOPS** 及改版 **Oracle GGUF**。
-
-## 选择 Windows x64 安装包
-
-v0.17.0 桌面版未签名。更新前请备份聊天记录和设置。请先查阅[硬件要求](docs/AI_REFERENCE.md)和[模型大小](docs/MODELS.md)。GPU 驱动与模型权重需单独安装和下载。
-
-| 安装包 | 启动方式 |
+| 文件 | 用途与操作 |
 | --- | --- |
-| `Strata-All-in-One-v0.17.0-windows-x64-cuda135.zip` | 解压到较短的本地路径，关闭正在运行的 Strata，运行 `Start-Strata.cmd`。 |
-| `Strata-0.19.0-windows-x64-setup.exe` | 为当前 Windows 账户运行安装程序，然后打开 Strata。 |
-| `Strata-0.19.0-windows-x64-portable.zip` | 解压到新文件夹，打开 `Strata\strata-desktop.exe`。 |
+| [`Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip) | **应用和 CUDA 13.5 引擎**。关闭 Strata，完整解压到路径较短的本地目录，运行 `Start-Strata.cmd`。首次启动时会为当前用户创建副本。 |
+| [`Strata-0.20.0-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-0.20.0-windows-x64-setup.exe) | **更新桌面应用**。备份对话和设置，关闭 Strata，然后选择原来的安装目录。引擎需另行安装。 |
+| [`Strata-0.20.0-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-0.20.0-windows-x64-portable.zip) | **便携版应用**。将整个压缩包解压到新目录，运行 `strata-desktop.exe`。引擎需另行安装。 |
+| [`Strata-glimmer-v0.20.0-windows-x64-cuda135.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-glimmer-v0.20.0-windows-x64-cuda135.exe) | **仅 Muse-Glimmer 引擎**。适用于已有 CUDA 环境的用户。首次安装建议选择 All-in-One 压缩包。 |
 
-打开安装包前，请从同一版本下载 `SHA256SUMS`。在下载文件夹中打开 PowerShell，运行对应的命令，并将完整的 **Hash** 值与同名文件条目核对。
+打开文件前，请将完整的 SHA-256 值与同一版本的 [`SHA256SUMS`](https://github.com/zapabob/Strata/releases/download/v0.20.0/SHA256SUMS) 中同名文件的记录逐位核对。下面的 PowerShell 示例用于检查 All-in-One 压缩包。
 
 ```powershell
-Get-FileHash .\Strata-All-in-One-v0.17.0-windows-x64-cuda135.zip -Algorithm SHA256
-Get-FileHash .\Strata-0.19.0-windows-x64-setup.exe -Algorithm SHA256
-Get-FileHash .\Strata-0.19.0-windows-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip -Algorithm SHA256
 ```
-
-## Ubuntu 24.04 x86_64
-
-Ubuntu 安装包不包含在 v0.17.0 版本中；请在 Ubuntu 24.04 上使用 `tools/release/build_ubuntu.py` 构建。Ubuntu 的 All-in-One 压缩包包含浏览器界面、Node、Control 以及两个 CUDA 13.5 引擎。请安装兼容的 NVIDIA 驱动，并从同一版本下载压缩包和 `SHA256SUMS`。在下载文件夹中运行以下命令。
-
-```sh
-archive=Strata-All-in-One-v0.17.0-ubuntu-x86_64-cuda135.tar.gz
-grep -F "  $archive" SHA256SUMS | sha256sum --check --strict - &&
-mkdir strata-0.17.0 &&
-tar -xzf "$archive" -C strata-0.17.0 &&
-./strata-0.17.0/start-strata.sh
-```
-
-在本机浏览器中打开 `http://127.0.0.1:8791`。使用 Strata 期间请保持终端开启，按 Ctrl+C 可停止服务器。模型需另行下载。
 
 ## 开始对话
 
-1. 使用独立安装程序或便携版 ZIP 时，在 **Settings → Update engine** 中获取适合当前 GPU 的引擎。各版本都可在 **Models** 中选择兼容的模型。在 **Settings** 中调整模型偏好，或[将工作分配到多块 GPU](docs/MULTI_GPU.md)。
-2. 在 **Chat** 中发送简短消息。询问图片时，请选择视觉模型并点击 **+ → Take a photo**。等待出现预览后再点击 **Capture**。如果摄像头失败，可尝试 **Flip camera**。照片以 JPEG 格式附加。
-3. 在 **Monitor** 中查看内存占用和请求历史。如需连接其他应用，打开 **Serving** 并复制接口地址。仅限本机访问时请保留 `127.0.0.1`。
+1. 在 **Models** 中选择兼容的模型，或导入本地 GGUF 文件。检查每块 GPU 的可用显存和系统可用内存。
+2. 在 **Chat** 中发送一个简短问题。要附加图片，请在 **Settings** 中选择视觉模型及配套的视觉投影器，再添加图片。
+3. 要连接其他应用，请从 **Serving** 复制服务地址和模型 ID。仅在本机使用时，保留 `127.0.0.1`。
 
-## 运行 GUI 回归测试
+## 0.20.0 的混合量化 GGUF 支持
 
-请使用 Node 24.22.3 以及 Edge 或 Chromium。在 `app/host` 目录中打开 PowerShell 并运行以下命令。
+通过 CMake 构建的 Universal 解码器可读取 **37 种张量存储格式**。即使文件名含有 `Q4_K_M`，其中也可能有 `Q6_K` 张量。读取器分别检查每个张量的类型、形状及其在所属分片内的字节范围。
 
-```powershell
-npm ci
-npm run typecheck
-npm run build
-node tests/browser/camera-capture.mjs
-node tests/browser/hakua-nav-regression.mjs
-npm run serve
+独立的 FP64 解码器抽查文件中已经存储的权重。这项检查无法衡量与量化前原始权重的偏差。完整推理还需要引擎支持模型的架构和变换。对于需要旋转激活向量的 Gyro 或 Prism 模型，请使用支持相应变换的专用引擎。
+
+[格式与限制](engine/src/universal_gguf/ORACLE_LAYERS.md) · [复现 FP64 检查](engine/tests/muse_glimmer/FP64_AUDIT.md)
+
+## 终端
+
+将 `strata` 加入 PATH 后，第一条命令可预览关闭 Engram 的 Muse-Glimmer 启动方案，不会启动推理。第二条命令显示服务器状态。
+
+```sh
+strata launch --plan --family glimmer --parallel 1 --engram-dtype off
+strata launch --status
 ```
 
-保持主机运行。在另一个终端中进入 `app/host`，运行 `node scripts/pw-real-e2e.mjs`。如果主机地址不是 `http://127.0.0.1:8791`，请设置 `STRATA_URL`。
+### Muse-Glimmer 与 Q4D4
 
-Playwright 会检查 Chat、Models、Settings、Monitor 和 Serving 界面，以及 Hakua 聊天和使用模拟视频流的摄像头拍照。真实 GPU 推理需另行验证。请参阅 [GLM-5.4 实验性 CUDA 测试](engine/tests/glm54/README.md)。仅检查 DFlash2 包无法验证推测解码。
+日常使用时，在模型设置中将 **DSV4.1 Engram source** 保持为 **Off**。读取本地表时选择 **Local Q8_0**。只有选择 **Hugging Face Q8_0 (range reads)** 才会通过 HTTPS 从固定版本中读取所需的行。服务方可以看到请求的行位置，这些位置取决于你的输入。
 
-[命令行](docs/TERMINAL_LAUNCH.md) · [从源码安装](docs/SOURCE_INSTALL.md) · [上游 Strata](https://github.com/Niko1221/Strata) · [MIT 许可证](LICENSE)
+请使用单会话和与 Muse 匹配的 mHC 适配器。如果适配器没有内嵌含词元合并优先级的 Q4D4 映射表，请另行指定。将示例中的文件名替换为实际路径，即可预览在线读取方案。
 
-模型许可证另行适用。
+```sh
+strata launch --plan --family glimmer --parallel 1 --engram-dtype hf-q8 --engram-corr "muse-adapter.gguf" --q4d4-map "muse.q4d4"
+```
+
+先查看启动方案，确认是否需要下载模型或引擎。准备启动时再去掉 `--plan`。要关闭 Engram，请移除两个文件参数并使用 `--engram-dtype off` 启动。
+
+### 实验选项
+
+- **Muse 常驻 KV（BasinKV）** 默认关闭。`--resident-kv all` 给所有候选页评分，`--resident-kv rotate256` 在每一步为每个注意力头轮流检查最多 256 页。两种模式都采用稀疏注意力，回答可能变化。系统内存中的 INT8 历史记录随上下文增长。请选择单会话和自动或 FP16 KV，关闭推测解码、文本前瞻和 QSA 索引。使用 `--resident-kv off` 恢复常规模式进行对照。
+- **光锥选择**在兼容的 QSA 层默认开启，**双随机矩阵残差混合**在兼容的四流层默认开启。要同时关闭这两项，请在启动命令中加入 `--hp-lightcone off --hp-residual off`。
+
+### QSA indexer
+
+[`MGQSA001`](docs/MUSE_MOE4.md#qsa-indexer) 和 `SFQSA002` 是两种不同的可选索引格式。原生引擎 `strata-glimmer` 接受 `--qsa-index FILE`。使用 `SFQSA002` 时请选择单会话，关闭推测解码和文本前瞻。可用同一输入和 `--qsa-index off` 进行对照。
+
+## 构建与验证
+
+在仓库根目录运行 `python tools/check`。在 `app/host` 中依次运行 `npm ci`、`npm run typecheck`、`npm test` 和 `npm run build`。浏览器界面和 GPU 实际推理需分别验证。
+
+[Terminal](docs/TERMINAL_LAUNCH.md) · [从源码安装](docs/SOURCE_INSTALL.md) · [多 GPU 配置](docs/MULTI_GPU.md) · [上游 Strata](https://github.com/Niko1221/Strata) · [MIT 许可证](LICENSE)
+
+模型权重和随附的依赖库各自适用其许可证。

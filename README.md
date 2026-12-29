@@ -2,61 +2,75 @@
 
 [日本語](README.ja.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Français](README.fr.md) · [Polski](README.pl.md) · [Português do Brasil](README.pt-BR.md) · [简体中文](README.zh-CN.md)
 
-Run a language model on your PC, attach images to a conversation, or serve the same model to another application. The desktop and terminal share model settings. **Monitor** shows memory use, prompt processing and generation speed.
+Run a language model on your PC from **Chat**, the terminal or a local API. Attach an image with a compatible model. **Monitor** shows memory use, prompt processing and generation speed separately. When comparing speeds, keep the model, prompt, context limit, drafting mode and temperature fixed.
 
-[Download v0.19.0](https://github.com/zapabob/Strata/releases/tag/v0.19.0) · [Release notes](_docs/RELEASE_NOTES_v0.19.0.md) · [Hardware and models](docs/AI_REFERENCE.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
+[Releases](https://github.com/zapabob/Strata/releases) · [v0.20.0 release notes](https://github.com/zapabob/Strata/releases/tag/v0.20.0) · [Hardware and models](docs/AI_REFERENCE.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
 
-## Get started on Windows
+## Get started on Windows x64
 
-Choose **one** package. The Windows x64 builds are unsigned. Model weights are separate.
+Look for **v0.20.0** on the releases page before using the links below. Choose one package. The Windows files are unsigned. Install the NVIDIA driver separately and provide your own model weights.
 
-| If you want to… | Choose | Then |
-| --- | --- | --- |
-| Start with the CUDA 13.5 engines included | [All-in-One ZIP](https://github.com/zapabob/Strata/releases/download/v0.19.0/Strata-All-in-One-v0.19.0-windows-x64-cuda135.zip) | Extract into an empty folder with a short path. Close Strata and run `Start-Strata.cmd`. |
-| Update an existing desktop installation | [Windows installer](https://github.com/zapabob/Strata/releases/download/v0.19.0/Strata-0.19.0-windows-x64-setup.exe) | Back up your chats and settings, close Strata and reuse your installation folder. |
-| Keep the desktop in its own directory | [Portable ZIP](https://github.com/zapabob/Strata/releases/download/v0.19.0/Strata-0.19.0-windows-x64-portable.zip) | Extract the whole archive, then start `strata-desktop.exe`. |
+| Package | When to use it |
+| --- | --- |
+| [`Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip) | **App and CUDA 13.5 engines.** Close Strata. Extract everything to a short local path and run `Start-Strata.cmd`. Setup creates a per-user copy on first launch. |
+| [`Strata-0.20.0-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-0.20.0-windows-x64-setup.exe) | **Update the desktop app.** Back up chats and settings, close Strata and select your current installation folder. Install the engine separately. |
+| [`Strata-0.20.0-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-0.20.0-windows-x64-portable.zip) | **Portable app.** Extract the entire archive to a fresh folder and run `strata-desktop.exe`. Install the engine separately. |
+| [`Strata-glimmer-v0.20.0-windows-x64-cuda135.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-glimmer-v0.20.0-windows-x64-cuda135.exe) | **Muse-Glimmer engine only.** For an existing CUDA setup. Choose the All-in-One ZIP for a first installation. |
 
-Compare the file's SHA-256 with [SHA256SUMS](https://github.com/zapabob/Strata/releases/download/v0.19.0/SHA256SUMS) before running it. For the installer, use PowerShell.
+Before opening the file, compare its entire SHA-256 hash with the entry for that filename in [`SHA256SUMS`](https://github.com/zapabob/Strata/releases/download/v0.20.0/SHA256SUMS) from the same release. This PowerShell example checks the All-in-One ZIP.
 
 ```powershell
-Get-FileHash .\Strata-All-in-One-v0.19.0-windows-x64-cuda135.zip -Algorithm SHA256
+Get-FileHash .\Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip -Algorithm SHA256
 ```
 
-1. Open **Models**, choose a model that fits your GPU and RAM, or import a compatible GGUF. The installer and portable app use separate engine components.
-2. Open **Chat** and send a short prompt. For images, select the matching projector and attach a file. If no image control appears, check the model and engine in **Settings**.
-3. To connect a local client, copy the address and model ID from **Serving**. Keep the server on `127.0.0.1` for access from this PC.
+## Your first conversation
 
-## What changed in 0.19.0
+1. In **Models**, select a compatible model or import a local GGUF. Check free memory on each GPU and in system RAM.
+2. In **Chat**, send a short prompt. For images, choose a vision model and its matching projector in **Settings**, then attach the image.
+3. For another app, copy the address and model ID from **Serving**. Keep `127.0.0.1` for access from this PC.
 
-**Muse-Glimmer 2-GPU Windows WDDM Pseudo-P2P & Pseudo-SLI Asymmetric FFN TP2.** On heterogeneous Windows WDDM dual-GPU setups where native `cudaDeviceEnablePeerAccess` is unavailable (e.g. RTX 3080 10 GB `sm_86` 760 GB/s + RTX 5060 Ti 16 GB `sm_120` 448 GB/s), `strata-glimmer` now combines:
+## Mixed GGUF files in 0.20.0
 
-- **Pseudo-GPU P2P (`glimmer_pseudo_p2p.cu`)**: Portable mapped zero-copy pinned memory (`cudaHostAllocMapped | cudaHostAllocPortable`) with system-scope acquire/release atomics (`st.release.sys` / `ld.acquire.sys` + `__threadfence_system()`) and immediate WDDM `cudaStreamQuery` flushes, captured directly inside per-device CUDA Graphs (`graph_dev0` + `graph_dev1`).
-- **Pseudo-SLI Asymmetric FFN TP2**: Shards all 52 layers' 78 FFN superblock groups across both GPUs in proportion to effective bandwidth (e.g. 52/78 on RTX 3080 + 26/78 on RTX 5060 Ti = 1,208 GB/s combined), broadcasting pre-quantized `Q8_1` activations in a single fused CTA kernel (44% less PCIe traffic than BF16, zero peer re-quantization).
-- **2-GPU Planner & Heterogeneous Feature Fixes**: Keeps the DFlash-2 selector on GPU whenever combined dual-GPU VRAM exceeds 16.5 GiB (eliminating ~230 ms/round CPU stalls), balances layer cuts by measured GPU memory bandwidth, and enables per-device `sm_86` tiled + `sm_120` NVFP4/FP8 prefill simultaneously.
+The Universal decoder built with CMake reads **37 tensor storage formats**. A file named `Q4_K_M` can contain `Q6_K` tensors too. The reader checks each tensor’s type, dimensions and byte range within its own shard.
 
-Measured on **RTX 3080 10 GB + RTX 5060 Ti 16 GB** (`Muse-Glimmer-1.5-30B-CHiPS-Abliterated-UD-IQ4_XS.gguf` + `dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf`, Windows 11, CUDA 13.5, `--gpus 2 --ctx 8192 --kv q8_0 --temp 0`):
+An independent FP64 decoder checks samples of stored weights. This test cannot measure the error introduced by quantizing the original model. Full inference also depends on the model architecture and any required transforms. Use a compatible dedicated engine for Gyro or Prism models that require rotated activations.
 
-| Workload (256 gen tok) | Default 0.15.0 Baseline | 0.18.0 Tuned Baseline | **0.19.0 Pseudo-SLI TP2 + Pseudo-P2P** | Notes |
-| --- | --- | --- | --- | --- |
-| Code generation (`draft-k=7`) | `13.92 tok/s` (`pp=5049ms`) | `56.13 tok/s` (`avg_target=44.2ms`) | **`59.41 tok/s`** (`avg_target=38.8ms`, `pp=226ms`) | -17% verify latency, 4.27× vs default |
-| Class refactoring (`draft-k=15, muse`) | — | `102.88 tok/s` (PP Graphs) | **`126.61 tok/s`** (`pp=950ms`) | +23% vs PP Graphs |
-| Coding-agent edit (`draft-k=15, muse`) | — | `avg_target=88.8ms` (`pp=1163ms`) | **`171.5–216.7 tok/s`** (BF16) / **`202.09 tok/s`** (FP32) | 256/256 bit-exact greedy parity in FP32 mode (`GLIMMER_PSEUDO_P2P_FP32=1`) |
-
-Opt-out / tuning environment variables: `GLIMMER_PSEUDO_SLI=0` (disable TP2), `GLIMMER_PSEUDO_P2P=0` (fallback to pinned DMA), `GLIMMER_PSEUDO_P2P_FP32=1` (bit-exact FP32 reduce), `GLIMMER_PSEUDO_SLI_DEV0_GROUPS=N` (manual GPU 0 FFN group count).
-
-**Previous 0.18.0 highlights.** Shared Muse-Glimmer lookahead (`auto` / `muse`), DeepSeek Engram (`hf-q8` / local table), and experimental `--muse-log-pages` KV history remain available.
+[Supported formats and limits](engine/src/universal_gguf/ORACLE_LAYERS.md) · [Reproduce the FP64 audit](engine/tests/muse_glimmer/FP64_AUDIT.md)
 
 ## Terminal
 
-With the [Terminal](docs/TERMINAL_LAUNCH.md) on your path, preview a launch first. The plan does not start inference.
+With `strata` on your path, preview a Muse-Glimmer launch. The first command leaves Engram off and starts no inference. The second reports the current server status.
 
 ```sh
-strata launch --plan --family glimmer --glimmer-lookahead auto
+strata launch --plan --family glimmer --parallel 1 --engram-dtype off
 strata launch --status
 ```
 
+### Muse-Glimmer and Q4D4
+
+In **Settings → DSV4.1 Engram source**, leave **Off** for ordinary use. Choose **Local Q8_0** to read a local table. Only **Hugging Face Q8_0 (range reads)** requests rows over HTTPS from a pinned revision. The service sees which rows your input selects.
+
+Set `--parallel 1` and supply a matching Muse mHC adapter. Supply a Q4D4 map with tokenization ranks unless the adapter already embeds one. Replace the example paths with your files. The plan below previews the online option.
+
+```sh
+strata launch --plan --family glimmer --parallel 1 --engram-dtype hf-q8 --engram-corr "muse-adapter.gguf" --q4d4-map "muse.q4d4"
+```
+
+Review the plan, including any model or engine downloads. Remove `--plan` only when you are ready to launch. To turn Engram off, omit both file options and launch with `--engram-dtype off`.
+
+### Experimental settings
+
+- **Muse resident KV (BasinKV)** is off by default. `--resident-kv all` scores all eligible pages. `--resident-kv rotate256` checks up to 256 per head per step. Both use sparse attention and INT8 history in host RAM, so answers may change and RAM use grows with context. Use one session, Auto or FP16 KV, and disable drafting, lookahead and the QSA index. Use `--resident-kv off` for a baseline.
+- **Light-cone selection** and **doubly stochastic residual mixing** default to on for compatible QSA and four-stream layers respectively. To compare, add `--hp-lightcone off --hp-residual off` to the launch command.
+
+### QSA indexer
+
+The optional [`MGQSA001`](docs/MUSE_MOE4.md#qsa-indexer) and `SFQSA002` indexes are separate formats. The native `strata-glimmer` engine accepts `--qsa-index FILE`. For `SFQSA002` use one session without drafting or lookahead. Compare with `--qsa-index off` on the same prompt.
+
 ## Build and verify
 
-See [source setup](docs/SOURCE_INSTALL.md), [multi-GPU placement](docs/MULTI_GPU.md) and [Windows release instructions](docs/HAKUA_RELEASE.md). To check the desktop from `app/host`, run `npm ci`, `npm run typecheck`, `npm test` and `npm run build`. From the repository root, `python tools/check` runs the project checks for available toolchains.
+From the repository root, run `python tools/check`. In `app/host`, run `npm ci`, `npm run typecheck`, `npm test` and `npm run build`. Browser checks and GPU inference tests cover different behavior.
 
-[Upstream Strata](https://github.com/Niko1221/Strata) · [MIT license](LICENSE) · Model and bundled dependency licenses apply separately.
+[Terminal](docs/TERMINAL_LAUNCH.md) · [Source setup](docs/SOURCE_INSTALL.md) · [Multiple GPUs](docs/MULTI_GPU.md) · [Upstream Strata](https://github.com/Niko1221/Strata) · [MIT license](LICENSE)
+
+Model weights and bundled dependencies have separate licenses.

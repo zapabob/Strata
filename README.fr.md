@@ -1,75 +1,76 @@
 # Hakua / Strata
 
-[English](README.md) · [日本語](README.ja.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Français](README.fr.md) · [Polski](README.pl.md) · [Português (Brasil)](README.pt-BR.md) · [简体中文](README.zh-CN.md)
+[English](README.md) · [日本語](README.ja.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Polski](README.pl.md) · [Português do Brasil](README.pt-BR.md) · [简体中文](README.zh-CN.md)
 
-Exécutez un modèle d'IA sur votre PC, posez vos questions dans **Chat** et suivez l'utilisation de la mémoire et la vitesse de génération dans **Monitor**. D'autres applications peuvent s'y connecter via l'API locale compatible avec OpenAI ou Anthropic.
+Utilisez un modèle de langage sur votre PC depuis **Chat**, le terminal ou une API locale. Avec un modèle compatible, vous pouvez joindre des images. **Monitor** distingue la mémoire utilisée, la vitesse de traitement de la demande et la vitesse de génération. Pour comparer les performances, gardez le même modèle, la même consigne, la même limite de contexte, le même mode de brouillon et la même température.
 
-[Téléchargements](https://github.com/zapabob/Strata/releases) · [Notes de la version v0.17.0](_docs/RELEASE_NOTES_v0.17.0.md) · [Dépannage](docs/TROUBLESHOOTING.md)
+[Versions](https://github.com/zapabob/Strata/releases) · [Notes de la v0.20.0](https://github.com/zapabob/Strata/releases/tag/v0.20.0) · [Matériel et modèles](docs/AI_REFERENCE.md) · [Dépannage](docs/TROUBLESHOOTING.md)
 
-## Nouveautés de la v0.17.0
+## Démarrer sous Windows x64
 
-- **Interpolation hyperbolique sur 4 tokens + HorizonKV `SBOX-8` Sparse O(1) KV + `SalienceNeedleVault`** : Interpolation hyperbolique fermée alignée en phase par blocs de 4 tokens (`Z_4` / `M_4`, erreur **4,41×10⁻¹⁰** contre **2,17×10⁻²** pour le centroïde), coffre associatif O(1) à 4 voies `SalienceNeedleVault` pour les faits exacts à mi-contexte et sélection éparse à budget fixe `QBox × KBox` (`SBOX-8`, MIT HorizonKV) avec anneau froid INT8 en RAM (`ri=16`, **0 o** de croissance VRAM sur RTX 3080 et RTX 5060 Ti).
+Vérifiez que **v0.20.0** figure dans la liste des versions avant de suivre ces liens. Choisissez un paquet. Les fichiers Windows ne sont pas signés. Installez le pilote NVIDIA et téléchargez les poids du modèle séparément.
 
-- **Fusion 3-way complète avec l'amont (`Niko1221/Strata` v0.2.44 / moteur 0.1.96)** : **Hy4.1-Flash GGUF** natif 4 fabricants (CUDA / HIP / Metal / SYCL, DFly2.1 + Vision, SWA ring KV 30×512, contexte 4K–1M, `--parallel`), optimisations CUDA Stage 1 & 2 pour **NemoChonk GSQ-RCO** et correctifs de téléchargement TUI/CLI tout en préservant toutes les fonctionnalités Hakua.
-- **DSV4.1 Engram (N-gram) en GUI et CLI (GLM-5.4, Meta Glimmer & Qwen4)** : Connexion complète de `DeepSeek-V4.1-Flash-1214-engram-Q8_0.gguf_file` et des tables BF16 dans les moteurs C++, l'interface (`NativeSettings`) et la CLI (`--engram-dtype`, `--dsv41-shard3` / `--ngram-table`, `--engram-corr`).
-- **Recherche O(1) + masquage des lectures pendant le Prefill** : Cache O(1) associatif à 4 voies + worker persistant + flux CUDA H2D non bloquant masquant **100,0 %** de la latence Engram derrière les GEMM Prefill de la couche 0 (**0 µs** d'attente exposée, **512/512** succès à chaud, exact au bit près sur RTX 3080 et RTX 5060 Ti).
-- **Suite Cleanroom MIT CUDA 13.5 / C++20 & Oracle GGUF (`tools/`)** : Couche logicielle **MXFP4/NVFP4** pour RTX 3080 (`sm_86`) (**201,5 / 279,1 Go/s** Decode, **69,9 TFLOPS** Prefill), **GPU Soft-MCU** (**6,92×–8,09×**), **Hierarchical O(1) KV**, RTX 3080 FP16-accum (**105,8 TFLOPS**) et **Oracle GGUF** révisé.
-
-## Choisir un paquet Windows x64
-
-La version de bureau v0.17.0 n'est pas signée. Sauvegardez vos discussions et vos réglages avant la mise à jour. Consultez d'abord la [configuration matérielle requise](docs/AI_REFERENCE.md) et la [taille des modèles](docs/MODELS.md). Installez le pilote GPU et téléchargez les modèles séparément.
-
-| Paquet | Démarrage |
+| Paquet | Utilisation |
 | --- | --- |
-| `Strata-All-in-One-v0.17.0-windows-x64-cuda135.zip` | Extrayez tout dans un chemin local court, fermez Strata et lancez `Start-Strata.cmd`. |
-| `Strata-0.19.0-windows-x64-setup.exe` | Exécutez le programme d'installation pour votre compte Windows, puis ouvrez Strata. |
-| `Strata-0.19.0-windows-x64-portable.zip` | Extrayez le ZIP dans un nouveau dossier et ouvrez `Strata\strata-desktop.exe`. |
+| [`Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip) | **Application et moteurs CUDA 13.5.** Fermez Strata, décompressez toute l’archive dans un dossier local au chemin court et lancez `Start-Strata.cmd`. Le premier démarrage prépare une copie pour votre compte. |
+| [`Strata-0.20.0-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-0.20.0-windows-x64-setup.exe) | **Mise à jour de l’application de bureau.** Sauvegardez les conversations et les réglages, fermez Strata et choisissez le dossier d’installation actuel. Installez le moteur séparément. |
+| [`Strata-0.20.0-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-0.20.0-windows-x64-portable.zip) | **Application portable.** Décompressez toute l’archive dans un nouveau dossier et ouvrez `strata-desktop.exe`. Installez le moteur séparément. |
+| [`Strata-glimmer-v0.20.0-windows-x64-cuda135.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-glimmer-v0.20.0-windows-x64-cuda135.exe) | **Moteur Muse-Glimmer seul.** Pour un environnement CUDA déjà configuré. Pour une première installation, choisissez l’archive All-in-One. |
 
-Avant d'ouvrir un paquet, téléchargez `SHA256SUMS` depuis la même version. Dans PowerShell, exécutez la commande correspondante dans votre dossier de téléchargement et comparez la valeur **Hash** complète à la ligne portant ce nom de fichier.
+Avant d’ouvrir le fichier, comparez son empreinte SHA-256 complète à l’entrée du même nom dans le fichier [`SHA256SUMS`](https://github.com/zapabob/Strata/releases/download/v0.20.0/SHA256SUMS) de cette version. Cet exemple PowerShell vérifie l’archive All-in-One.
 
 ```powershell
-Get-FileHash .\Strata-All-in-One-v0.17.0-windows-x64-cuda135.zip -Algorithm SHA256
-Get-FileHash .\Strata-0.19.0-windows-x64-setup.exe -Algorithm SHA256
-Get-FileHash .\Strata-0.19.0-windows-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip -Algorithm SHA256
 ```
 
-## Ubuntu 24.04 x86_64
+## Première conversation
 
-Les paquets Ubuntu ne font pas partie de la version v0.17.0 ; compilez-les sur Ubuntu 24.04 avec `tools/release/build_ubuntu.py`. Une archive All-in-One Ubuntu contient l'interface dans le navigateur, Node, Control et les deux moteurs CUDA 13.5. Installez un pilote NVIDIA compatible et téléchargez l'archive et `SHA256SUMS` depuis la même version. Exécutez ces commandes dans votre dossier de téléchargement.
+1. Dans **Models**, choisissez un modèle compatible ou importez un fichier GGUF local. Vérifiez la mémoire libre de chaque GPU et la mémoire vive du PC.
+2. Envoyez une courte question dans **Chat**. Pour joindre une image, sélectionnez dans **Settings** un modèle de vision et son projecteur.
+3. Pour connecter une autre application, copiez l’adresse et l’identifiant du modèle depuis **Serving**. Gardez `127.0.0.1` pour un accès limité à ce PC.
+
+## Fichiers GGUF mixtes dans la version 0.20.0
+
+Le décodeur Universal compilé avec CMake lit **37 formats de stockage des tenseurs**. Un fichier dont le nom contient `Q4_K_M` peut aussi renfermer des tenseurs `Q6_K`. Le lecteur vérifie le type, les dimensions et la plage d’octets de chaque tenseur dans le fragment qui le contient.
+
+Un décodeur FP64 indépendant vérifie des échantillons des poids enregistrés. Ce test ne mesure pas l’écart avec les poids d’origine. L’inférence exige aussi un moteur compatible avec l’architecture et les transformations du modèle. Les modèles Gyro ou Prism qui appliquent une rotation aux activations nécessitent un moteur spécialisé.
+
+[Formats et limites](engine/src/universal_gguf/ORACLE_LAYERS.md) · [Reproduire la vérification FP64](engine/tests/muse_glimmer/FP64_AUDIT.md)
+
+## Terminal
+
+Lorsque `strata` est dans votre PATH, la première commande affiche le plan de lancement de Muse-Glimmer avec Engram désactivé, sans démarrer l’inférence. La seconde indique l’état du serveur.
 
 ```sh
-archive=Strata-All-in-One-v0.17.0-ubuntu-x86_64-cuda135.tar.gz
-grep -F "  $archive" SHA256SUMS | sha256sum --check --strict - &&
-mkdir strata-0.17.0 &&
-tar -xzf "$archive" -C strata-0.17.0 &&
-./strata-0.17.0/start-strata.sh
+strata launch --plan --family glimmer --parallel 1 --engram-dtype off
+strata launch --status
 ```
 
-Ouvrez `http://127.0.0.1:8791` sur ce PC. Laissez le terminal ouvert pendant l'utilisation de Strata. Appuyez sur Ctrl+C dans ce terminal pour arrêter le serveur. Téléchargez le modèle séparément.
+### Muse-Glimmer et Q4D4
 
-## Démarrer une conversation
+Dans les réglages du modèle, laissez **DSV4.1 Engram source** sur **Off** en usage courant. Choisissez **Local Q8_0** pour une table locale. Seule l’option **Hugging Face Q8_0 (range reads)** demande des lignes par HTTPS depuis une révision fixe. Le service voit les positions des lignes, qui dépendent de votre saisie.
 
-1. Avec le programme d'installation autonome ou le ZIP portable, ouvrez **Settings → Update engine** pour obtenir le moteur adapté à votre GPU. Dans toutes les éditions, choisissez un modèle compatible dans **Models**. Utilisez **Settings** pour ajuster les préférences du modèle ou [répartir le travail entre plusieurs GPU](docs/MULTI_GPU.md).
-2. Dans **Chat**, envoyez une courte demande. Pour les questions sur une image, choisissez un modèle de vision et sélectionnez **+ → Take a photo**. Attendez l'aperçu avant d'appuyer sur **Capture**. Si la caméra échoue, essayez **Flip camera**. La photo est jointe au format JPEG.
-3. Consultez **Monitor** pour l'utilisation de la mémoire et l'historique des requêtes. Pour connecter une autre application, ouvrez **Serving** et copiez le point d'accès. Gardez `127.0.0.1` pour limiter l'accès à ce PC.
+Utilisez une seule session et un adaptateur mHC adapté à Muse. Si la table Q4D4 avec les rangs de fusion des jetons n’est pas intégrée à l’adaptateur, fournissez-la séparément. Remplacez les noms d’exemple par les chemins de vos fichiers pour prévisualiser l’option en ligne.
 
-## Exécuter les tests de régression de l'interface
-
-Utilisez Node 24.22.3 et Edge ou Chromium. Dans `app/host`, exécutez les commandes suivantes dans PowerShell.
-
-```powershell
-npm ci
-npm run typecheck
-npm run build
-node tests/browser/camera-capture.mjs
-node tests/browser/hakua-nav-regression.mjs
-npm run serve
+```sh
+strata launch --plan --family glimmer --parallel 1 --engram-dtype hf-q8 --engram-corr "muse-adapter.gguf" --q4d4-map "muse.q4d4"
 ```
 
-Laissez l'hôte en cours d'exécution. Dans un autre terminal ouvert dans `app/host`, exécutez `node scripts/pw-real-e2e.mjs`. Définissez `STRATA_URL` si l'hôte utilise une autre adresse que `http://127.0.0.1:8791`.
+Vérifiez le plan et les éventuels téléchargements de modèles ou de moteurs. Retirez `--plan` au moment du lancement. Pour désactiver Engram, retirez les deux options de fichier et lancez avec `--engram-dtype off`.
 
-Playwright vérifie Chat, Models, Settings, Monitor et Serving, ainsi que le chat Hakua et la capture par caméra avec un flux vidéo simulé. L'inférence réelle sur GPU demande une validation distincte. Consultez les [tests CUDA expérimentaux pour GLM-5.4](engine/tests/glm54/README.md). La seule inspection d'un paquet DFlash2 ne vérifie pas le décodage spéculatif.
+### Réglages expérimentaux
 
-[Terminal](docs/TERMINAL_LAUNCH.md) · [Installation depuis les sources](docs/SOURCE_INSTALL.md) · [Strata d'origine](https://github.com/Niko1221/Strata) · [Licence MIT](LICENSE)
+- **Muse resident KV (BasinKV)** est désactivé par défaut. `--resident-kv all` évalue toutes les pages admissibles et `--resident-kv rotate256` en examine jusqu’à 256 par tête d’attention à chaque étape. Les deux modes utilisent l’attention éparse et conservent l’historique INT8 en mémoire vive. Les réponses peuvent changer et la mémoire requise augmente avec le contexte. Utilisez une session et le cache KV en mode Auto ou FP16. Désactivez le brouillon, l’anticipation du texte et l’index QSA. Comparez avec `--resident-kv off`.
+- La **sélection par cône de lumière** et le **mélange résiduel par matrices bistochastiques** sont actifs par défaut, respectivement pour les couches QSA et les couches à quatre flux compatibles. Ajoutez `--hp-lightcone off --hp-residual off` pour les désactiver.
 
-Les licences des modèles s'appliquent séparément.
+### QSA indexer
+
+[`MGQSA001`](docs/MUSE_MOE4.md#qsa-indexer) et `SFQSA002` sont deux formats d’index facultatifs. Le moteur natif `strata-glimmer` accepte `--qsa-index FILE`. Pour `SFQSA002`, utilisez une seule session sans brouillon ni anticipation. Comparez la même consigne avec `--qsa-index off`.
+
+## Compilation et vérification
+
+Exécutez `python tools/check` à la racine du dépôt. Dans `app/host`, lancez `npm ci`, `npm run typecheck`, `npm test` et `npm run build`. Vérifiez séparément l’interface dans le navigateur et l’inférence sur GPU.
+
+[Terminal](docs/TERMINAL_LAUNCH.md) · [Installation depuis les sources](docs/SOURCE_INSTALL.md) · [Plusieurs GPU](docs/MULTI_GPU.md) · [Projet Strata d’origine](https://github.com/Niko1221/Strata) · [Licence MIT](LICENSE)
+
+Les poids des modèles et les bibliothèques incluses ont leurs propres licences.
