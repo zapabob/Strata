@@ -1,11 +1,12 @@
 // engine/src/universal_gguf/universal_cpu_quant.c
 // Pure C11 universal dequantizers & L1-tiled ISA-dispatched quantized dot products
-// covering all 27 GGUF quantization formats including GSQ-RCO mixed I/K-quants, MXFP4, NVFP4, TQ1_0, TQ2_0.
+// The wire type of each tensor selects its codec, independently of the model name.
 #define GGML_COMMON_DECL_C
 #define GGML_COMMON_IMPL_C
 #include "strata/quant/strata-quant-common.h"
 
 #include "universal_cpu_isa.h"
+#include "universal_raw_codec.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -54,40 +55,7 @@ static const int8_t k_mxfp4_vals_x2[16] = {
 };
 
 int strata_cpu_quant_block_info(int qtype, int* block_elems, int* block_bytes) {
-    int e = 0, b = 0;
-    switch (qtype) {
-    case STRATA_QTYPE_F32:     e = 1;   b = 4;   break;
-    case STRATA_QTYPE_F16:     e = 1;   b = 2;   break;
-    case STRATA_QTYPE_BF16:    e = 1;   b = 2;   break;
-    case STRATA_QTYPE_Q4_0:    e = 32;  b = 18;  break;
-    case STRATA_QTYPE_Q4_1:    e = 32;  b = 20;  break;
-    case STRATA_QTYPE_Q5_0:    e = 32;  b = 22;  break;
-    case STRATA_QTYPE_Q5_1:    e = 32;  b = 24;  break;
-    case STRATA_QTYPE_Q8_0:    e = 32;  b = 34;  break;
-    case STRATA_QTYPE_Q2_K:    e = 256; b = 84;  break;
-    case STRATA_QTYPE_Q3_K:    e = 256; b = 110; break;
-    case STRATA_QTYPE_Q4_K:    e = 256; b = 144; break;
-    case STRATA_QTYPE_Q5_K:    e = 256; b = 176; break;
-    case STRATA_QTYPE_Q6_K:    e = 256; b = 210; break;
-    case STRATA_QTYPE_IQ2_XXS: e = 256; b = 66;  break;
-    case STRATA_QTYPE_IQ2_XS:  e = 256; b = 74;  break;
-    case STRATA_QTYPE_IQ3_XXS: e = 256; b = 98;  break;
-    case STRATA_QTYPE_IQ1_S:   e = 256; b = 50;  break;
-    case STRATA_QTYPE_IQ4_NL:  e = 32;  b = 18;  break;
-    case STRATA_QTYPE_IQ3_S:   e = 256; b = 110; break;
-    case STRATA_QTYPE_IQ2_S:   e = 256; b = 82;  break;
-    case STRATA_QTYPE_IQ4_XS:  e = 256; b = 136; break;
-    case STRATA_QTYPE_IQ1_M:   e = 256; b = 56;  break;
-    case STRATA_QTYPE_TQ1_0:   e = 256; b = 54;  break;
-    case STRATA_QTYPE_TQ2_0:   e = 256; b = 66;  break;
-    case STRATA_QTYPE_MXFP4:   e = 32;  b = 17;  break;
-    case STRATA_QTYPE_NVFP4:   e = 64;  b = 36;  break;
-    case STRATA_QTYPE_Q2_0:    e = 64;  b = 18;  break;
-    default: return 0;
-    }
-    if (block_elems) *block_elems = e;
-    if (block_bytes) *block_bytes = b;
-    return 1;
+    return strata_uq_layout(qtype, block_elems, block_bytes);
 }
 
 int strata_cpu_quant_supported(int qtype) {
@@ -97,6 +65,7 @@ int strata_cpu_quant_supported(int qtype) {
 size_t strata_cpu_quant_row_bytes(int qtype, int64_t n) {
     int e = 0, b = 0;
     if (n < 0 || !strata_cpu_quant_block_info(qtype, &e, &b) || (n % e) != 0) return 0;
+    if ((uint64_t)(n / e) > SIZE_MAX / (size_t)b) return 0;
     return (size_t)(n / e) * (size_t)b;
 }
 
@@ -649,10 +618,20 @@ static void dequant_tq2_0_c(const uint8_t* src, float* y, int64_t nb) {
 
 int strata_cpu_dequant_row(int qtype, const void* src, float* dst, int64_t n) {
     int be = 0, bb = 0;
-    if (n < 0 || !strata_cpu_quant_block_info(qtype, &be, &bb) || (n % be) != 0) return 0;
+    if (!src || !dst || n < 0 || (uint64_t)n > SIZE_MAX / sizeof(float) ||
+        !strata_cpu_quant_block_info(qtype, &be, &bb) || (n % be) != 0) return 0;
     const int64_t nb = n / be;
     const uint8_t* p = (const uint8_t*)src;
+    if (be == 128) {
+        for (int64_t b = 0; b < nb; ++b)
+            for (int lane = 0; lane < 32; ++lane)
+                strata_uq_four(qtype, p + b * bb, bb, lane, dst + b * 128 + lane * 4);
+        return 1;
+    }
     switch (qtype) {
+    case STRATA_QTYPE_F8_E4M3:
+        for (int64_t i = 0; i < n; ++i) dst[i] = strata_uq_e4m3(p[i]);
+        return 1;
     case STRATA_QTYPE_F32:     memcpy(dst, src, (size_t)n * 4); return 1;
     case STRATA_QTYPE_F16: {
         const uint16_t* h = (const uint16_t*)src;
@@ -693,6 +672,8 @@ int strata_cpu_dequant_row(int qtype, const void* src, float* dst, int64_t n) {
 }
 
 float strata_cpu_vec_dot_q(int qtype, const void* w_row, const float* x, int64_t n) {
+    if (!w_row || !x || n <= 0 || (uint64_t)n > SIZE_MAX / sizeof(float) ||
+        ((qtype == STRATA_QTYPE_Q8_0 || qtype == STRATA_QTYPE_Q4_0) && (n % 32) != 0)) return 0.0f;
     // Direct fused SIMD dispatch for the hottest formats.
     switch (qtype) {
     case STRATA_QTYPE_F32:  return strata_cpu_dot_f32((const float*)w_row, x, n);
@@ -715,7 +696,7 @@ float strata_cpu_vec_dot_q(int qtype, const void* w_row, const float* x, int64_t
     while (pos < n) {
         const int64_t chunk = (n - pos >= tile_elems) ? tile_elems : (n - pos);
         const size_t  cbytes = (size_t)(chunk / be) * (size_t)bb;
-        strata_cpu_dequant_row(qtype, p, tile, chunk);
+        if (!strata_cpu_dequant_row(qtype, p, tile, chunk)) return NAN;
         sum += (double)strata_cpu_dot_f32(tile, x + pos, chunk);
         p += (chunk == tile_elems) ? tile_bytes : cbytes;
         pos += chunk;

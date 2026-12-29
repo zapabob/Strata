@@ -56,7 +56,17 @@ enum StrataGgufQType {
     STRATA_QTYPE_TQ2_0   = 35,
     STRATA_QTYPE_MXFP4   = 39,
     STRATA_QTYPE_NVFP4   = 40,
-    STRATA_QTYPE_Q2_0    = 42
+    STRATA_QTYPE_Q1_0    = 41,
+    STRATA_QTYPE_Q2_0    = 42,
+    STRATA_QTYPE_F8_E4M3 = 43,
+    STRATA_QTYPE_PQ2_0   = 142,
+    STRATA_QTYPE_PTQ1_0  = 143,
+    STRATA_QTYPE_TQ2_T   = 144,
+    STRATA_QTYPE_TQK6    = 145,
+    STRATA_QTYPE_TQK7    = 146,
+    STRATA_QTYPE_TQP5    = 147,
+    STRATA_QTYPE_TQP6    = 148,
+    STRATA_QTYPE_TQP7    = 149
 };
 
 // Initialize and query detected CPU ISA.
@@ -69,7 +79,8 @@ int strata_cpu_quant_supported(int qtype);
 int strata_cpu_quant_block_info(int qtype, int* block_elems, int* block_bytes);
 size_t strata_cpu_quant_row_bytes(int qtype, int64_t n);
 
-// Pure C row dequantizer covering all 27 GGUF formats (returns 1 on success, 0 on unsupported/bad n).
+// Caller supplies a complete encoded row and space for n floats. Decodes the
+// stored basis only, returning 0 for unsupported types or invalid dimensions.
 int strata_cpu_dequant_row(int qtype, const void* src, float* dst, int64_t n);
 
 // Runtime ISA-dispatched vector primitives.

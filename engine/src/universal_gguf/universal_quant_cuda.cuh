@@ -1,6 +1,6 @@
 // engine/src/universal_gguf/universal_quant_cuda.cuh
 // Pure-native CUDA 13.5 (sm_86;sm_120, C++20) universal quantization & neural-net kernel API.
-// Covers all 27 GGUF quantization formats including GSQ-RCO mixed I/K-quants, MXFP4, NVFP4, TQ1_0, TQ2_0.
+// Low-level APIs consume the stored basis. Model-specific transforms remain the caller's responsibility.
 #pragma once
 
 #include <cstdint>
@@ -9,18 +9,21 @@
 
 namespace strata::universal::cuda {
 
-// Dequantize a raw quantized buffer of n_elems into F32 or F16 on GPU.
+// Caller owns the device buffers and stream. A true result means the layout
+// was accepted. Check launch and stream completion separately. Non-whole
+// blocks, empty buffers and unsupported types return false without a launch.
 bool dequant_f32(int qtype, const void* src, float* dst, int64_t n_elems, cudaStream_t stream);
 bool dequant_f16(int qtype, const void* src, __half* dst, int64_t n_elems, cudaStream_t stream);
 
 // Fused warp-per-row quantized GEMV: y[r] = dot(W[r, :], x[:]) (+ bias[r] if non-null)
-// Works natively for ALL 27 GGUF quant types without materializing full weight matrices!
+// Each row must consist of a whole number of blocks of the selected type.
 bool gemv_f32(int qtype, const void* W_raw, const float* x, float* y,
               int64_t rows, int64_t cols, const float* bias, cudaStream_t stream);
 
 // Sliced batched GEMV for per-head 3-D weights (one launch instead of n_slices):
 //   y[s * y_stride + r] = dot(W_bytes[s * slice_bytes + r*row : +row], x[s * x_stride : +cols])
-// for every slice s < n_slices. Same quant coverage as gemv_f32.
+// for every slice s < n_slices. Unsupported layouts return false for the
+// caller to dispatch a per-slice gemv_f32 instead.
 bool gemv_sliced_f32(int qtype, const void* W_raw, int64_t slice_bytes,
                      const float* x, int64_t x_stride, float* y, int64_t y_stride,
                      int64_t rows, int64_t cols, int64_t n_slices, cudaStream_t stream);

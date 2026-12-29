@@ -284,7 +284,8 @@ void print_usage() {
     std::printf(
         "strata-universal %s — Pure-Native C11 multi-ISA + C++20 + CUDA 13.5 Universal GGUF Runner\n"
         "Supports Dense/MoE Transformers, QSA (Query-Sparse Attention), Mamba-2 (SSD), Hybrid layers,\n"
-        "and all 27 GGUF quantization formats including GSQ-RCO mixed I/K-quants, MXFP4, NVFP4, TQ1_0, TQ2_0.\n\n"
+        "and mixed tensor types including I/K-quants, MXFP4, NVFP4, Q1_0, F8_E4M3, PQ2_0 and PTQ1_0.\n"
+        "Gyro and Prism Hadamard projections require a dedicated engine.\n\n"
         "Usage:\n"
         "  strata-universal --model FILE.gguf [--ctx N] [--gpus N | --device 0,1 | --cpu] [--threads N]\n"
         "                   [--tokens ID,ID,...] [--n MAX_NEW] [--temp T] [--top-p P] [--top-k K]\n"

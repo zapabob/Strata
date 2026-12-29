@@ -103,6 +103,8 @@ inline const char* gguf_type_name(uint32_t t) {
         return "IQ4_XS";
     case 24:
         return "I8";
+    case 29:
+        return "IQ1_M";
     case 30:
         return "BF16";
     case 34:
@@ -254,6 +256,10 @@ inline bool block_geometry(uint32_t t, int& elems, int& bytes) {
     case 39:   // MXFP4: one E8M0 scale + 16 bytes of 4-bit values (Qwen3.6's MXFP4_MOE experts)
         elems = 32;
         bytes = 17;
+        return true;
+    case 41:   // Q1_0: binary16 scale followed by 128 sign bits
+        elems = 128;
+        bytes = 18;
         return true;
     case 42:
         elems = 64;

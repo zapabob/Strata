@@ -1,5 +1,5 @@
 // engine/src/universal_gguf/universal_quant_cuda.cu
-// Pure-native CUDA 13.5 (sm_86;sm_120, C++20) universal quantization kernels covering ALL 27 GGUF
+// Pure-native CUDA 13.5 (sm_86;sm_120, C++20) universal quantization kernels for mixed GGUF
 // formats (including GSQ-RCO mixed I/K-quants, MXFP4, NVFP4, TQ1_0, TQ2_0, legacy, F32/F16/BF16)
 // plus GPU Transformer, QSA sparse attention, and Mamba-2 SSD kernels.
 // ZERO llama.cpp / ggml runtime dependencies.
@@ -10,6 +10,7 @@
 
 #include "universal_cpu_isa.h"
 #include "universal_quant_cuda.cuh"
+#include "universal_raw_codec.h"
 
 #include <cmath>
 #include <cstdint>
@@ -79,7 +80,7 @@ __device__ __forceinline__ float warp_reduce_max(float v) {
 
 // ============================================================================
 // Device-side single-block evaluators (lane 0..31 cooperate per block!)
-// Each warp evaluates one block of 32/64/256 elements and either writes to DstT
+// Each warp evaluates one block of 32/64/128/256 elements and either writes to DstT
 // (for dequant) or accumulates dot(w, x) (for fused GEMV)!
 // ============================================================================
 
@@ -522,6 +523,31 @@ __device__ __forceinline__ float eval_block_dot<STRATA_QTYPE_TQ1_0>(const uint8_
     return acc;
 }
 
+// Raw 128-element formats share four values per lane. The codebook is read in
+// its original binary16 precision. Folded projections need the family runner
+// to perform its separate activation transform before calling a matrix kernel.
+__global__ void __launch_bounds__(128)
+k_gemv_raw128(const uint8_t* W, const float* x, float* y, int64_t rows, int64_t cols,
+              const float* bias, int type, int bytes, int64_t slice_bytes,
+              int64_t x_stride, int64_t y_stride) {
+    const int lane = threadIdx.x & 31;
+    const int64_t row = int64_t(blockIdx.x) * 4 + (threadIdx.x >> 5);
+    if (row >= rows) return;
+    const int64_t slice = blockIdx.y;
+    const int64_t blocks = cols / 128;
+    const uint8_t* start = W + slice * slice_bytes + row * blocks * bytes;
+    const float* input = x + slice * x_stride + 4 * lane;
+    float acc = 0.0f;
+    for (int64_t b = 0; b < blocks; ++b) {
+        float w[4];
+        strata_uq_four(type, start + b * bytes, bytes, lane, w);
+        #pragma unroll
+        for (int j = 0; j < 4; ++j) acc = fmaf(w[j], __ldg(input + b * 128 + j), acc);
+    }
+    acc = warp_reduce_sum(acc);
+    if (lane == 0) y[slice * y_stride + row] = bias ? acc + __ldg(bias + row) : acc;
+}
+
 // ---- Generic Warp-Per-Row Quantized GEMV Kernel (4 warps = 128 threads per CTA) ----
 
 template <int QTYPE, int BLK_ELEMS, int BLK_BYTES>
@@ -565,6 +591,10 @@ k_gemv_float(const uint8_t* __restrict__ W, const float* __restrict__ x, float* 
         for (int64_t c = lane; c < cols; c += 32) {
             acc = fmaf(__half2float(__ldg(wp + c)), __ldg(x + c), acc);
         }
+    } else if constexpr (SRC_KIND == 3) {
+        const uint8_t* wp = W + row * cols;
+        for (int64_t c = lane; c < cols; c += 32)
+            acc = fmaf(strata_uq_e4m3(__ldg(wp + c)), __ldg(x + c), acc);
     } else {
         const uint16_t* wp = reinterpret_cast<const uint16_t*>(W) + row * cols;
         for (int64_t c = lane; c < cols; c += 32) {
@@ -624,6 +654,10 @@ k_gemv_float_sliced(const uint8_t* __restrict__ W, const float* __restrict__ x, 
     } else if constexpr (SRC_KIND == 1) {
         const __half* wp = reinterpret_cast<const __half*>(wbase) + row * cols;
         for (int64_t c = lane; c < cols; c += 32) acc = fmaf(__half2float(__ldg(wp + c)), __ldg(xv + c), acc);
+    } else if constexpr (SRC_KIND == 3) {
+        const uint8_t* wp = wbase + row * cols;
+        for (int64_t c = lane; c < cols; c += 32)
+            acc = fmaf(strata_uq_e4m3(__ldg(wp + c)), __ldg(xv + c), acc);
     } else {
         const uint16_t* wp = reinterpret_cast<const uint16_t*>(wbase) + row * cols;
         for (int64_t c = lane; c < cols; c += 32) {
@@ -654,8 +688,20 @@ __global__ void k_deq_float(const uint8_t* __restrict__ src, DstT* __restrict__ 
     float v = 0.0f;
     if constexpr (SRC_KIND == 0) v = __ldg(reinterpret_cast<const float*>(src) + i);
     else if constexpr (SRC_KIND == 1) v = __half2float(__ldg(reinterpret_cast<const __half*>(src) + i));
+    else if constexpr (SRC_KIND == 3) v = strata_uq_e4m3(__ldg(src + i));
     else v = __uint_as_float(static_cast<uint32_t>(__ldg(reinterpret_cast<const uint16_t*>(src) + i)) << 16);
     dst[i] = cvt_out<DstT>(v);
+}
+
+template <typename DstT>
+__global__ void k_deq_raw128(const uint8_t* src, DstT* dst, int64_t nb, int type, int bytes) {
+    const int64_t block = int64_t(blockIdx.x) * 4 + (threadIdx.x >> 5);
+    if (block >= nb) return;
+    const int lane = threadIdx.x & 31;
+    float w[4];
+    strata_uq_four(type, src + block * bytes, bytes, lane, w);
+    #pragma unroll
+    for (int j = 0; j < 4; ++j) dst[block * 128 + 4 * lane + j] = cvt_out<DstT>(w[j]);
 }
 
 template <typename DstT>
@@ -1156,7 +1202,16 @@ __global__ void k_deq_tq1_0(const uint8_t* __restrict__ src, DstT* __restrict__ 
 
 template <typename DstT>
 bool dispatch_dequant(int qtype, const void* src_v, DstT* dst, int64_t n, cudaStream_t s) {
+    int width, bytes;
+    if (!src_v || !dst || n <= 0 || !strata_uq_layout(qtype, &width, &bytes) ||
+        n % width || n / width > int64_t(INT32_MAX) * (width == 1 ? 256 : 4)) return false;
     const auto* src = static_cast<const uint8_t*>(src_v);
+    if (width == 128) {
+        const int64_t count = n / width;
+        const int grid = static_cast<int>((count + 3) / 4);
+        k_deq_raw128<DstT><<<grid, 128, 0, s>>>(src, dst, count, qtype, bytes);
+        return true;
+    }
     auto launch_nb = [&](int blk_elems, auto fn) {
         const int64_t nb = n / blk_elems;
         if (nb <= 0) return;
@@ -1167,6 +1222,7 @@ bool dispatch_dequant(int qtype, const void* src_v, DstT* dst, int64_t n, cudaSt
     case STRATA_QTYPE_F32:  k_deq_float<DstT, 0><<<static_cast<int>((n + 255) / 256), 256, 0, s>>>(src, dst, n); return true;
     case STRATA_QTYPE_F16:  k_deq_float<DstT, 1><<<static_cast<int>((n + 255) / 256), 256, 0, s>>>(src, dst, n); return true;
     case STRATA_QTYPE_BF16: k_deq_float<DstT, 2><<<static_cast<int>((n + 255) / 256), 256, 0, s>>>(src, dst, n); return true;
+    case STRATA_QTYPE_F8_E4M3: k_deq_float<DstT, 3><<<static_cast<int>((n + 255) / 256), 256, 0, s>>>(src, dst, n); return true;
     case STRATA_QTYPE_Q4_0:    launch_nb(32,  k_deq_q4_0<DstT>);    return true;
     case STRATA_QTYPE_Q4_1:    launch_nb(32,  k_deq_q4_1<DstT>);    return true;
     case STRATA_QTYPE_Q5_0:    launch_nb(32,  k_deq_q5_0<DstT>);    return true;
@@ -1591,15 +1647,29 @@ bool dequant_f16(int qtype, const void* src, __half* dst, int64_t n_elems, cudaS
     return dispatch_dequant<__half>(qtype, src, dst, n_elems, stream);
 }
 
+// A short final block cannot be rounded down: every subsequent row would be
+// decoded at the wrong byte address. Bound all products before kernel launch.
+static bool matrix_layout(int type, int64_t rows, int64_t cols, int& width, int& bytes) {
+    return rows > 0 && rows <= int64_t(INT32_MAX) * 4 &&
+           cols > 0 && cols <= INT64_MAX / 4 && strata_uq_layout(type, &width, &bytes) &&
+           cols % width == 0 && cols / width <= (INT64_MAX / rows) / bytes;
+}
+
 bool gemv_f32(int qtype, const void* W_raw, const float* x, float* y,
               int64_t rows, int64_t cols, const float* bias, cudaStream_t stream) {
-    if (rows <= 0 || cols <= 0) return false;
+    int width, bytes;
+    if (!W_raw || !x || !y || !matrix_layout(qtype, rows, cols, width, bytes)) return false;
     const auto* W = static_cast<const uint8_t*>(W_raw);
     const int grid = static_cast<int>((rows + 3) / 4);
+    if (width == 128) {
+        k_gemv_raw128<<<grid, 128, 0, stream>>>(W, x, y, rows, cols, bias, qtype, bytes, 0, 0, 0);
+        return true;
+    }
     switch (qtype) {
     case STRATA_QTYPE_F32:  k_gemv_float<0><<<grid, 128, 0, stream>>>(W, x, y, rows, cols, bias); return true;
     case STRATA_QTYPE_F16:  k_gemv_float<1><<<grid, 128, 0, stream>>>(W, x, y, rows, cols, bias); return true;
     case STRATA_QTYPE_BF16: k_gemv_float<2><<<grid, 128, 0, stream>>>(W, x, y, rows, cols, bias); return true;
+    case STRATA_QTYPE_F8_E4M3: k_gemv_float<3><<<grid, 128, 0, stream>>>(W, x, y, rows, cols, bias); return true;
     case STRATA_QTYPE_Q4_0:    k_gemv_quant<STRATA_QTYPE_Q4_0,    32,  18><<<grid, 128, 0, stream>>>(W, x, y, rows, cols, bias); return true;
     case STRATA_QTYPE_Q4_1:    k_gemv_quant<STRATA_QTYPE_Q4_1,    32,  20><<<grid, 128, 0, stream>>>(W, x, y, rows, cols, bias); return true;
     case STRATA_QTYPE_Q5_0:    k_gemv_quant<STRATA_QTYPE_Q5_0,    32,  22><<<grid, 128, 0, stream>>>(W, x, y, rows, cols, bias); return true;
@@ -1631,14 +1701,29 @@ bool gemv_f32(int qtype, const void* W_raw, const float* x, float* y,
 bool gemv_sliced_f32(int qtype, const void* W_raw, int64_t slice_bytes,
                      const float* x, int64_t x_stride, float* y, int64_t y_stride,
                      int64_t rows, int64_t cols, int64_t n_slices, cudaStream_t stream) {
-    if (rows <= 0 || cols <= 0 || n_slices <= 0) return false;
+    int width, bytes;
+    if (!W_raw || !x || !y || n_slices <= 0 || n_slices > 65535 ||
+        !matrix_layout(qtype, rows, cols, width, bytes)) return false;
+    const int64_t one = rows * (cols / width) * bytes;
+    if (n_slices > 1 &&
+        (slice_bytes < one || (width == 1 && slice_bytes % bytes) ||
+         x_stride < 0 || y_stride < rows ||
+         slice_bytes > (INT64_MAX - one) / (n_slices - 1) ||
+         x_stride > (INT64_MAX / 4 - cols) / (n_slices - 1) ||
+         y_stride > (INT64_MAX / 4 - rows) / (n_slices - 1))) return false;
     const auto* W = static_cast<const uint8_t*>(W_raw);
     const int gridx = static_cast<int>((rows + 3) / 4);
     dim3 grid(gridx, static_cast<unsigned>(n_slices));
+    if (width == 128) {
+        k_gemv_raw128<<<grid, 128, 0, stream>>>(W, x, y, rows, cols, nullptr, qtype, bytes,
+                                                slice_bytes, x_stride, y_stride);
+        return true;
+    }
     switch (qtype) {
     case STRATA_QTYPE_F32:  k_gemv_float_sliced<0><<<grid, 128, 0, stream>>>(W, x, y, rows, cols, n_slices, slice_bytes, x_stride, y_stride); return true;
     case STRATA_QTYPE_F16:  k_gemv_float_sliced<1><<<grid, 128, 0, stream>>>(W, x, y, rows, cols, n_slices, slice_bytes, x_stride, y_stride); return true;
     case STRATA_QTYPE_BF16: k_gemv_float_sliced<2><<<grid, 128, 0, stream>>>(W, x, y, rows, cols, n_slices, slice_bytes, x_stride, y_stride); return true;
+    case STRATA_QTYPE_F8_E4M3: k_gemv_float_sliced<3><<<grid, 128, 0, stream>>>(W, x, y, rows, cols, n_slices, slice_bytes, x_stride, y_stride); return true;
     case STRATA_QTYPE_Q4_0:    k_gemv_sliced<STRATA_QTYPE_Q4_0,    32,  18><<<grid, 128, 0, stream>>>(W, x, y, rows, cols, n_slices, slice_bytes, x_stride, y_stride); return true;
     case STRATA_QTYPE_Q4_1:    k_gemv_sliced<STRATA_QTYPE_Q4_1,    32,  20><<<grid, 128, 0, stream>>>(W, x, y, rows, cols, n_slices, slice_bytes, x_stride, y_stride); return true;
     case STRATA_QTYPE_Q5_0:    k_gemv_sliced<STRATA_QTYPE_Q5_0,    32,  22><<<grid, 128, 0, stream>>>(W, x, y, rows, cols, n_slices, slice_bytes, x_stride, y_stride); return true;

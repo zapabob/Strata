@@ -115,10 +115,19 @@ inline bool PleSidecar::open_with_model(const GgufModel& table_file, const GgufM
         err = "ngram table file has no per_layer_token_embd.weight tensor";
         return false;
     }
-    // a table-only file stores [head_dim, rows]; the Engram in-model tensor stores the same
+    // A sidecar has its own directory and may put this tensor on a later shard.
+    try {
+        validate_universal_storage(table_file);
+    } catch (const std::runtime_error& ex) {
+        err = ex.what();
+        return false;
+    }
+    if (t->shape[0] > INT32_MAX) {
+        err = "ngram table width exceeds the head dimension limit";
+        return false;
+    }
     head_dim_ = static_cast<int>(t->shape[0]);
-    n_rows_ = 1;
-    for (size_t i = 1; i < t->shape.size(); ++i) n_rows_ *= static_cast<int64_t>(t->shape[i]);
+    n_rows_ = static_cast<int64_t>(t->elements() / t->shape[0]);
     table_qtype_ = static_cast<int32_t>(t->type);
     table_cols_ = head_dim_;
     row_bytes_ = strata_cpu_quant_row_bytes(table_qtype_, table_cols_);
@@ -131,15 +140,15 @@ inline bool PleSidecar::open_with_model(const GgufModel& table_file, const GgufM
 
     // hash constants: prefer the table file's own <arch>.ple.* metadata, fall back to the
     // model metadata's, then to the engine-side artifact defaults shipped in ngram.hpp.
-    const GgufFile* meta_src = &tf;
+    auto integer = [](MetaType t) {
+        return t <= MetaType::I32 || t == MetaType::U64 || t == MetaType::I64;
+    };
     auto read_u64_arr = [&](const GgufFile& f, const std::string& key, std::vector<uint64_t>& out) {
         out.clear();
         const MetaValue* v = f.get(key);
-        if (!v || v->type != MetaType::ARRAY) return false;
-        for (const auto& e : v->items) {
-            if (!e.is_num()) return false;
-            out.push_back(static_cast<uint64_t>(e.u));
-        }
+        // A retained prefix of a large array must never become a smaller table.
+        if (!v || v->type != MetaType::ARRAY || !integer(v->elem) || v->items.size() != v->count) return false;
+        for (const auto& e : v->items) out.push_back(e.u);
         return !out.empty();
     };
     std::vector<uint64_t> mult, vsize, voff;
@@ -154,28 +163,27 @@ inline bool PleSidecar::open_with_model(const GgufModel& table_file, const GgufM
         return false;
     }
 
-    ngram_size_ = static_cast<int>(meta_i64(tf, tarch + ".ple.ngram_size",
-                                            meta_i64(mf, march + ".ple.ngram_size", PLE_DEFAULT_NGRAM_SIZE)));
-    if (ngram_size_ < 2) ngram_size_ = PLE_DEFAULT_NGRAM_SIZE;
-    const int hpn = static_cast<int>(meta_i64(tf, tarch + ".ple.heads_per_ngram",
-                                              meta_i64(mf, march + ".ple.heads_per_ngram",
-                                                       PLE_DEFAULT_HEADS_PER_NGRAM)));
-    n_heads_ = (ngram_size_ - 1) * (hpn > 0 ? hpn : PLE_DEFAULT_HEADS_PER_NGRAM);
-    if (static_cast<int>(vsize.size()) != n_heads_ || static_cast<int>(voff.size()) != n_heads_) {
-        // the head arrays are authoritative (e.g. deepseek41 carries 48 bucket vocab sizes)
-        n_heads_ = static_cast<int>(vsize.size());
+    const MetaValue* configured = tf.get(tarch + ".ple.ngram_size");
+    if (!configured) configured = mf.get(march + ".ple.ngram_size");
+    if (configured && (!integer(configured->type) || configured->u > INT32_MAX)) {
+        err = "invalid ngram size";
+        return false;
     }
-    if (static_cast<int>(mult.size()) != ngram_size_ ||
-        static_cast<int>(vsize.size()) != n_heads_ ||
-        static_cast<int>(voff.size()) != n_heads_) {
+    const int requested = configured ? static_cast<int>(configured->u) : PLE_DEFAULT_NGRAM_SIZE;
+    // The head arrays are authoritative, including DeepSeek's 48 bucket sizes.
+    ngram_size_ = requested >= 2 ? requested : PLE_DEFAULT_NGRAM_SIZE;
+    if (mult.size() != static_cast<size_t>(ngram_size_) ||
+        vsize.size() > INT32_MAX || voff.size() != vsize.size() ||
+        vsize.size() > SIZE_MAX / sizeof(float) / t->shape[0]) {
         err = "ngram metadata does not match ngram_size/heads_per_ngram (" +
               std::to_string(mult.size()) + "/" + std::to_string(vsize.size()) + "/" +
               std::to_string(voff.size()) + ")";
         return false;
     }
+    n_heads_ = static_cast<int>(vsize.size());
     for (int h = 0; h < n_heads_; ++h) {
-        if (vsize[static_cast<size_t>(h)] == 0 ||
-            voff[static_cast<size_t>(h)] + vsize[static_cast<size_t>(h)] > static_cast<uint64_t>(n_rows_)) {
+        const uint64_t base = voff[static_cast<size_t>(h)], count = vsize[static_cast<size_t>(h)];
+        if (!count || base > static_cast<uint64_t>(n_rows_) || count > static_cast<uint64_t>(n_rows_) - base) {
             err = "ngram head range outside the table";
             return false;
         }
@@ -226,8 +234,8 @@ inline bool PleSidecar::gather(const uint64_t* rows, std::vector<float>& out,
     for (int h = 0; h < n_heads_; ++h) {
         const uint64_t r = rows[static_cast<size_t>(h)];
         if (r >= static_cast<uint64_t>(n_rows_)) return false;   // like the mmap path: zero rows
-        strata_cpu_dequant_row(table_qtype_, table_ptr_ + static_cast<size_t>(r) * row_bytes_,
-                               row_buf.data(), table_cols_);
+        if (!strata_cpu_dequant_row(table_qtype_, table_ptr_ + static_cast<size_t>(r) * row_bytes_,
+                                    row_buf.data(), table_cols_)) return false;
         // head-slowest flatten: head h occupies out[h*head_dim .. (h+1)*head_dim)
         std::copy(row_buf.begin(), row_buf.end(), out.begin() + static_cast<size_t>(h) * hd);
     }

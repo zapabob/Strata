@@ -2,6 +2,8 @@
 # Pure-native C11 multi-ISA + C++20 + CUDA 13.5 Universal GGUF Runner (ZERO llama.cpp).
 enable_language(C)
 find_package(Threads REQUIRED)
+include("${CMAKE_CURRENT_SOURCE_DIR}/trellis_data.cmake")
+strata_stage_trellis_table("${CMAKE_CURRENT_BINARY_DIR}")
 
 set(_univ_c_srcs
     universal_cpu_isa.c
@@ -20,6 +22,8 @@ endif()
 
 add_library(strata_universal_c STATIC ${_univ_c_srcs})
 set_target_properties(strata_universal_c PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+target_compile_definitions(strata_universal_c PRIVATE STRATA_UQ_TRELLIS=1)
+target_include_directories(strata_universal_c PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 target_include_directories(strata_universal_c PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_SOURCE_DIR}/include
@@ -63,6 +67,8 @@ if(STRATA_ENABLE_CUDA AND NOT STRATA_HIP_GFX906)
         CUDA::cudart
     )
     target_compile_definitions(strata_universal_cuda PUBLIC STRATA_HAVE_UNIVERSAL_CUDA=1)
+    target_compile_definitions(strata_universal_cuda PRIVATE STRATA_UQ_TRELLIS=1)
+    target_include_directories(strata_universal_cuda PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
     target_link_libraries(strata_universal PUBLIC strata_universal_cuda)
 endif()
 
@@ -71,4 +77,13 @@ strata_utf8_manifest(strata-universal)
 target_link_libraries(strata-universal PRIVATE strata_universal)
 if(MSVC)
     target_compile_options(strata-universal PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/O2;/utf-8>)
+endif()
+
+if(STRATA_BUILD_TESTS)
+    add_executable(universal_codec_test universal_codec_test.cpp)
+    target_compile_features(universal_codec_test PRIVATE cxx_std_20)
+    target_link_libraries(universal_codec_test PRIVATE strata_universal_c strata_artifact)
+    add_test(NAME universal_codec_test COMMAND universal_codec_test)
+    add_test(NAME universal_codec_scalar COMMAND universal_codec_test)
+    set_tests_properties(universal_codec_scalar PROPERTIES ENVIRONMENT "STRATA_CPU_ISA=scalar")
 endif()

@@ -205,7 +205,64 @@ inline bool arch_uses_neox_rope(const std::string& arch) {
            arch == "internlm2" || arch == "cohere2" || arch == "command-r";
 }
 
+// A raw row codec can read transformed weights without knowing the activation
+// basis. The Universal forward pass cannot silently consume such a matrix.
+inline void validate_universal_directory(const std::vector<TensorInfo>& tensors,
+                                         uint64_t payload, uint64_t alignment) {
+    // Keep the same accepted alignment range as the independent GGUF audit.
+    if (alignment < 8 || alignment > 65536 || (alignment & (alignment - 1)) != 0)
+        throw std::runtime_error("universal_gguf: invalid GGUF alignment");
+    struct Range {
+        uint64_t begin, end;
+        const TensorInfo* tensor;
+    };
+    std::vector<Range> ranges;
+    ranges.reserve(tensors.size());
+    for (const TensorInfo& t : tensors) {
+        if (t.type >= STRATA_QTYPE_TQ2_T && t.type <= STRATA_QTYPE_TQP7)
+            throw std::runtime_error("universal_gguf: " + t.name + " requires a Gyro activation transform "
+                                     "in a dedicated engine (raw codec only)");
+        int elems = 0, bytes = 0, file_elems = 0, file_bytes = 0;
+        if (t.type > INT32_MAX || !strata_cpu_quant_block_info(static_cast<int>(t.type), &elems, &bytes) ||
+            !block_geometry(t.type, file_elems, file_bytes) || elems != file_elems || bytes != file_bytes)
+            throw std::runtime_error("universal_gguf: unsupported tensor type " + std::to_string(t.type) +
+                                     " for " + t.name);
+        // tensor_payload_bytes checks the element product before we call elements().
+        const uint64_t count = tensor_payload_bytes(t);
+        if (!count || t.elements() > SIZE_MAX / sizeof(float) ||
+            t.offset % alignment || t.offset > payload || count > payload - t.offset)
+            throw std::runtime_error("universal_gguf: invalid tensor dimensions, alignment or range for " + t.name);
+        ranges.push_back({t.offset, t.offset + count, &t});
+    }
+    std::sort(ranges.begin(), ranges.end(), [](const Range& a, const Range& b) { return a.begin < b.begin; });
+    for (size_t i = 1; i < ranges.size(); ++i) {
+        if (ranges[i].begin < ranges[i - 1].end)
+            throw std::runtime_error("universal_gguf: overlapping tensors " + ranges[i - 1].tensor->name +
+                                     " and " + ranges[i].tensor->name);
+    }
+}
+
+inline void validate_universal_storage(const GgufModel& model) {
+    const std::string arch = meta_str(model.meta(), "general.architecture");
+    for (size_t i = 0; i < model.size(); ++i) {
+        const auto& file = model.shard(i);
+        // Later split files commonly omit architecture and have independent
+        // data starts. Offsets are relative to their own shard, never global.
+        if (i && file.get("general.architecture") && meta_str(file, "general.architecture") != arch)
+            throw std::runtime_error("universal_gguf: conflicting split architectures");
+        if (const MetaValue* a = file.get("general.alignment");
+            a && (a->type != MetaType::U32 || !a->u || a->u != file.alignment()))
+            throw std::runtime_error("universal_gguf: malformed general.alignment");
+        const auto hadamard = file.metadata().lower_bound("prism.hadamard.");
+        if (hadamard != file.metadata().end() && hadamard->first.rfind("prism.hadamard.", 0) == 0)
+            throw std::runtime_error("universal_gguf: " + hadamard->first +
+                                     " requires a dedicated Prism activation transform (raw codec only)");
+        validate_universal_directory(file.tensors(), file.file_size() - file.data_start(), file.alignment());
+    }
+}
+
 inline ModelConfig parse_universal_config(const GgufModel& model) {
+    validate_universal_storage(model);
     const GgufFile& m = model.meta();
     ModelConfig c;
     c.arch = meta_str(m, "general.architecture", "llama");
