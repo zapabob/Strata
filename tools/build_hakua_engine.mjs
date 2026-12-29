@@ -327,10 +327,77 @@ function stageNative(build,component,record,native){
     engineSHA256:record.sha256,manifestSHA256:sha256(join(component,'engine-component.json'))}));
 }
 
+// CUDA 13.5 can also fail while assembling an nvcc-generated temporary.
+// A diagnostic is never proof that the input was transiently damaged. Require
+// two clean compilations with identical embedded device images, in this build.
+export function generatedPtxFailure(failure,file,temp) {
+  if(!temp||!isAbsolute(temp))return null;
+  const match=/^ptxas (.+)\/tmpxft_[a-f0-9]{8}_[a-f0-9]{8}-\d+_([\w.-]+)\.compute_(86|120)\.ptx, line [1-9]\d*; fatal[ \t]+: Parsing error near '[^'\n]{1,128}': syntax error\nptxas fatal[ \t]+: Ptx assembly aborted due to errors[ \t]*$/m.exec(failure);
+  if(!match||match[1]!==slash(temp)||match[2]+'.cu.obj'!==basename(file))return null;
+  const rest=failure.replace(match[0],'');
+  if(/(?:^ptxas\b|\bfatal\b|\berror\b(?!s\b)|\bLNK\d+|^FAILED:)/im.test(rest))return null;
+  return match[0];
+}
+
+// MSVC timestamps and external symbols can vary. Compare the whole .nv_fatbin
+// section, including both architectures, without loading or running the object.
+export function fatbinDigest(data) {
+  const reject=()=>{throw Error('Missing or invalid CUDA COFF image');};
+  const big=data.length>=56&&data.readUInt32LE(0)===0xffff0000;
+  if(data.length<20||data.readUInt16LE(big?6:0)!==0x8664)reject();
+  const count=big?data.readUInt32LE(44):data.readUInt16LE(2);
+  const start=big?56:20+data.readUInt16LE(16);
+  const symbols=big?48:8;
+  const strings=data.readUInt32LE(symbols)+(big?20:18)*data.readUInt32LE(symbols+4);
+  if(!count||start+40*count>data.length||strings+4>data.length)reject();
+  const end=strings+data.readUInt32LE(strings);
+  if(end>data.length)reject();
+  let digest;
+  for(let p=start;p<start+count*40;p+=40){
+    if(data[p]!==47)continue;
+    const name=data.toString('latin1',p+1,p+8).replace(/\0+$/,'');
+    if(!/^\d+$/.test(name)||Number(name)<4)reject();
+    const at=strings+Number(name);
+    if(at>=end)reject();
+    if(at+11>end||data.toString('latin1',at,at+11)!=='.nv_fatbin\0')continue;
+    const n=data.readUInt32LE(p+16),off=data.readUInt32LE(p+20);
+    if(digest||n<=16||off<start+40*count||off+n>strings||data.readUInt32LE(off)!==0xba55ed50||
+       data.readUInt16LE(off+6)!==16||data.readBigUInt64LE(off+8)!==BigInt(n-16))reject();
+    digest=createHash('sha256').update(data.subarray(off,off+n)).digest('hex');
+  }
+  if(!digest)reject();
+  return digest;
+}
+
+function replayGenerated(build,files,env,verifyInputs) {
+  const folder=join(build,'hakua-recheck');
+  mkdirSync(folder);
+  return files.map((file,i)=>{
+    const path=join(build,file),saved=join(folder,i+'.obj'),log=join(folder,i+'.log');
+    if(existsSync(path))throw Error('Unexpected object before CUDA recheck');
+    const fd=openSync(log,'wx');
+    try{
+      const result=spawnSync('cmake',['--build',build,'--config','Release','--parallel','1',
+        '--target',file],{cwd:root,env,stdio:['ignore',fd,fd],windowsHide:true});
+      if(result.error||result.status!==0||!existsSync(path)||!inside(build,realpathSync(path)))
+        throw Error('Generated PTX failure did not pass serial recheck: '+file);
+    }finally{closeSync(fd);}
+    verifyInputs();
+    // Keep the probe as evidence. Ninja must build the missing output again.
+    renameSync(path,saved);
+    return {file,logSHA256:sha256(log),objectSHA256:sha256(saved),imageSHA256:fatbinDigest(readFileSync(saved))};
+  });
+}
+
+export function verifyReplayedImages(replays,read) {
+  for(const {file,imageSHA256} of replays)if(fatbinDigest(read(file))!==imageSHA256)
+    throw Error('CUDA image changed after independent recheck: '+file);
+}
+
 // A fresh native build may legitimately lose a CUDA compiler subprocess.
 // Only allow another invocation *inside this transaction*. Never accept a
 // pre-existing Ninja build, a failed link or an ordinary compiler diagnostic.
-export function crashedCudaObjects(log,history) {
+export function crashedCudaObjects(log,history,recheck) {
   const parts=log.replaceAll('\r','').split(/^FAILED: /m);
   if(parts.length<2||!/^ninja: build stopped: (?:subcommand failed|cannot make progress due to previous errors)\.$/m.test(log.replaceAll('\r','')))
     return [];
@@ -344,7 +411,12 @@ export function crashedCudaObjects(log,history) {
     const msvc=/^.*\.fatbin\.c\(\d+\): fatal error C1001:/im;
     // nvcc's LLVM verifier may abort before a host object is emitted.
     const gep=/^GEP is not of right type for indices!\n[ \t\n]*%\S+ = getelementptr [^\n]+\n[ \t\n]*halfBroken module found, compilation aborted!$/m;
-    if(!nvcc.test(failure)&&!msvc.test(failure)&&!gep.test(failure))return [];
+    if(!nvcc.test(failure)&&!msvc.test(failure)&&!gep.test(failure)){
+      if(!recheck||!generatedPtxFailure(failure,file,recheck.temp))return [];
+      recheck.files.push(file);
+      files.push(file);
+      continue;
+    }
     // Stack symbolization after a crash may lack the Windows SDK PDBs.
     // Require the crash signature above and still reject compiler diagnostics.
     // nvcc reports a second line when cl.exe dies while compiling the
@@ -357,7 +429,7 @@ export function crashedCudaObjects(log,history) {
     }
     const rest=(host?failure.replace(hostDeath,''):failure).replace(nvcc,'').replace(msvc,'').replace(
       /^llvm-symbolizer\.exe: error: '[^'\r\n]+\.dll': '[^'\r\n]+\.pdb': no such file or directory$/gim,'');
-    if(/(?:\berror\s*(?:[A-Z]+\d+)?\s*:|fatal error|\bLNK\d+|^ninja: error|^FAILED:)/im.test(rest))return [];
+    if(/(?:\berror\s*(?:[A-Z]+\d+)?\s*:|fatal error|^ptxas .*fatal[ \t]*:|\bLNK\d+|^ninja: error|^FAILED:)/im.test(rest))return [];
     files.push(file);
   }
   return files;
@@ -368,6 +440,7 @@ function buildFreshNative(build,parallel,native,verifyInputs) {
   const evidence=[];
   const outputs=new Map();
   const history=join(build,'.ninja_log');
+  let replays=[];
   for(let attempt=1;attempt<=3;attempt++){
     const jobs=attempt===1?parallel:1;
     const logfile=join(build,'hakua-compile-'+attempt+'.log');
@@ -382,9 +455,13 @@ function buildFreshNative(build,parallel,native,verifyInputs) {
     for(const [path,pin] of outputs)if(!existsSync(path)||sha256(path)!==pin)
       throw Error('Previously built input changed during retry: '+basename(path));
     const log=text(logfile);
-    const failed=result.status===1&&existsSync(history)?crashedCudaObjects(log,text(history)):[];
+    const recheck={temp:env.TEMP&&env.TEMP===env.TMP?env.TEMP:null,files:[]};
+    const failed=result.status===1&&existsSync(history)?crashedCudaObjects(log,text(history),attempt===1?recheck:null):[];
     evidence.push({jobs,exit:result.status,logSHA256:sha256(logfile),failed});
-    if(result.status===0)return evidence;
+    if(result.status===0){
+      verifyReplayedImages(replays,file=>readFileSync(join(build,file)));
+      return evidence;
+    }
     console.error(log.slice(-1800));
     if(!failed.length||attempt===3||existsSync(join(build,'strata.exe'))||
        failed.some(file=>existsSync(join(build,file))))throw Error('Native build failed, see '+logfile);
@@ -396,7 +473,11 @@ function buildFreshNative(build,parallel,native,verifyInputs) {
       if(!inside(build,path))throw Error('Unexpected intermediate outside the native build');
       if(!outputs.has(path))outputs.set(path,sha256(path));
     }
-    console.warn('Retrying only unfinished work after compiler crash: '+failed.join(', '));
+    if(recheck.files.length){
+      replays=replayGenerated(build,recheck.files,env,verifyInputs);
+      evidence.at(-1).replays=replays;
+    }
+    console.warn('Retrying only unfinished work after CUDA compiler failure: '+failed.join(', '));
   }
 }
 

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {copyFileSync,mkdirSync,mkdtempSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {crashedCudaObjects,checkResidentRoutes,checkNativeConfig,linkPlan,linkEvidence,geometryProfile,checkFamilySet,checkGeometryGraph,checkGeometryManifest} from '../../../tools/build_hakua_engine.mjs';
+import {resolve as resolveTestFolder} from 'node:path';
+import {fatbinDigest,verifyReplayedImages,crashedCudaObjects,checkResidentRoutes,checkNativeConfig,linkPlan,linkEvidence,geometryProfile,checkFamilySet,checkGeometryGraph,checkGeometryManifest} from '../../../tools/build_hakua_engine.mjs';
 import {sha256} from '../scripts/release-integrity.mjs';
 
 test('the native release rejects unpinned, acquired, foreign or alternate builds',()=>{
@@ -99,6 +100,52 @@ test('the Q4 package has its own component identity and capability flags',()=>{
   assert.throws(()=>checkGeometryManifest({...flash,features:q4.features},'flash_next'),/capabilities/);
   for(const change of [flash,{shape:undefined},{features:q4.features.slice(1)},{files:[{path:'strata-q4-lite.exe'}]}])
     assert.throws(()=>checkGeometryManifest({...q4,...change},'q4_lite'));
+});
+
+test('a serial recheck request is confined to the right nvcc temporary, object and first failure',()=>{
+  const file='CMakeFiles/cuda.dir/qsa_decode_attn.cu.obj';
+  const temp=resolveTestFolder('temporary').replaceAll('\\','/');
+  const msg="ptxas "+temp+"/tmpxft_00004588_00000000-7_qsa_decode_attn.compute_120.ptx, line 120620; fatal   : Parsing error near '%r962': syntax error\nptxas fatal   : Ptx assembly aborted due to errors";
+  const failure='FAILED: '+file+' \n'+msg+'\n';
+  const tail='ninja: build stopped: cannot make progress due to previous errors.\n';
+  const check={temp,files:[]};
+  assert.deepEqual(crashedCudaObjects(failure+tail,''),[]);
+  assert.deepEqual(crashedCudaObjects((failure+tail).replaceAll('\n','\r\r\n'),'',check),[file]);
+  assert.deepEqual(check.files,[file]);
+  for(const bad of [failure.replace(temp,temp+'x'),failure.replace('tmpxft_','custom_'),
+    failure.replace('_qsa_decode_attn.', '_other.'),failure.replace('120.ptx','75.ptx'),
+    failure.replace('syntax error','bad input'),failure.split('\nptxas fatal')[0]+'\n',
+    failure+"nvcc error   : 'ptxas' died with status 0xC0000005 (ACCESS_VIOLATION)\n",
+    failure+'real.cu(4): error: invalid argument\n',failure+'ptxas fatal : unknown\n',failure+failure]){
+    assert.deepEqual(crashedCudaObjects(bad+tail,'',{temp,files:[]}),[]);
+  }
+  assert.deepEqual(crashedCudaObjects(failure+tail,'1\t2\t3\t'+file+'\t4\n',{temp,files:[]}),[]);
+});
+
+test('recompiled CUDA objects must embed identical valid device images',()=>{
+  const obj=Buffer.alloc(99);
+  obj.writeUInt16LE(0x8664);
+  obj.writeUInt16LE(1,2);
+  obj.writeUInt32LE(84,8);
+  obj.write('/4',20);
+  obj.writeUInt32LE(24,36);
+  obj.writeUInt32LE(60,40);
+  obj.writeUInt32LE(0xba55ed50,60);
+  obj.writeUInt16LE(16,66);
+  obj.writeBigUInt64LE(8n,68);
+  obj.writeUInt32LE(15,84);
+  obj.write('.nv_fatbin\0',88);
+  const records=[{file:'x.cu.obj',imageSHA256:fatbinDigest(obj)}];
+  obj[4]=1; // COFF timestamp
+  verifyReplayedImages(records,()=>obj);
+  obj[81]^=2;
+  assert.throws(()=>verifyReplayedImages(records,()=>obj),/image changed/);
+  for(const i of [0,2,8,20,36,40,60,66,68,84,88]){
+    const bad=Buffer.from(obj);
+    bad[i]^=32;
+    assert.throws(()=>fatbinDigest(bad));
+  }
+  assert.throws(()=>fatbinDigest(obj.subarray(0,32)));
 });
 
 test('retry only unfinished CUDA objects after a recognized compiler crash',()=>{

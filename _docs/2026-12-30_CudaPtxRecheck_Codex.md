@@ -1,0 +1,38 @@
+# CUDA 13.5 generated PTX recheck, 2026-12-30
+
+## Request, background and decision
+
+R-BUILD-5 requires a clean five-job build of the integrated engine. In the
+unreleased b79f attempt, ptxas died once and reported syntax errors in generated
+compute_120 and compute_86 temporary PTX from qsa_decode_attn and native_mmvq.
+Other builds compiled these sources. There is no confirmed hardware diagnosis.
+The old release transaction cannot accept this result. Retain its diagnostics
+and start a new build without carrying over any intermediates.
+
+## Changes
+
+* tools/build_hakua_engine.mjs recognizes a narrowly defined pair of CUDA
+  diagnostics only on the first attempt, under the exact shared TEMP and TMP
+  path, for an unfinished matching target. Compile it serially, keep the probe
+  outside the linker input set, recompile through the normal build, and require
+  identical complete embedded GPU images in both COFF objects. Recheck source,
+  configuration, graph and earlier outputs. Keep the original failed log,
+  serial log, object and image hashes. A repeated failure, a malformed object
+  or an image mismatch blocks qualification.
+* app/host/tests/build-hakua-engine.test.mjs covers the signature, negatives,
+  mixed failures, truncation and a one-bit device payload change.
+
+## Evidence and review
+
+Ran node --test --test-reporter=tap app/host/tests/build-hakua-engine.test.mjs
+(8 passed, no skips, guard81a.log) and git diff --check. A read-only classifier
+check using the partial diagnostic text identified exactly two PTX probes and
+one crash. COFF parsing on the two objects in each of b65f and b65q succeeded.
+None of those objects enter the payload. The failed build is the review trigger.
+Reject generic syntax retries and reuse of an old tree. No policy files changed.
+
+## Remaining risk and next step
+
+Matching images only cover the specific replayed objects. This cannot establish
+machine stability. Run fresh native builds, check both receipts, test the
+installed executable and compare installation hashes before publication.
