@@ -680,13 +680,14 @@ class Strata:
         if s is not None:
             return (dict(s.MODELS), {**s.FAMILIES, **self.own_families()}, list(s.CONTEXTS), "setup.py")
         extra_fam, extra_mod = install_catalog_extras(self)
-        return ({**FALLBACK_MODELS, **extra_mod}, {**FALLBACK_FAMILIES, **extra_fam}, FALLBACK_CONTEXTS, "built-in table (setup.py not importable)")
+        return (_fill_catalog(FALLBACK_MODELS, extra_mod), _fill_catalog(FALLBACK_FAMILIES, extra_fam),
+                FALLBACK_CONTEXTS, "built-in table (setup.py not importable)")
 
     def install_tool_tables(self):
         """Model/family lists for strata_install JSON schema and install_plan (includes local-import ids setup may omit)."""
         models, families, contexts, src = self.tables()
         extra_fam, extra_mod = install_catalog_extras(self)
-        return ({**models, **extra_mod}, {**families, **extra_fam}, contexts, src)
+        return (_fill_catalog(models, extra_mod), _fill_catalog(families, extra_fam), contexts, src)
 
     def own_families(self) -> dict:
         """setup.py's OWN_PATH_FAMILIES (Qwen3.6-35B-A3B): families with an engine path of their own.  They are not in FAMILIES
@@ -3656,6 +3657,15 @@ def rocm_smi_gpus() -> list:
 # ------------------------------------------------------------------------------------------------ the tools
 GPUS_PATTERN = r"all|\d{1,2}(,\d{1,2}){1,7}"
 MODEL_ID_PATTERN = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}"
+
+
+def _fill_catalog(catalog: dict, extras: dict) -> dict:
+    # Quant names can occur in several families. A local import placeholder
+    # must preserve the installer's metadata and choice order for known IDs.
+    result = catalog.copy()
+    for key, record in extras.items():
+        result.setdefault(key, record)
+    return result
 
 
 def _install_extra_model(family: str, *, multi_file: bool = False) -> dict:

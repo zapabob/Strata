@@ -404,6 +404,32 @@ class Validation(FakeRoot):
 
 # ------------------------------------------------------------------------------------------------ install
 class Install(FakeRoot):
+    def test_shared_quant_preserves_setup_metadata_and_adds_local_ids(self):
+        primary = {"IQ2_XS": dict(M.FALLBACK_MODELS["IQ2_XS"])}
+        families = {"qwen": dict(M.FALLBACK_FAMILIES["qwen"])}
+        additional = ({"qwen": {"title": "placeholder"}, "universal": {"title": "GGUF"}},
+                      {"IQ2_XS": M._install_extra_model("qwen36"), "LOCAL": M._install_extra_model("universal")})
+        with mock.patch.object(self.strata, "tables", return_value=(primary, families, [8192], "setup.py")), \
+                mock.patch.object(M, "install_catalog_extras", return_value=additional):
+            models, choices, _, _ = self.strata.install_tool_tables()
+        self.assertEqual(list(models), ["IQ2_XS", "LOCAL"])
+        self.assertEqual(models["IQ2_XS"], M.FALLBACK_MODELS["IQ2_XS"])
+        self.assertEqual(choices["qwen"], M.FALLBACK_FAMILIES["qwen"])
+        self.assertIn("universal", choices)
+        self.assertEqual(list(primary), ["IQ2_XS"])
+        self.assertEqual(list(families), ["qwen"])
+
+    def test_shared_quant_without_setup_can_still_plan(self):
+        additional = ({}, {"IQ2_XS": M._install_extra_model("qwen36")})
+        with mock.patch.object(self.strata, "setup_module", return_value=None), \
+                mock.patch.object(M, "install_catalog_extras", return_value=additional):
+            models, _, _, _ = self.strata.tables()
+            self.assertEqual(models["IQ2_XS"], M.FALLBACK_MODELS["IQ2_XS"])
+            res, err = self.call("strata_install", {"family": "qwen", "model": "IQ2_XS", "context": 8192})
+        self.assertFalse(err, res)
+        self.assertEqual(res["plan"]["model"], "IQ2_XS")
+        self.assertIsNone(self.strata.install_job())
+
     def wait_job(self):
         self.assertTrue(wait_for(lambda: not self.strata.install_job()["running"], 60))
 
