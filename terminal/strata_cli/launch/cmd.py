@@ -181,8 +181,10 @@ def add_parsers(sp: argparse._SubParsersAction) -> list[argparse.ArgumentParser]
     g.add_argument("--control-vector-layer-range", nargs=2, metavar=("START", "END"), help="1-based inclusive trunk layers")
     g.add_argument("--cvec-mode", choices=("project", "add"))
     g.add_argument("--output-language", choices=("ja", "model-default"), help="owned dense native output language preference")
-    g.add_argument("--engram-dtype", choices=("off", "bf16", "q8"), default=None,
-                   help="DSV4.1 BF16/Q8_0 n-gram (Engram) conversion bridge dtype for Glimmer, GLM-5.4, and Qwen4")
+    g.add_argument("--engram-dtype", choices=("off", "bf16", "q8", "hf-q8"), default=None,
+                   help="DSV4.1 Engram source. hf-q8 requests input-dependent Q8 rows over HTTPS from a pinned public HF file")
+    g.add_argument("--q4d4-map", metavar="FILE", default=None,
+                   help="source-specific Q4D4 tokenizer map with DeepSeek3 BPE ranks. Optional when embedded in the adapter")
     g.add_argument("--engram-corr", metavar="FILE", default=None,
                    help="converted DSV4.1 Engram n-gram adapter file for Glimmer, GLM-5.4, or Qwen4")
     g.add_argument("--dsv41-shard3", "--ngram-table", dest="dsv41_shard3", metavar="FILE", default=None,
@@ -203,6 +205,10 @@ def add_parsers(sp: argparse._SubParsersAction) -> list[argparse.ArgumentParser]
                    help="let the model read pictures. Default: on when the model can read pictures and the engine has the picture reader. "
                         "'on' picks the reader by your graphics memory (NemoChonk: CPU under 40 GB discrete, GPU on 40 GB+ and unified memory; "
                         "other families: CPU under 24 GB, GPU from 24 GB); gpu / cpu choose one; off turns pictures off")
+    from strata_control.glimmer_family import LOOKAHEAD_MODES
+    g.add_argument("--glimmer-lookahead", choices=LOOKAHEAD_MODES,
+                   help="Muse-Glimmer text lookahead. Standard uses native suffix matching. Muse adds short repeats "
+                        "for greedy text. Off disables suffix proposals. Auto follows the engine. Saved with --save-preset.")
     g.add_argument("--vision-mode", type=_choice("a picture device", ("cpu", "gpu")), metavar="cpu|gpu",
                    help="choose where the picture encoder runs (cpu or gpu; alias for --vision cpu|gpu so users on 20 GB+ cards can move NemoChonk vision to GPU anytime)")
     g.add_argument("--parallel", type=_parallel, metavar="N", help="requests answered at the same time, 1 to 64 (Inkling-2-Mini runs up to 64; the Qwen engine keeps 16 on NVIDIA and AMD cards and 8 elsewhere; Hy4-Flash answers one; default: fit to your graphics card; one request at a time with the DFlash2 drafter)")
@@ -396,13 +402,15 @@ def settings_from_args(a: argparse.Namespace, catalog=None) -> tuple[S.LaunchSet
     if getattr(a, "photon_kv", None) is not None:
         s.photon_kv = a.photon_kv
     for _k in (
-        "engram_dtype", "engram_corr", "dsv41_shard3",
+        "engram_dtype", "engram_corr", "dsv41_shard3", "q4d4_map",
         "grammar_moe", "grammar_moe_experts",
         "fast_weight_kv", "fast_weight_kv_mib", "fast_weight_anchors",
     ):
         _v = getattr(a, _k, None)
         if _v is not None:
             setattr(s, _k, _v)
+    if getattr(a, "engram_dtype", None)=="hf-q8" and getattr(a, "dsv41_shard3", None):
+        raise ValueError("Choose --engram-dtype hf-q8 or a local --dsv41-shard3, not both")
     if getattr(a, "no_fast_weight_spill", False):
         s.no_fast_weight_spill = True
     if a.preset and s.family == "hy4-flash" and getattr(a, "resident_experts", None) is not None:
@@ -472,6 +480,8 @@ def settings_from_args(a: argparse.Namespace, catalog=None) -> tuple[S.LaunchSet
         s.mtp = a.mtp
     if a.drafting:
         s.drafting = a.drafting
+    if getattr(a, "glimmer_lookahead", None) is not None:
+        s.glimmer_lookahead = a.glimmer_lookahead
     if getattr(a, "draft_vocab", None):
         s.draft_vocab = a.draft_vocab
     if getattr(a, "split_engine", None):
@@ -708,6 +718,8 @@ def apply_defaults(s: S.LaunchSettings, catalog) -> tuple[S.LaunchSettings, list
         raise ValueError("--drafting dfly requires --family hy4-flash and --dfly-model GGUF")
     elif not S.is_hy4_gguf(s) and (s.resident_experts or any(getattr(s, k) is not None for k in ("engine_path", "pack_path", "expert_vram", "dfly_model"))):
         raise ValueError("--engine-path, --pack-path, --expert-vram, --dfly-model and --resident-experts are currently hy4-flash launch options.")
+    if s.glimmer_lookahead is not None and s.family != "glimmer":
+        raise ValueError("--glimmer-lookahead requires --family glimmer")
     if s.family == "hy4-flash" and not s.model and not s.model_path:
         from strata_control import hy4_family, hy4_fit, hy4_gguf
         cards = comp.usable_gpus
@@ -1362,7 +1374,7 @@ def run_launch(a: argparse.Namespace) -> int:
             notices.append(S.Notice("warn", backend_note, ""))
         if not machine:
             _interrupted_move_notice()
-        have_choices = bool(a.preset or a.family or a.model or a.model_path or a.context or a.vision or getattr(a, "vision_mode", None) or a.parallel or a.access or getattr(a, "listen", None) or a.tune or a.drafting or a.draft_vocab or
+        have_choices = bool(a.preset or a.family or a.model or a.model_path or a.context or a.vision or getattr(a, "vision_mode", None) or a.parallel or a.access or getattr(a, "listen", None) or a.tune or a.drafting or getattr(a, "glimmer_lookahead", None) or a.draft_vocab or
                             getattr(a, "split_engine", None) or getattr(a, "speed", None) or getattr(a, "full_quality", False))
         interactive = sys.stdin.isatty() and sys.stdout.isatty() and not a.no_tui and not machine and not a.plan
         plain_questions = False

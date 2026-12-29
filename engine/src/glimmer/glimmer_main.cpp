@@ -24,6 +24,7 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -344,7 +345,7 @@ int run_serve_line_proto(GlimmerEngine& engine, int capacity, int gpus) {
     std::vector<ServeBatchSlot> slots(static_cast<size_t>(n_slots));
 
     std::printf("INFO engine=%s arch=muse-glimmer backend=cuda gpus=%d vocab=%d batch_slots=%d "
-                "kv_global=%s kv_swa=%s mtp=%d images=%d prefix_cache=1\n",
+                "kv_global=%s kv_swa=%s mtp=%d images=%d prefix_cache=1 glimmer_lookahead=%s suffix_prewarm=%d engram_corr=%d engram_hf=%d q4d4_ranked=%d\n",
                 kStrataGlimmerVersion,
                 gpus,
                 cfg.vocab_size,
@@ -352,7 +353,9 @@ int run_serve_line_proto(GlimmerEngine& engine, int capacity, int gpus) {
                 ri.global_kv_name.empty() ? "auto" : ri.global_kv_name.c_str(),
                 ri.swa_kv_name.empty() ? "auto" : ri.swa_kv_name.c_str(),
                 ri.dflash_loaded ? 1 : 0,
-                engine.has_mmproj() ? 1 : 0);
+                engine.has_mmproj() ? 1 : 0,
+                !ri.suffix_enabled ? "off" : ri.muse_lookahead ? "muse" : "standard",
+                ri.suffix_prewarm ? 1 : 0, ri.engram_corr_active ? 1 : 0, ri.engram_hf ? 1 : 0, ri.engram_ranked ? 1 : 0);
     std::printf("READY %d stop\n", capacity);
     std::fflush(stdout);
 
@@ -1383,6 +1386,10 @@ int run_jobs_mode(GlimmerEngine& engine, const std::string& jobs_path, const std
            << ",\"rounds\":" << stats.rounds
            << ",\"drafts_accepted\":" << stats.drafts_accepted
            << ",\"drafts_offered\":" << stats.drafts_offered
+           << ",\"suffix_prewarmed\":" << (stats.suffix_prewarmed ? "true" : "false")
+           << ",\"muse_rounds\":" << stats.muse_rounds
+           << ",\"muse_accepted\":" << stats.muse_accepted
+           << ",\"muse_offered\":" << stats.muse_offered
            << "}\n";
 
         const auto gen_path = std::filesystem::path(out_dir) / (id + ".gen.json");
@@ -1529,9 +1536,10 @@ void print_usage() {
               << "                 [--kv-swa auto|fp16|q8_0] [--elastic 0|1] [--kv-init N]\n"
               << "                 [--parallel|--batch N] [--prefill-chunk N]\n"
               << "                 [--host-selector auto|0|1] [--cpu-ffn auto|N] [--suffix auto|0|1]\n"
+              << "                 [--glimmer-lookahead auto|standard|muse|off]\n"
               << "                 [--draft-k 4|7|8|15] [--prefill-fp8 auto|0|1]\n"
               << "                 [--vision-mode auto|cpu|gpu] [--mmproj-ram 0|1]\n"
-              << "                 [--engram-corr FILE] [--dsv41-shard3 FILE] [--qsa-index FILE|auto|off]\n"
+              << "                 [--engram-dtype off|q8|hf-q8] [--engram-corr FILE] [--dsv41-shard3 FILE] [--q4d4-map FILE] [--qsa-index FILE|auto|off]\n"
               << "                 [--kv-spill-dir DIR] [--fast-exp2] [--no-tc16]\n"
               << "                 [--profile-ops] [--profile]\n"
               << "                 [--ids CSV_OR_FILE] [--max-tokens N] [--temp T]\n"
@@ -1599,10 +1607,18 @@ int main(int argc, char** argv) {
                 }
             } else if (a == "--kv-spill-dir" && i + 1 < argc) {
                 opts.kv_spill_dir = argv[++i];
-            } else if (a == "--engram-corr" && i + 1 < argc) {
-                opts.engram_corr = argv[++i];
-            } else if (a == "--dsv41-shard3" && i + 1 < argc) {
-                opts.dsv41_shard3 = argv[++i];
+            } else if (a == "--engram-dtype" || a == "--q4d4-map" || a == "--engram-corr" || a == "--dsv41-shard3") {
+                auto& dst = a == "--engram-dtype" ? opts.engram_dtype :
+                            a == "--engram-corr" ? opts.engram_corr : a == "--q4d4-map" ? opts.q4d4_map : opts.dsv41_shard3;
+                if (++i >= argc || !*argv[i] || std::string_view(argv[i]).substr(0,2) == "--" || !dst.empty()) {
+                    std::cerr << a << " requires a single value\n";
+                    return 2;
+                }
+                dst = argv[i];
+                if (a == "--engram-dtype" && dst != "off" && dst != "q8" && dst != "hf-q8") {
+                    std::cerr << "Muse-Glimmer supports --engram-dtype off|q8|hf-q8\n";
+                    return 2;
+                }
             } else if (a == "--qsa-index" && i + 1 < argc) {
                 opts.qsa_index = argv[++i];
             } else if (a == "--gpus" && i + 1 < argc) {
@@ -1662,6 +1678,12 @@ int main(int argc, char** argv) {
                     }
                     opts.cpu_ffn_groups = n;
                 }
+            } else if (a == "--glimmer-lookahead") {
+                if (++i >= argc || !valid_glimmer_lookahead(argv[i])) {
+                    std::cerr << "Expected --glimmer-lookahead auto|standard|muse|off\n";
+                    return 2;
+                }
+                opts.glimmer_lookahead = argv[i];
             } else if (a == "--suffix" && i + 1 < argc) {
                 const std::string v = argv[++i];
                 if (!parse_tri_mode(v, opts.suffix_mode)) {

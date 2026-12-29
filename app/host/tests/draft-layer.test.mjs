@@ -46,7 +46,7 @@ test('withoutDraftLayer takes out --mtp, --spec-min-p and --batch-mtp and keeps 
 
 test('"Draft layer (MTP)" is a setting of the app, not frozen, and "MTP per request" is not frozen either', async () => {
   assert.ok(NATIVE_FIELDS.some(f => f.id === 'mtp' && f.type === 'boolean'));
-  assert.deepEqual([...APP_OWNED_FIELDS].sort(), ['batchMtp', 'drafting', 'dsv41_effort', 'dsv41_engram_corr', 'dsv41_engram_dtype', 'dsv41_shard3', 'fast_weight_anchors', 'fast_weight_kv', 'fast_weight_kv_mib', 'glimmer_effort', 'grammar_moe', 'grammar_moe_experts', 'ling_mtp', 'ling_skip', 'mtp', 'nemo_effort', 'q4_loop', 'q4_mtp']);
+  assert.deepEqual([...APP_OWNED_FIELDS].sort(), ['batchMtp', 'drafting', 'dsv41_effort', 'dsv41_engram_corr', 'dsv41_engram_dtype', 'dsv41_shard3', 'fast_weight_anchors', 'fast_weight_kv', 'fast_weight_kv_mib', 'glimmer_effort', 'glimmer_lookahead', 'grammar_moe', 'grammar_moe_experts', 'ling_mtp', 'ling_skip', 'mtp', 'nemo_effort', 'q4_loop', 'q4_mtp', 'q4d4_map']);
   const f = fixture();
   try {
     await f.native.refresh(true);
@@ -54,6 +54,30 @@ test('"Draft layer (MTP)" is a setting of the app, not frozen, and "MTP per requ
     assert.deepEqual(validateNativeSettings({ mtp: false }), { mtp: false });
     assert.equal(checkRunConfig(JSON.stringify({ exe: 'e', tokenizer: 't', args: [], mtp: false })).issues.length, 0, 'the file check knows the key');
   } finally { await f.native.close(); f.cleanup(); }
+});
+
+test('Glimmer lookahead survives reload without changing the image, DFlash or KV settings', async () => {
+  const args=['--model','local.gguf','--mmproj','vision.gguf','--vision-mode','cpu','--kv','auto','--draft','drafter.gguf'];
+  const f=fixture({arch:'muse-glimmer',exe:'component:strata-glimmer',args,drafting:'off'});
+  try {
+    await f.native.refresh(true);
+    const spec=NATIVE_FIELDS.find(v=>v.id==='glimmer_lookahead');
+    assert.deepEqual(spec.choices,['auto','standard','muse','off']);
+    for(const choice of ['muse','standard','off','auto']){
+      const result=f.native.save('q2_0',{values:{glimmer_lookahead:choice}});
+      const saved=JSON.parse(readFileSync(f.path,'utf8'));
+      assert.equal(result.values.glimmer_lookahead,choice);
+      assert.equal(saved.glimmer_lookahead,choice==='auto'?undefined:choice);
+      assert.deepEqual(saved.args,args);
+      assert.equal(saved.drafting,'off');
+    }
+    assert.throws(()=>f.native.save('q2_0',{values:{glimmer_lookahead:'invalid'}}));
+  } finally {await f.native.close();f.cleanup();}
+  const other=fixture();
+  try {
+    await other.native.refresh(true);
+    assert.throws(()=>other.native.save('q2_0',{values:{glimmer_lookahead:'muse'}}),/Muse-Glimmer/);
+  } finally {await other.native.close();other.cleanup();}
 });
 
 test('saving "Draft layer" off keeps it in the model file, and every load starts without --mtp', async () => {
@@ -110,4 +134,25 @@ test('picture reading on keeps --vision; the Models screen sees the prepared pic
   } finally { await f.native.close(); f.cleanup(); }
   const g = fixture();
   try { await g.native.refresh(true); assert.equal(g.native.state().installed.models[0].images, 'off', 'no vision section: not prepared'); } finally { await g.native.close(); g.cleanup(); }
+});
+
+test('Engram source and map persist through desktop settings without changing image flags', async () => {
+  const args=['--model','local.gguf','--mmproj','vision.gguf','--vision-mode','cpu','--kv','auto'];
+  const f=fixture({arch:'muse-glimmer',exe:'component:strata-glimmer',args,drafting:'off'});
+  try {
+    await f.native.refresh(true);
+    const values={dsv41_engram_dtype:'hf-q8',q4d4_map:'D:/local/変換 表.q4d4',dsv41_engram_corr:'D:/local/model.gguf'};
+    const shown=f.native.save('q2_0',{values});
+    const saved=JSON.parse(readFileSync(f.path,'utf8'));
+    for (const [key,value] of Object.entries(values)) {
+      assert.equal(shown.values[key],value,key);
+      assert.equal(saved[key],value,key);
+    }
+    assert.deepEqual(saved.args,args);
+    assert.equal(saved.drafting,'off');
+    assert.throws(()=>f.native.save('q2_0',{values:{dsv41_engram_dtype:'remote'}}));
+    const off=f.native.save('q2_0',{values:{dsv41_engram_dtype:'off'}});
+    assert.equal(off.values.dsv41_engram_dtype,'off');
+    assert.deepEqual(JSON.parse(readFileSync(f.path,'utf8')).args,args);
+  } finally {await f.native.close();f.cleanup();}
 });

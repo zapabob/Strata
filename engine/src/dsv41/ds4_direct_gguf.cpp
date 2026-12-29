@@ -1,6 +1,7 @@
 // Strata cleanroom Direct-GGUF + Safetensors loader for strata-dsv41 (DeepSeek-V4.1-Flash-1214).
 // Zero ggml dependency: parses GGUF v3 headers and safetensors JSON headers directly.
 #include "ds4_direct_gguf.hpp"
+#include "../../include/strata/engram_hf_q8.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -935,6 +936,45 @@ bool register_gguf_tensors(const GgufHeader& g, int fi, const std::string& blk_p
 bool load_engram_source(const std::string& engram_spec, const std::string& arch,
                         std::unordered_map<std::string, GgufVal>& kv,
                         DirectPackData& out, std::string& err) {
+    if (engram_spec == strata::engram_hf::source) {
+        namespace hf = strata::engram_hf;
+        const auto* ls = kv_get_alias(kv, arch, "engram.layers");
+        const auto* ps = kv_get_alias(kv, arch, "engram.primes");
+        const auto* os = kv_get_alias(kv, arch, "engram.offsets");
+        if (!ls || ls->iv.size()!=2 || ls->iv[0]!=1 || ls->iv[1]!=14 ||
+            !ps || !os || ps->iv.size()!=48 || os->iv.size()!=48) {
+            err = "HF Q8_0 requires DSV4.1-1214 Engram metadata, layers 1 and 14 with 24 heads each";
+            return false;
+        }
+        for (int layer=0;layer<2;++layer) {
+            uint64_t total=0;
+            for (int col=layer*24;col<(layer+1)*24;++col) {
+                const auto n=ps->iv[col];
+                if (n<=0 || uint64_t(n)>hf::rows[layer]-total || uint64_t(os->iv[col])!=total) {
+                    err = "Engram head dimensions or offsets differ from DSV4.1-1214 Q8_0";
+                    return false;
+                }
+                total += uint64_t(n);
+            }
+            if (total!=hf::rows[layer]) { err="Unexpected Engram layer extent"; return false; }
+        }
+        if (!hf::reader().open()) {
+            err = "Cannot verify the HF DSV4.1 Q8_0 header. Use a complete local Engram file or check network access.";
+            return false;
+        }
+        const int index=add_file_unique(out.files,engram_spec);
+        for (int layer=0;layer<2;++layer) {
+            DirectTensor t;
+            t.file=index;
+            t.dtype="Q8_0";
+            t.off=layer ? hf::second : hf::start;
+            t.bytes=hf::rows[layer]*hf::row_bytes;
+            t.shape={int64_t(hf::rows[layer]),256};
+            out.tensors["layers."+std::to_string(ls->iv[layer])+".engram.embed.weight"]=std::move(t);
+        }
+        out.engram_format="Q8_0";
+        return true;
+    }
     std::vector<std::string> raw_inputs = split_comma_paths(engram_spec);
     std::vector<std::string> sf_files, gguf_files;
     std::error_code ec;
@@ -949,14 +989,14 @@ bool load_engram_source(const std::string& engram_spec, const std::string& arch,
                 if (!ent.is_regular_file()) continue;
                 const std::string fn = ent.path().filename().string();
                 if (ends_with(fn, ".safetensors")) sf_files.push_back(ent.path().string());
-                else if (ends_with(fn, ".gguf")) gguf_files.push_back(ent.path().string());
+                else if (ends_with(fn, ".gguf") || ends_with(fn, ".gguf_file")) gguf_files.push_back(ent.path().string());
             }
         } else {
             const std::string s = p.string();
             if (ends_with(s, ".safetensors")) sf_files.push_back(s);
-            else if (ends_with(s, ".gguf")) gguf_files.push_back(s);
+            else if (ends_with(s, ".gguf") || ends_with(s, ".gguf_file")) gguf_files.push_back(s);
             else {
-                err = s + ": --engram file must be .safetensors or .gguf";
+                err = s + ": --engram file must be .safetensors, .gguf or .gguf_file";
                 return false;
             }
         }

@@ -170,8 +170,7 @@ public:
         }
         if (!period) return false;
         out[0] = h.back();
-        for (size_t i = 1; i < out.size(); ++i) out[i] = h[n-period+(i-1)%period];
-        return true;
+        return ngram::copy_muse_period(h.data(), n, period, out.data()+1, out.size()-1);
     }
 };
 

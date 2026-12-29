@@ -267,6 +267,8 @@ struct GlimmerRuntimeFlags {
     int sm61_dp4a_override = -1;              // GLIMMER_SM61_DP4A (-1=auto, 0=off, 1=on)
     int prefill_chunk = 0;                    // GLIMMER_PREFILL_CHUNK (0=auto, else 64..8192)
     bool suffix = true;                       // GLIMMER_SUFFIX
+    bool suffix_prewarm = false;               // GLIMMER_SUFFIX_PREWARM
+    bool muse_lookahead = false;               // GLIMMER_MUSE_LOOKAHEAD
     bool bf16_prefill = false;                // GLIMMER_BF16_PREFILL
     bool prefill_mxfp8 = false;               // GLIMMER_PREFILL_MXFP8
     int prefill_mxfp8_override = -1;          // GLIMMER_PREFILL_MXFP8 (-1=auto, 0=off, 1=on)
@@ -399,6 +401,8 @@ struct GlimmerRuntimeFlags {
         f.prefill_chunk = parse_env_int_clamped(lookup("GLIMMER_PREFILL_CHUNK"),
                                                 kMinPrefillChunk, kMaxPrefillChunk, 0);
         f.suffix = parse_env_bool(lookup("GLIMMER_SUFFIX"), true);
+        f.suffix_prewarm = parse_env_bool(lookup("GLIMMER_SUFFIX_PREWARM"), false);
+        f.muse_lookahead = parse_env_bool(lookup("GLIMMER_MUSE_LOOKAHEAD"), false);
         f.bf16_prefill = (lookup("GLIMMER_BF16_PREFILL") != nullptr);
         f.prefill_mxfp8_override = parse_env_tristate(lookup("GLIMMER_PREFILL_MXFP8"));
         f.prefill_mxfp8 = (f.prefill_mxfp8_override == 1);

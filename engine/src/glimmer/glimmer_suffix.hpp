@@ -10,6 +10,7 @@
 // Shadow views stay completely dormant (zero decode/encode calls) unless a ShadowCodec
 // is bound AND a structural cue is detected in the reply.
 
+#include "../../include/strata/ngram/muse_continuation.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -927,6 +928,7 @@ struct SuffixPeekResult {
     bool from_cursor = false;          // true when served from locked O(1) cursor
     bool from_gen = false;             // true when matched in Table B (generated output)
 
+    bool from_muse = false;
     bool has_draft() const noexcept {
         return draft_len >= 1 && static_cast<int>(draft_tokens.size()) == draft_len;
     }
@@ -995,6 +997,7 @@ public:
     }
 
     size_t history_size() const noexcept { return hist_.size(); }
+    bool room_for_first_token(size_t prompt_length) const noexcept { return prompt_length < max_tokens_; }
     int cursor_pos() const noexcept { return cursor_pos_; }
     bool cursor_locked() const noexcept { return cursor_locked_; }
     int miss_cooldown() const noexcept { return miss_cooldown_; }
@@ -1112,6 +1115,42 @@ public:
     SuffixPeekResult peek_result(int32_t anchor_tok, int max_width) const {
         if (hist_.empty() || hist_.back() != anchor_tok) return SuffixPeekResult{};
         return peek_result(max_width);
+    }
+
+    // A wider verification batch can change the numerical path, even for
+    // rejected drafts. Only extend two complete cycles of a short repeat.
+    // Never extend prompt padding, stale anchors or a cooled-down proposal.
+    SuffixPeekResult peek_muse(int32_t anchor, int max_width, int remaining, int vocab) const {
+        if (remaining < 2 || max_width < 2 || hist_.empty() || hist_.back() != anchor ||
+            hist_.size() == max_tokens_) return {};
+        auto native = peek_result(anchor, max_width);
+        const int cap = std::min({max_width, remaining, 8});
+        if (native.draft_len >= cap - 1 || cap < 4 || miss_cooldown_ || native.from_cursor)
+            return native;
+
+        const size_t n = hist_.size();
+        const auto match = ngram::recent_muse_match(hist_.data(), n);
+        if (!match.period || match.period > 8 || match.length < 2 * match.period)
+            return native;
+        const int width = adaptive_width(8, cap);
+        if (width - 1 <= native.draft_len) return native;
+
+        SuffixPeekResult result;
+        result.from_muse = true;
+        result.width = width;
+        result.draft_len = width - 1;
+        result.matched_ctx_len = static_cast<int>(match.length);
+        result.draft_tokens.resize(static_cast<size_t>(result.draft_len));
+        if (!ngram::copy_muse_period(hist_.data(), n, match.period, result.draft_tokens.data(),
+                                     result.draft_tokens.size())) return native;
+        for (const int32_t token : result.draft_tokens)
+            if (token < 0 || token >= vocab) return {};
+        const int source = static_cast<int>(n - match.period - 1);
+        result.from_gen = source >= gen_start_;
+        // Only lock onto a cursor within the pre-existing source. A periodic
+        // extension may cross its end before the correction or bonus.
+        if (match.period >= result.draft_tokens.size()) result.tentative_cursor = source;
+        return result;
     }
 
     // Commit n_committed newly verified tokens into generated output (raw SAM + Table B 3-gram)

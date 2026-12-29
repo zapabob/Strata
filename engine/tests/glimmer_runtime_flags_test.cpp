@@ -167,6 +167,7 @@ void test_defaults() {
     assert(f.sm61_dp4a_override == -1);
     assert(f.prefill_chunk == 0);
     assert(f.suffix);
+    assert(!f.suffix_prewarm && !f.muse_lookahead);
     assert(!f.bf16_prefill);
     assert(!f.prefill_mxfp8 && f.prefill_mxfp8_override == -1);
     assert(f.tap_pinned_override == -1);
@@ -212,6 +213,8 @@ void test_all_env_vars_parsed() {
         {"GLIMMER_SM61_DP4A", "false"},
         {"GLIMMER_PREFILL_CHUNK", "2048"},
         {"GLIMMER_SUFFIX", "0"},
+        {"GLIMMER_SUFFIX_PREWARM", "1"},
+        {"GLIMMER_MUSE_LOOKAHEAD", "1"},
         {"GLIMMER_BF16_PREFILL", "1"},
         {"GLIMMER_PREFILL_MXFP8", "true"},
         {"GLIMMER_TAP_PINNED", "1"},
@@ -251,6 +254,7 @@ void test_all_env_vars_parsed() {
     assert(f.sm61_dp4a_override == 0);
     assert(f.prefill_chunk == 2048);
     assert(!f.suffix);
+    assert(f.suffix_prewarm && f.muse_lookahead);
     assert(f.bf16_prefill);
     assert(f.prefill_mxfp8 && f.prefill_mxfp8_override == 1);
     assert(f.tap_pinned_override == 1);

@@ -438,11 +438,13 @@ struct Pack {
 
     std::string file_path(size_t i) const {
         const std::string& fn = files[i];
+        if (fn == strata::engram_hf::source) return fn;
         return ds4_is_abs_path(fn) ? fn : (model_dir + "/" + fn);
     }
     bool open_and_map_files(std::string& err) {
         for (size_t i = 0; i < files.size(); ++i) {
             const std::string p = file_path(i);
+            if (p == strata::engram_hf::source) { fds.push_back(os::kBadFd); continue; }
             const os::fd_t fd = os::open_ro(p);
             if (fd == os::kBadFd) {
                 err = p + ": cannot open";
@@ -453,6 +455,11 @@ struct Pack {
         gguf = str("format") == "gguf";
         if (gguf)
             for (size_t i = 0; i < fds.size(); ++i) {
+                if (files[i] == strata::engram_hf::source) {
+                    dfds.push_back(os::kBadFd);
+                    pfds.push_back(os::kBadFd);
+                    continue;
+                }
                 if (map((int) i) == nullptr) {
                     err = file_path(i) + ": cannot map";
                     return false;
@@ -606,6 +613,8 @@ struct Pack {
     }
     bool direct_reads = false;   // (after drop_views: the reads go unbuffered, the cached ones are what the slow path is)
     bool read_at(int file, uint64_t off, uint64_t n, void* dst) const {   // (any thread; side by side where pfds is)
+        if ((size_t)file < files.size() && files[(size_t)file] == strata::engram_hf::source)
+            return strata::engram_hf::reader().read(off,n,dst);
         if (direct_reads && (size_t) file < dfds.size() && dfds[(size_t) file] != os::kBadFd) {
             thread_local std::vector<uint8_t> bounce;
             const uint64_t span = os::direct_span(off, n);
@@ -8734,6 +8743,16 @@ struct Model::Impl {
         int want = 0;
         if (b.post.compare_exchange_strong(want, 1, std::memory_order_acq_rel)) {
             const int hd = pk.eg_hd;
+            // This worker also runs in speculative windows. A partial batch cannot
+            // be recovered once other workers start consuming the shared cache.
+            for (size_t i = 0; i < b.reads.size(); ++i) {
+                const auto file = size_t(b.reads[i].file);
+                if (!b.ok[i] && file < pk.files.size() && pk.files[file] == strata::engram_hf::source) {
+                    std::fprintf(stderr, "ds4: HF Q8_0 Engram read failed. Stopping before using incomplete rows.\n");
+                    std::fflush(stderr);
+                    std::_Exit(EXIT_FAILURE);
+                }
+            }
             for (const auto& d : b.dups) {
                 const EgRead& r = b.reads[(size_t) d.first];
                 std::memcpy(d.second.first, r.dst, eg_rb);
@@ -15876,8 +15895,9 @@ struct Model::Impl {
         char b[512];
         // kv=fp4: DeepSeek's own cache layout (the compressed KV and the index keys FP4, the window FP8)
         std::snprintf(b, sizeof b, "INFO context=%lld kv=fp4 kv_resident=%lld expert_slots=%d engine_kind=ds4 "
-                                   "cpu_experts=%d ram_experts=%d engine=ds4-0.1",
-                      (long long) o.max_context, (long long) o.max_context, g.nl * g.n_exp - nh, nh, ram_held);
+                                   "cpu_experts=%d ram_experts=%d engine=ds4-0.1 engram_hf=%d",
+                      (long long) o.max_context, (long long) o.max_context, g.nl * g.n_exp - nh, nh, ram_held,
+                      int(std::find(pk.files.begin(), pk.files.end(), strata::engram_hf::source) != pk.files.end()));
         v.push_back(b);
         if (commit_kept > 0) {   // (Windows, an integrated GPU: the commit kept experts off the GPU - the server says so)
             std::snprintf(b, sizeof b,

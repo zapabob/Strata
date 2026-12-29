@@ -438,8 +438,12 @@ static int run_impl(int argc, char** argv, bool optimize_glm54) {
                 ngram_table_path = p;
             }
         } else if (a == "--engram-dtype") {
-            // Accepted for DSV4.1 Engram bridge compatibility (bf16 | q8 | off); dtype is auto-read from GGUF tensor metadata.
-            (void)next(a.c_str());
+            // The native PLE loader needs a model-compatible local GGUF.
+            const auto mode = next(a.c_str());
+            if (mode != "bf16" && mode != "q8" && mode != "off") {
+                std::fprintf(stderr, "Universal PLE requires a local table, choose bf16 or q8.\n");
+                return 2;
+            }
         } else if (a == "--fast-weight-kv") {
             o1_kv.mode = strata::core::parse_o1_kv_mode(next("--fast-weight-kv").c_str(), o1_kv.mode);
         } else if (a == "--fast-weight-kv-mib") {
@@ -559,6 +563,10 @@ static int run_impl(int argc, char** argv, bool optimize_glm54) {
                     std::fprintf(stderr, "strata-universal: ngram table %s failed to open (%s)\n",
                                  table_path.c_str(), e.what());
                     ple.reset();
+                }
+                if (!ple && !ngram_table_path.empty()) {
+                    std::fprintf(stderr, "Explicit n-gram table is incompatible with this model. Check PLE metadata and width.\n");
+                    return 2;
                 }
             }
         }

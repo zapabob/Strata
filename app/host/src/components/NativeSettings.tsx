@@ -197,10 +197,18 @@ export function NativeSettings({ model }: {
     // Fields that belong to one family only: Ling's (thinking default, draft layer, expert skip), Qwen4's (effort, draft layer, loop), NemoChonk's, Glimmer's, GLM-5.4's, and DeepSeek-V4.1's (effort, draft layer, Engram n-gram bridge)
     const isDense = family === 'qwen38_dense' || /^q38-dense-/.test(model);
     const ownField = (id: string) => ['dense_kv','output_language'].includes(id) ? isDense :
+        !(id === 'dsv41_shard3' && values.dsv41_engram_dtype === 'hf-q8') &&
         !(isDense && ['drafting','parallel','mtp','batchMtp','layer_split','gpu_layers','prompt_cache_spread','vram_reserve_mib'].includes(id)) && nativeFieldShown(id, { isLing, isQwen4, ownQuant4, isNemo, isGlimmer, isGlm54, isDsv41 });
     const draftingOpts = isHy4 ? ['dfly2.1', 'dfly2', 'mtp', 'off'] : isInkling ? ['dflash2', 'off'] : draftingChoices(family, native?.capabilities?.dflash2);
     const draftingOffered = !!draftingOpts;
-    const rows = (modelFields ?? native?.fields ?? []).filter(f => f.id !== 'activation_steering' && !(meta.refusalProjection && f.id === 'refusal_projection') && (f.id !== 'drafting' || draftingOffered) && (!isHy4 || !HY4_HIDDEN_FIELDS.has(f.id) || (isHy4Gguf && f.id === 'parallel')) && (!isInkling || !INKLING_HIDDEN_FIELDS.has(f.id)) && (!isLing || !LING_HIDDEN_FIELDS.has(f.id)) && (!isQwen4 || !LING_HIDDEN_FIELDS.has(f.id) || (f.id === 'parallel' && q4ParallelOffered)) && (!isNemo || !NEMO_HIDDEN_FIELDS.has(f.id)) && (!isGlimmer || !GLIMMER_HIDDEN_FIELDS.has(f.id)) && (!isDsv41 || !DSV41_HIDDEN_FIELDS.has(f.id)) && ownField(f.id) && `${tr(f.label)} ${f.id} ${tr(f.group)}`.toLowerCase().includes(query.toLowerCase())).map(f => f.id === 'drafting' && draftingOpts ? { ...f, choices: draftingOpts } : f);
+    const rows = (modelFields ?? native?.fields ?? []).filter(f => f.id !== 'activation_steering' && !(meta.refusalProjection && f.id === 'refusal_projection') && (f.id !== 'drafting' || draftingOffered) && (!isHy4 || !HY4_HIDDEN_FIELDS.has(f.id) || (isHy4Gguf && f.id === 'parallel')) && (!isInkling || !INKLING_HIDDEN_FIELDS.has(f.id)) && (!isLing || !LING_HIDDEN_FIELDS.has(f.id)) && (!isQwen4 || !LING_HIDDEN_FIELDS.has(f.id) || (f.id === 'parallel' && q4ParallelOffered)) && (!isNemo || !NEMO_HIDDEN_FIELDS.has(f.id)) && (!isGlimmer || !GLIMMER_HIDDEN_FIELDS.has(f.id)) && (!isDsv41 || !DSV41_HIDDEN_FIELDS.has(f.id)) && ownField(f.id) && `${tr(f.label)} ${f.id} ${tr(f.group)}`.toLowerCase().includes(query.toLowerCase())).map(f => {
+        if (f.id === 'dsv41_engram_dtype') {
+            const choices = f.choices?.filter(v =>
+                (v !== 'bf16' || !isGlimmer) && (v !== 'hf-q8' || isGlimmer || isDsv41));
+            return { ...f, choices };
+        }
+        return f.id === 'drafting' && draftingOpts ? { ...f, choices: draftingOpts } : f;
+    });
     const switchRows = switches.filter(sw => `${tr(sw.label)} ${sw.id} ${tr(switchGroup(sw))}`.toLowerCase().includes(query.toLowerCase()));
     // A choice switch (owner, 0.2.16: STRATA_ROUTE_TAIL_SKIP): the default writes no entry, every other choice writes its value (src/lib/speed-choice.ts). 0.2.17: the default is Off, On is 7.
     const choiceRow = (sw: SpeedSwitch) => { const known = choiceValue(sw, values.env), numbered = isNumberChoice(sw, known);
@@ -256,6 +264,11 @@ function NativeFieldInput({ field, value, onChange, loopReady, mtpReady, dflash2
         return <Select ariaLabel={tr(field.label)} value={value ?? 'off'} options={[{ value: 'off', label: tr("Off") }, { value: 'medium', label: tr("Medium") }, ...(value === 'custom' ? [{ value: 'custom', label: tr("Custom (set in the run config)") }] : [])]} onChange={v => onChange(String(v))}/>;
     if (field.id === 'effort')    // Qwen4-35B-A3B's four thinking levels, in words (High is the default)
         return <Select ariaLabel={tr(field.label)} value={value ?? 'high'} options={QWEN4_EFFORT_CHOICES.map(c => ({ value: c.value, label: tr(c.label) }))} onChange={v => onChange(String(v))}/>;
+    if (field.id === 'glimmer_lookahead')
+        return <Select ariaLabel={tr(field.label)} value={value ?? 'auto'}
+            options={[{value:'auto',label:tr('Auto')}, {value:'standard',label:tr('Standard suffix')},
+                      {value:'muse',label:tr('Muse extended')}, {value:'off',label:tr('Off')}]}
+            onChange={v => onChange(String(v))}/>;
     if (field.id === 'glimmer_effort')    // Meta Muse-Glimmer 1.5's four ATEM effort levels (X-High is the default)
         return <Select disabled={field.supported != null && !field.supported} ariaLabel={tr(field.label)} value={value ?? 'xhigh'} options={GLIMMER_EFFORT_CHOICES.map(c => ({ value: c.value, label: tr(c.label) }))} onChange={v => onChange(String(v))}/>;
     if (field.id === 'dsv41_effort')    // DeepSeek-V4.1-Flash-1214's five effort levels (High is the default)

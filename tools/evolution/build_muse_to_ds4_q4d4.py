@@ -1,7 +1,8 @@
-"""Build Q4D4 v2 binary alignment map from Muse-Glimmer 1.5 30B (262,144 vocab) -> DeepSeek-V4.1-Flash-1214 (DSE1 ctok).
+"""Build Q4D4 v2 binary alignment map from Muse-Glimmer 1.5 30B (vocabulary from GGUF) -> DeepSeek-V4.1-Flash-1214 (DSE1 ctok).
 
 Output binary is directly consumable by the hardened pure-C11 `d4q4_qwen4_ngram.h` (`d4q4_map_load` + `d4q4_stream_push`)
-inside `engine/src/muse_glimmer/muse_dsv41_mhc_q8.cuh` with O(1) fast-path + exact boundary re-segmentation.
+inside `engine/src/muse_glimmer/muse_dsv41_mhc_q8.cuh` with fast-path entries and bounded trie-based boundary re-segmentation.
+When the DSBPE001 extension is present the C++ bridge uses the pack BPE ranks and splitting rules.
 """
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ sys.path.insert(0, str(ROOT / "tools" / "ds4_to_qwen4_engram"))
 
 from ds4_engram_hash import Ds4EngramSpec
 from muse_engram_cache import pack_tokenizer
-from strata_tokenizer import Tokenizer
+from strata_tokenizer import BYTE_TO_UNICODE, Tokenizer, regex
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 LOG = logging.getLogger("build_muse_to_ds4_q4d4")
@@ -46,11 +47,9 @@ def build_trie(ds_tok: Tokenizer, spec: Ds4EngramSpec) -> tuple[list[tuple[int, 
     for tid in tqdm(range(len(ds_tok.tokens)), desc="Building DSV4.1 Trie", unit="tok"):
         if ds_tok.token_types and ds_tok.token_types[tid] in (3, 4):
             continue
-        try:
-            text = ds_tok.decode([tid], errors="strict")
-        except Exception:
-            continue
-        raw = text.encode("utf-8", errors="ignore")
+        # A byte-level vocabulary includes prefixes and suffixes of UTF-8
+        # characters. A decode/encode round trip would drop those tokens.
+        raw = ds_tok.token_bytes(tid)
         if not raw or len(raw) > 64:
             continue
         ctok = int(spec.token_map[tid]) if tid < spec.vocab else spec.pad
@@ -76,12 +75,41 @@ def build_trie(ds_tok: Tokenizer, spec: Ds4EngramSpec) -> tuple[list[tuple[int, 
     return nodes, edges
 
 
+def write_rank_extension(out, ds, spec) -> None:
+    """Append the rank information missing from a longest-prefix trie.
+
+    Existing v2 readers consume the unchanged prefix. Ranks are serialized in
+    priority order and all symbol references index the original DS vocabulary.
+    """
+    if ds.ignore_merges or ds.pre not in ("deepseek3", "joyai-llm"):
+        raise ValueError("expected rank-based DeepSeek3 tokenization")
+    # Match the Python pack implementation, including marks and Unicode
+    # whitespace, without a locale-dependent categorizer at inference time.
+    codepoints = "".join(map(chr,range(0x110000)))
+    groups = []
+    for flag, pattern in [(1, r"\p{L}+"), (2, r"\p{M}+"), (4, r"\p{N}+"),
+                          (8, r"[\p{P}\p{S}]+"), (16, r"\s+")]:
+        groups.extend((m.start(),m.end()-1,flag) for m in regex.finditer(pattern,codepoints))
+    groups.sort()
+    if any(a[1] >= b[0] for a,b in zip(groups,groups[1:])):
+        raise ValueError("overlapping character ranges")
+    out.write(struct.pack("<8sIII", b"DSBPE001", spec.vocab, len(ds.ranks), len(groups)))
+    out.write(struct.pack("<256I", *(ds.ids[BYTE_TO_UNICODE[i]] for i in range(256))))
+    out.write(np.ascontiguousarray(spec.token_map, dtype="<i4").tobytes())
+    for (left,right), _ in sorted(ds.ranks.items(), key=lambda pair: pair[1]):
+        out.write(struct.pack("<III", ds.ids[left],ds.ids[right],ds.ids[left+right]))
+    for span in groups:
+        out.write(struct.pack("<III", *span))
+
+
 def build_q4d4_map(muse_gguf: Path, ds4_pack: Path, out_path: Path) -> None:
     t0 = time.perf_counter()
     muse_tok = Tokenizer.from_gguf(muse_gguf)
     ds_tok = pack_tokenizer(ds4_pack / "tokenizer")
     spec = Ds4EngramSpec.from_engram_bin(ds4_pack / "engram.bin")
 
+    if len(ds_tok.tokens) != spec.vocab:
+        raise ValueError("DSV4.1 tokenizer and token map disagree")
     muse_vocab = len(muse_tok.tokens)
     LOG.info("Aligning Muse vocab (%d) -> DSV4.1 vocab (%d, nl=%d, ngram=%d, heads=%d)",
              muse_vocab, spec.vocab, spec.nl, spec.ngram, spec.heads)
@@ -96,12 +124,12 @@ def build_q4d4_map(muse_gguf: Path, ds4_pack: Path, out_path: Path) -> None:
         if is_special:
             struct.pack_into("<IHBB4i", entries, tid * 24, 0, 0, FAST_COUNT_FALLBACK, FLAG_IS_SPECIAL, -1, -1, -1, -1)
             continue
+        raw = muse_tok.token_bytes(tid)
         try:
-            text = muse_tok.decode([tid], errors="strict")
-            raw = text.encode("utf-8")
+            text = raw.decode("utf-8")
             is_frag = False
-        except Exception:
-            raw = b""
+        except UnicodeDecodeError:
+            text = ""
             is_frag = True
 
         if not raw or len(raw) > 65535:
@@ -113,13 +141,13 @@ def build_q4d4_map(muse_gguf: Path, ds4_pack: Path, out_path: Path) -> None:
         utf8_chunks.append(raw)
         utf8_cursor += len(raw)
 
-        flags = 0
-        if _is_boundary_delim(raw[0]):
+        flags = FLAG_RAW_UTF8_FRAGMENT if is_frag else 0
+        if not is_frag and _is_boundary_delim(raw[0]):
             flags |= FLAG_BOUNDARY_SAFE_LEFT
-        if _is_boundary_delim(raw[-1]):
+        if not is_frag and _is_boundary_delim(raw[-1]):
             flags |= FLAG_BOUNDARY_SAFE_RIGHT
 
-        ds_ids = ds_tok.encode(text, parse_special=False)
+        ds_ids = [] if is_frag else ds_tok.encode(text, parse_special=False)
         ctoks = [int(spec.token_map[j]) if (0 <= j < spec.vocab) else spec.pad for j in ds_ids]
         if 1 <= len(ctoks) <= 4:
             fc = len(ctoks)
@@ -157,6 +185,7 @@ def build_q4d4_map(muse_gguf: Path, ds4_pack: Path, out_path: Path) -> None:
         for i, (bv, nn) in enumerate(edges):
             struct.pack_into("<B3xI", edge_buf, i * 8, bv, nn)
         f.write(edge_buf)
+        write_rank_extension(f, ds_tok, spec)
     os.replace(tmp, out_path)
     LOG.info("Wrote Muse->DSV4.1 Q4D4 v2 map to %s (%.2f MB) in %.1fs",
              out_path, out_path.stat().st_size / (1024 * 1024), time.perf_counter() - t0)

@@ -15,6 +15,53 @@ if str(TERMINAL / "tools") not in sys.path:
 from serve import muse_kind as K
 
 
+class LookaheadIntegrationTest(unittest.TestCase):
+    def setUp(self):
+        self.cfg = {
+            "family": "glimmer", "arch": "muse-glimmer", "exe": "component:strata-glimmer",
+            "args": ["--model", "local.gguf", "--mmproj", "vision.gguf", "--vision-mode", "cpu",
+                     "--kv", "auto", "--draft", "draft.gguf", "--suffix", "0"],
+        }
+
+    def test_gui_and_cli_derive_one_mode(self):
+        import argparse
+        from strata_cli.launch import cmd, runner, settings
+        from strata_control import glimmer_family as family
+        parser = argparse.ArgumentParser()
+        cmd.add_parsers(parser.add_subparsers())
+        base = list(self.cfg["args"])
+        for mode in family.LOOKAHEAD_MODES:
+            with self.subTest(mode=mode):
+                parsed = parser.parse_args(["launch", "--family", "glimmer", "--glimmer-lookahead", mode, "--plan"])
+                choices, _ = cmd.settings_from_args(parsed)
+                self.assertEqual(choices.glimmer_lookahead, mode)
+                restored = settings.LaunchSettings.from_dict(choices.to_dict())
+                self.assertIn("--glimmer-lookahead "+mode, settings.flags_text(restored))
+                planned = runner.apply_choices(self.cfg, restored)
+                launch = runner.derive_config(self.cfg, restored, bool_flags=frozenset())
+                desktop = dict(self.cfg, glimmer_lookahead=mode)
+                argv = K.engine_args(desktop, announce=False)
+                self.assertEqual(K.engine_args(planned, announce=False), argv)
+                self.assertEqual(K.engine_args(launch, announce=False), argv)
+                self.assertEqual(argv, base if mode=="auto" else base[:-2]+["--glimmer-lookahead",mode])
+                self.assertEqual(self.cfg["args"], base)
+
+    def test_explicit_mode_does_not_replace_the_engine_or_enable_dflash(self):
+        cfg = dict(self.cfg, glimmer_lookahead="muse", drafting="off")
+        result = K.engine_args(cfg, announce=False)
+        self.assertNotIn("--draft", result)
+        self.assertIn("--mmproj", result)
+        self.assertIn("vision.gguf", result)
+        self.assertNotIn("--suffix", result)
+        self.assertEqual(result.count("--glimmer-lookahead"), 1)
+        with self.assertRaises(ValueError):
+            K.engine_args(cfg, K.REFERENCE)
+        with self.assertRaises(ValueError):
+            K.engine_args(dict(cfg, glimmer_lookahead="bad"))
+        with self.assertRaises(ValueError):
+            K.engine_args(dict(cfg, args=["--suffix","--model","local.gguf"]))
+
+
 class DetectTest(unittest.TestCase):
     def test_arch(self):
         self.assertTrue(K.is_muse({"arch": "muse-glimmer"}))

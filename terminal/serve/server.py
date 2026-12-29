@@ -1730,9 +1730,21 @@ class StrataEngine:
                 tail += "\n  (those are the launcher's own lines: the engine itself wrote nothing)"
             raise EngineDied(why + (f" (see {log})" if log else "") + note +
                              start_failure_hint(log, log_start) + tail)
-        if vector and not dense_reset_required:
+        # Older --serve executables may silently ignore unfamiliar flags.
+        # A selected mode must be acknowledged by this newly launched child.
+        from strata_control import engram_bridge
+        check_bridge = "--engram-dtype" in args or engram_bridge.HF_Q8_SOURCE in args
+        if (vector and not dense_reset_required) or "--glimmer-lookahead" in args or check_bridge:
             try:
-                control_vector.confirm_loaded(vector, self.info.get("cvec"))
+                if check_bridge:
+                    engram_bridge.confirm_loaded(args, self.info)
+                if vector and not dense_reset_required:
+                    control_vector.confirm_loaded(vector, self.info.get("cvec"))
+                if "--glimmer-lookahead" in args:
+                    pos = args.index("--glimmer-lookahead")
+                    requested = args[pos+1] if pos+1 < len(args) else ""
+                    if requested != "auto" and self.info.get("glimmer_lookahead") != requested:
+                        raise ValueError("The engine did not confirm Glimmer lookahead. Select Auto or update strata-glimmer.")
             except ValueError as exc:
                 self.proc.kill()
                 self.proc.wait(timeout=5)
@@ -5731,6 +5743,10 @@ def engine_args(cfg: dict, exe: str | None = None, *, announce: bool = True) -> 
                       inkling_kind.is_inkling(cfg) or ling32_kind.is_ling32(cfg) or qwen4_kind.is_qwen4(cfg) or nemochonk_kind.is_nemochonk(cfg)):
         raise ValueError("control vector unsupported for selected adapter or fallback")
     argv = _adapter_args(cfg, exe, announce=announce)
+    from strata_control.engram_bridge import launch_args
+    family = ("glimmer" if muse_kind.is_muse(cfg) else "deepseek41" if dsv41_kind.is_dsv41(cfg) else
+              "glm54" if glm54_kind.is_glm54(cfg) else "qwen4" if qwen4_kind.is_qwen4(cfg) else "")
+    argv = launch_args(cfg, argv, family=family)
     if control_vector.split(argv)[1] != requested:
         raise ValueError("selected adapter changed control vector arguments")
     return argv

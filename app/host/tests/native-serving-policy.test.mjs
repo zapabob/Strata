@@ -7,6 +7,20 @@ import { nativeFixture, finishJob } from './helpers/native-fixture.mjs';
 import { nativeServingPolicy, servingSettingsView, assertServingSettings } from '../server/native-serving-policy.mjs';
 import { NATIVE_FIELDS } from '../server/native-settings.mjs';
 
+test('Glimmer has a dedicated global KV contract and no generic KV menu', () => {
+  function validate(args, arch = 'muse-glimmer') {
+    const config = { arch, family: 'glimmer', args };
+    const policy = nativeServingPolicy(config);
+    assert.deepEqual(policy.ordinaryKv, []);
+    assertServingSettings(config, policy);
+  }
+  for (const kv of ['auto', 'fp16', 'q8_0', 'q5_0', 'q4_1', 'nvfp4', 'q4_0'])
+    validate(['--kv', kv, '--kv-swa', 'auto']);
+  for (const args of [['--kv'], ['--kv', 'k8v4'], ['--kv', 'auto', '--kv', 'fp16'], ['--spin8-mode', 'auto']])
+    assert.throws(() => validate(args), /Clear this setting/);
+  assert.throws(() => validate(['--kv', 'auto'], 'other'), /Clear this setting/);
+});
+
 for (const kv of ['int8', 'q4_0', 'k8v4', 'fp16']) test(`Q38 explicit ${kv} reaches the actual launch config over saved/user KV`, async () => {
   const f = nativeFixture();
   try {

@@ -34,6 +34,7 @@
 #include "glimmer_protocol.hpp"
 #include "glimmer_runtime_flags.hpp"
 #include "glimmer_suffix.hpp"
+#include "glimmer_suffix_prefill.hpp"
 #include "glimmer_tc16.cuh"
 #include "glimmer_tiled_sm86.cuh"
 #include "glimmer_tiles70.hpp"
@@ -1836,6 +1837,32 @@ struct GlimmerEngine::Impl {
           prof_ops(opts.profile_ops || flags.profile_ops),
           prof_rounds(opts.profile_rounds || flags.profile) {
 
+        const auto ec_value = [&](const std::string& supplied, const char* key) {
+            if (opts.engram_dtype == "off") return std::string();
+            const char* e = std::getenv(key);
+            return supplied.empty() && e ? std::string(e) : supplied;
+        };
+        const auto ec_path = ec_value(opts.engram_corr, "STRATA_MUSE_ENGRAM_CORR_FILE");
+        const bool hf = opts.engram_dtype=="hf-q8";
+        const auto map_path = ec_value(opts.q4d4_map,"STRATA_MUSE_Q4D4_MAP");
+        if (hf && !opts.dsv41_shard3.empty())
+            throw std::invalid_argument("Choose either hf-q8 or a local --dsv41-shard3 table");
+        const std::string s3_path = hf ? std::string(strata::engram_hf::source)
+                                       : ec_value(opts.dsv41_shard3, "STRATA_MUSE_DSV41_SHARD3");
+        if (!hf && s3_path==strata::engram_hf::source)
+            throw std::invalid_argument("HF range reads require explicit --engram-dtype hf-q8");
+        if (!hf && !opts.engram_dtype.empty() && opts.engram_dtype != "off" && opts.engram_dtype != "q8")
+            throw std::invalid_argument("Muse-Glimmer supports off, q8 or hf-q8 Engram");
+        if (opts.engram_dtype == "off" && (!opts.engram_corr.empty() || !opts.dsv41_shard3.empty() || !opts.q4d4_map.empty()))
+            throw std::invalid_argument("Engram disabled but files requested");
+        if (hf || opts.engram_dtype == "q8" || !ec_path.empty() || !opts.dsv41_shard3.empty() || !opts.q4d4_map.empty()) {
+            if (ec_path.empty() || !std::filesystem::is_regular_file(ec_path) ||
+                (!hf && (s3_path.empty() || !std::filesystem::is_regular_file(s3_path))) ||
+                (!map_path.empty() && !std::filesystem::is_regular_file(map_path)))
+                throw std::invalid_argument("Muse Engram requires --engram-corr and either --dsv41-shard3 or hf-q8. Check --q4d4-map if supplied.");
+            if (parallel_slots != 1)
+                throw std::invalid_argument("Muse Engram requires --parallel 1 for independent token history");
+        }
         if (opts.gpus != 1 && opts.gpus != 2) {
             throw std::runtime_error("strata-glimmer supports --gpus 1 or 2");
         }
@@ -1977,6 +2004,16 @@ struct GlimmerEngine::Impl {
             use_suffix = true;
         } else {
             use_suffix = flags.suffix;
+        }
+
+        if (!valid_glimmer_lookahead(opts.glimmer_lookahead))
+            throw std::invalid_argument("Invalid Glimmer lookahead mode");
+        if (opts.glimmer_lookahead != "auto") {
+            const bool enable = opts.glimmer_lookahead != "off";
+            if (opts.suffix_mode >= 0 && enable != (opts.suffix_mode != 0))
+                throw std::invalid_argument("Conflicting --suffix and --glimmer-lookahead");
+            use_suffix = enable;
+            flags.suffix_prewarm = flags.muse_lookahead = opts.glimmer_lookahead == "muse";
         }
 
         // FP8 / MXFP8 / NVFP4 tiled TC prefill policy (SM89/90/120/121).
@@ -2867,19 +2904,11 @@ struct GlimmerEngine::Impl {
 
         // 10d. Optional Hakua DSV4.1-1214 mHC-Q8 Engram corrector & QSA Sparse Attention Indexer.
         {
-            const char* ec_env = std::getenv("STRATA_MUSE_ENGRAM_CORR_FILE");
-            const std::string ec_path = !opts.engram_corr.empty()
-                                            ? opts.engram_corr
-                                            : ((ec_env && *ec_env) ? std::string(ec_env) : std::string());
             if (!ec_path.empty()) {
-                const char* s3_env = std::getenv("STRATA_MUSE_DSV41_SHARD3");
-                const std::string s3_path = !opts.dsv41_shard3.empty()
-                                                ? opts.dsv41_shard3
-                                                : ((s3_env && *s3_env) ? std::string(s3_env) : std::string());
                 const int td = model.num_gpus - 1;
                 GLIMMER_CUDA_CHECK(cudaSetDevice(td));
                 std::string ec_err;
-                if (!engram_corr_.load(ec_path.c_str(), s3_path.c_str(), cfg.n_embd, ec_err)) {
+                if (!engram_corr_.load(ec_path.c_str(), s3_path.c_str(), cfg.n_embd, ec_err, map_path.c_str(), cfg.vocab_size)) {
                     throw std::runtime_error("[glimmer] --engram-corr / STRATA_MUSE_ENGRAM_CORR_FILE failed to load: " + ec_path + " (" + ec_err + ")");
                 }
                 std::fprintf(stderr, "[glimmer] DSV4.1-1214 mHC-Q8 Engram loaded on GPU %d: %s (rank=%d temp_scale=%.4f)\n",
@@ -2911,9 +2940,13 @@ struct GlimmerEngine::Impl {
         rt_info.dflash_loaded = model.df_cfg.enabled;
         rt_info.host_selector_active = model.df_cfg.enabled && model.selector_on_host;
         rt_info.suffix_enabled = use_suffix;
+        rt_info.muse_lookahead = use_suffix && flags.muse_lookahead;
+        rt_info.suffix_prewarm = use_suffix && flags.suffix_prewarm;
         rt_info.fp8_prefill_active = use_fp8_prefill;
         rt_info.paged_batch_active = paged_batch_active;
         rt_info.engram_corr_active = engram_corr_.valid();
+        rt_info.engram_hf = engram_corr_.valid() && hf;
+        rt_info.engram_ranked = engram_corr_.has_ranked_map();
         rt_info.qsa_index_active = qsa_indexer_.valid();
         rt_info.host_ffn_bytes = host_ffn_bytes;
         for (int d = 0; d < model.num_gpus; ++d) {
@@ -8652,6 +8685,17 @@ std::vector<int32_t> GlimmerEngine::generate_with_prefix_cache(
 
     Impl::CacheInvalidateGuard inv_guard(impl_.get());
 
+    // Prepare only the committed text. The indexed prefill and the GPU work
+    // share immutable prompt IDs. Multimodal prefixes retain their own path.
+    const bool suffix_active = impl_->use_suffix && (opts.temperature <= 0.0f || impl_->use_ze_spec);
+    const bool plain_text = pos0_override < 0 && !cache_prefix_override && !penalty_prompt_override;
+    const bool muse_lookup = plain_text && greedy_fast && !use_dflash && impl_->flags.muse_lookahead;
+    const auto& suf_seed = penalty_prompt_override && !penalty_prompt_override->empty()
+                               ? *penalty_prompt_override : prompt_ids;
+    SuffixPrefill suffix_prefill(impl_->suffix, suf_seed, static_cast<size_t>(n_prompt - cached),
+                                 suffix_active && plain_text && max_tokens > 1 && impl_->flags.suffix_prewarm);
+    stats.suffix_prewarmed = suffix_prefill.started();
+
     // Prefill remaining prompt tokens in chunks of kMaxChunk (always computing logits only on final token!).
     const bool prof = impl_->prof_rounds;
     double prof_pp_target_s = 0.0, prof_pp_taps_s = 0.0;
@@ -8808,13 +8852,7 @@ std::vector<int32_t> GlimmerEngine::generate_with_prefix_cache(
     double prof_draft_s = 0.0, prof_target_s = 0.0, prof_taps_s = 0.0;
 
     // Decoupled Suffix Lookahead: runs cleanly standalone (NO DFlash-2 required) AND chained ahead of DFlash-2!
-    const bool suffix_active = impl_->use_suffix && (opts.temperature <= 0.0f || impl_->use_ze_spec);
-    if (suffix_active) {
-        const auto& suf_seed = (penalty_prompt_override != nullptr && !penalty_prompt_override->empty())
-                                   ? *penalty_prompt_override
-                                   : prompt_ids;
-        impl_->suffix.reset(suf_seed, tok);
-    }
+    if (suffix_active) suffix_prefill.finish(tok);
 
     auto emit_one_width1 = [&](bool capture_taps) -> bool {
         impl_->ensure_kv_mapped(pos + 1);
@@ -9136,7 +9174,9 @@ std::vector<int32_t> GlimmerEngine::generate_with_prefix_cache(
             const int max_allowed_width = std::min(rem_ctx, max_wide_w);
             SuffixPeekResult sp{};
             if (max_allowed_width >= 2 && rem_gen >= 2) {
-                sp = impl_->suffix.peek_result(tok, std::min(64, max_allowed_width));
+                const int width = std::min(64, max_allowed_width);
+                sp = muse_lookup ? impl_->suffix.peek_muse(tok, width, rem_gen, cfg.vocab_size)
+                                 : impl_->suffix.peek_result(tok, width);
             }
             int W = 0;
             if (sp.can_wide64() && rem_gen >= 24 && pos + 64 <= impl_->max_ctx && max_allowed_width >= 64) {
@@ -9209,6 +9249,11 @@ std::vector<int32_t> GlimmerEngine::generate_with_prefix_cache(
             }
             stats.drafts_offered += offer_cap;
             stats.drafts_accepted += retained_accepted;
+            if (sp.from_muse) {
+                ++stats.muse_rounds;
+                stats.muse_offered += offer_cap;
+                stats.muse_accepted += retained_accepted;
+            }
             const int next_cur = (accepted >= 1 && sp.tentative_cursor >= 0)
                                      ? (sp.tentative_cursor + commit_n)
                                      : -1;

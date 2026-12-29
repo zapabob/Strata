@@ -35,6 +35,10 @@ struct RunStats {
     int drafts_offered = 0;
     int suffix_rounds = 0;
     int suffix_accepted = 0;
+    bool suffix_prewarmed = false;
+    int muse_rounds = 0;
+    int muse_offered = 0;
+    int muse_accepted = 0;
     double setup_s = 0.0;
     double pp_s = 0.0;
     double decode_s = 0.0;
@@ -58,6 +62,10 @@ enum class VisionDeviceMode {
     Gpu = 2
 };
 
+inline bool valid_glimmer_lookahead(const std::string& mode) {
+    return mode == "auto" || mode == "standard" || mode == "muse" || mode == "off";
+}
+
 struct GlimmerEngineOptions {
     std::string target_gguf;
     std::string draft_gguf;
@@ -71,6 +79,7 @@ struct GlimmerEngineOptions {
     int prefill_chunk = 0;                  // 0 = auto from planner (256 tight, 512/1024 ample)
     int host_selector = -1;                 // -1 = auto (ON <= 16 GiB), 0 = GPU, 1 = Host RAM (saves 197.3 MiB)
     int cpu_ffn_groups = -1;                // -1 = auto from planner (0 on >=12-16G, 16..36 on 8-10G), 0..78 explicit
+    std::string glimmer_lookahead = "auto";
     int suffix_mode = -1;                   // -1 = auto (ON standalone & chained), 0 = off, 1 = force on
     int draft_offer_k = 15;                 // 4, 7, 8, or 15 proposals verified per DFlash-2 round
     int split_layer = 0;                    // 0 = auto byte-balanced dual-GPU layer cut
@@ -87,6 +96,8 @@ struct GlimmerEngineOptions {
     int image_cache_disk_mib = 2048;
     int image_cache_disk_days = 30;
     std::string kv_spill_dir;               // Optional NVMe directory for Tier-2 KV spill / persistent snapshots
+    std::string q4d4_map;                   // Q4D4 v2 with optional rank extension
+    std::string engram_dtype;               // empty keeps legacy paired arguments, off disables environment defaults
     std::string engram_corr;                // Optional DSV4.1-1214 DSE1 N-gram + 4-stream mHC-Q8 standalone GGUF/MGEC0001
     std::string dsv41_shard3;               // Optional DSV4.1-Flash-1214 shard-3 Q8_0 Engram table override
     std::string qsa_index;                  // Optional QSA Sparse Attention Indexer sidecar (FILE | "auto" | "off")
@@ -114,9 +125,13 @@ struct EngineRuntimeInfo {
     bool dflash_loaded = false;
     bool host_selector_active = false;
     bool suffix_enabled = false;
+    bool muse_lookahead = false;
+    bool suffix_prewarm = false;
     bool fp8_prefill_active = false;
     bool paged_batch_active = false;
     bool engram_corr_active = false;
+    bool engram_hf = false;
+    bool engram_ranked = false;
     bool qsa_index_active = false;
     size_t vram_bytes[2] = {0, 0};
     size_t host_ffn_bytes = 0;

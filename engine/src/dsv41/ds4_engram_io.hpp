@@ -12,6 +12,7 @@
 #pragma once
 
 #include "ds4_os.hpp"
+#include "../../include/strata/engram_hf_q8.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -280,6 +281,11 @@ private:
         for (int i = i0; i < i1; ++i) {
             const EgRead& r = b.reads[(size_t) i];
             b.ok[(size_t) i] = 0;
+            if (r.file >= 0 && size_t(r.file)<paths_.size() && paths_[size_t(r.file)]==strata::engram_hf::source) {
+                b.ok[size_t(i)] = !r.mx8 && r.n2==0 && r.n==strata::engram_hf::row_bytes &&
+                    strata::engram_hf::reader().read(r.off,r.n,r.dst);
+                continue;
+            }
 
             bool use_u1 = can_direct(r.file, r.off, r.n);
             os::fd_t h1 = use_u1 ? get_ufd(r.file) : os::kBadFd;

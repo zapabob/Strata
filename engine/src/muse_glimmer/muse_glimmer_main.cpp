@@ -19,6 +19,7 @@
 
 #include "strata/core/o1_kv_budget.hpp"
 #include "forward.hpp"
+#include <charconv>
 #include "muse_dse1.hpp"
 #include "muse_engram.hpp"
 #include "direct_read.hpp"
@@ -474,6 +475,7 @@ struct Serve {
         const bool neural = greedy && m.has_neural_draft();
         const bool serial = neural && m.serial_verification();
         size_t memory_offers = 0, memory_delivered = 0, extra_tiles = 0;
+        size_t scalar_steps=0, batch_rows=0, batch_hits=0, batch_remaining=0;
         size_t candidate = 0, compared = 0, matches = 0, neural_offers = 0, ngrams = 0;
         const bool fallback = neural && (!lookup || std::strcmp(lookup, "0") != 0);
         if (ngram_prewarm.valid()) ngram_prewarm.get();
@@ -489,6 +491,10 @@ struct Serve {
                     ++matches;
                     if (++candidate == Runner::kMaxVerifyRows) candidate = 0;
                 } else candidate = 0;
+            }
+            if (batch_remaining) {
+                --batch_remaining;
+                ++batch_hits;
             }
             emit((int32_t) nx);
             ++produced;
@@ -566,6 +572,10 @@ struct Serve {
                 ++calls;
                 // Delivery still observes EOS, EOT, STOP and max_new one ID
                 // at a time. A new GEN always resets both KV caches.
+                batch_rows += width;
+                // A verified block includes one target correction or bonus.
+                // Count only matching candidate IDs actually emitted before stop.
+                batch_remaining=verified-1;
                 verified = std::min(verified,size_t(max_new-produced));
                 returned += verified;
                 if (memory_offer) memory_delivered += verified;
@@ -573,12 +583,17 @@ struct Serve {
                 pending = 1;
                 continue;
             }
+            ++scalar_steps;
             if (!next(nx)) {
                 std::printf("ERR %s\n", err.c_str());
                 std::fflush(stdout);
                 return;
             }
         }
+        const double elapsed_decode_ms=ms_since(d0);
+        if (std::getenv("STRATA_MUSE_STORAGE_METRICS") && !serial)
+            std::fprintf(stderr, "Muse decode scalar=%zu batches=%zu rows=%zu offered=%zu hits=%zu emitted=%lld\n",
+                         scalar_steps,calls,batch_rows,batch_rows-calls,batch_hits,produced);
         if (attempts) std::fprintf(stderr, "Muse Julietta draft: %zu attempts, %zu accepted for verification\n",
                                     attempts,neural_offers);
         if (ngrams) std::fprintf(stderr, "Muse n-gram (%s): %zu continuations offered to target verification\n", muse_ngram_backend, ngrams);
@@ -590,7 +605,7 @@ struct Serve {
         if (calls && !serial) std::fprintf(stderr, "Muse history verification: %zu batches, %zu predictions delivered\n",
                                 calls,returned-(verified-pending));
         std::printf("DONE %lld %zu %.1f %.1f %s 0 0 0 0 0 0 0 0.0 %zu 0\n", produced, ids.size(), prompt_ms,
-                    ms_since(d0), finish, ids.size());
+                    elapsed_decode_ms, finish, ids.size());
         std::fflush(stdout);
     }
 
@@ -647,6 +662,7 @@ void usage() {
                 "  --device/--gpus N runs on CUDA device N (0 first; a CUDA build only); the default is the CPU\n"
                 "  reference.  --list-devices shows the CUDA devices this build sees.\n"
                 "  The placement flags (opt-in) spread the weights over VRAM, host RAM and an NVMe spill file:\n"
+                "  --muse-log-pages C uses 1..64 for logarithmic GPU pages, full host KV and --qsa-index off\n"
                 "  --vram-budget-mib N caps the weights' VRAM (default: the card's free memory), --reserve-mib N\n"
                 "  keeps N MiB free beside them (default 1024), --ram-budget-mib N is the host RAM for the\n"
                 "  streamed weights (a quarter pinned, the rest pageable) and --nvme-dir DIR holds the overflow\n"
@@ -656,6 +672,7 @@ void usage() {
                 "  --trace-logits writes every teacher-forced row with --tokens, --n 0 and --dump-logits FILE\n"
                 "  --julietta-draft FILE proposes greedy tokens in CUDA --serve and verifies them on the target\n"
                 "  --julietta-engram FILE adds MGENGR01 proposals to batched greedy CUDA --serve\n"
+                "  --engram-dtype off|q8|hf-q8 --q4d4-map FILE selects local or ranked DS BPE range reads\n"
                 "  --engram-corr FILE applies a DSV4.1 DSE1 N-gram + mHC-Q8 GGUF/MGEC0001 corrector before LM head\n"
                 "  --dsv41-shard3 FILE overrides the DSV4.1-Flash-1214 Q8_0 Engram shard3 GGUF for --engram-corr\n"
                 "  --julietta-layer0 FILE uses a Q4_K top-3 projection or a Q8_0 4/4 ranking in layer 0\n"
@@ -759,6 +776,10 @@ int run(int argc, char** argv) {
             if (engram_path.empty()) return 2;
             placement.engram = true;
             placement_flags = true;
+        } else if (a == "--q4d4-map") {
+            placement.q4d4_map = next("--q4d4-map");
+            if (placement.q4d4_map.empty()) return 2;
+            placement_flags = true;
         } else if (a == "--engram-corr") {
             placement.engram_corr = next("--engram-corr");
             if (placement.engram_corr.empty()) return 2;
@@ -769,8 +790,8 @@ int run(int argc, char** argv) {
             placement_flags = true;
         } else if (a == "--engram-dtype") {
             const std::string dt = next("--engram-dtype");
-            if (dt.empty()) return 2;
-            (void)dt;
+            if (dt!="off" && dt!="q8" && dt!="hf-q8") return 2;
+            placement.engram_dtype = dt;
             placement_flags = true;
         } else if (a == "--fast-weight-kv") {
             const char* v = next("--fast-weight-kv");
@@ -798,6 +819,15 @@ int run(int argc, char** argv) {
             placement.qsa_path = next("--qsa-index");
         } else if (a == "--vram-budget-mib") {
             placement.vram_budget_mib = std::atoll(next("--vram-budget-mib"));
+            placement_flags = true;
+        } else if (a == "--muse-log-pages") {
+            const std::string raw = next("--muse-log-pages");
+            const auto end = raw.data()+raw.size();
+            const auto parsed = std::from_chars(raw.data(),end,placement.log_pages);
+            if (parsed.ec!=std::errc{} || parsed.ptr!=end || placement.log_pages<1 || placement.log_pages>64) {
+                std::fprintf(stderr,"--muse-log-pages expects an integer 1..64\n");
+                return 2;
+            }
             placement_flags = true;
         } else if (a == "--reserve-mib") {
             placement.reserve_mib = std::atoll(next("--reserve-mib"));
@@ -837,6 +867,19 @@ int run(int argc, char** argv) {
             std::fprintf(stderr, "strata-muse-glimmer: unknown argument %s (--help lists them)\n", a.c_str());
             return 2;
         }
+    }
+    if ((placement.engram_dtype=="off" && (!placement.engram_corr.empty() || !placement.q4d4_map.empty() ||
+                                           !placement.dsv41_shard3.empty())) ||
+        (placement.engram_dtype=="hf-q8" && !placement.dsv41_shard3.empty()) ||
+        ((placement.engram_dtype=="hf-q8" || placement.engram_dtype=="q8" || !placement.q4d4_map.empty()) &&
+         (device<0 || (placement.engram_corr.empty() && !std::getenv("STRATA_MUSE_ENGRAM_CORR_FILE"))))) {
+        std::fprintf(stderr,"Engram requires CUDA, an adapter, and one table source\n");
+        return 2;
+    }
+    if (placement.log_pages && (device<0 || placement.vram_only ||
+                                o1_kv.mode==strata::core::O1KvMode::Strict)) {
+        std::fprintf(stderr,"--muse-log-pages requires standard CUDA, host KV access and no strict context cap\n");
+        return 2;
     }
     if (model_path.empty()) {
         std::fprintf(stderr, "strata-muse-glimmer: --model is required (--help)\n");
@@ -1019,7 +1062,10 @@ int run(int argc, char** argv) {
                 if (const MetaValue* v = model.meta().get("muse-glimmer.context_length")) ctx = (int64_t) v->u;
             }
             if (ctx <= 0) ctx = 32768;
-            {
+            if (placement.log_pages) {
+                std::fprintf(stderr,"[strata-glimmer] full FP32 host KV, GPU log pages factor=%d ctx=%lld\n",
+                             placement.log_pages,(long long)ctx);
+            } else {
                 const size_t kv_bpt = static_cast<size_t>(cfg.g.n_layers) * static_cast<size_t>(cfg.g.n_head_kv) *
                                       static_cast<size_t>(cfg.g.head_dim) * 2u;
                 const int64_t o1_slots = strata::core::o1_kv_apply_budget("strata-glimmer", ctx, kv_bpt, o1_kv);

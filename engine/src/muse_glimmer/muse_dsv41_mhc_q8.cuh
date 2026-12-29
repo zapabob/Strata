@@ -17,6 +17,10 @@
 // Opt-in via STRATA_MUSE_ENGRAM_CORR_FILE (MGEC0001) + STRATA_MUSE_DSV41_SHARD3 (optional default).
 
 #include "muse_dse1.hpp"
+#include "strata/engram_hf_q8.hpp"
+#ifdef STRATA_MUSE_D4Q4_AVAILABLE
+#include "../../../tools/ds4_to_qwen4_engram/d4q4_rank.hpp"
+#endif
 #if __has_include("../../../tools/ds4_to_qwen4_engram/d4q4_nvme_cache.hpp")
 #include "../../../tools/ds4_to_qwen4_engram/d4q4_nvme_cache.hpp"
 #define STRATA_MUSE_D4Q4_NVME_CACHE 1
@@ -319,6 +323,14 @@ public:
 
     bool is_open() const { return open_; }
 
+    bool read_heads(int layer_idx,const int64_t* ids,float* out) {
+#ifdef STRATA_MUSE_D4Q4_NVME_CACHE
+        return open_ && (layer_idx==0 || layer_idx==1) && cache_[layer_idx].fetch_token(ids,out);
+#else
+        (void)layer_idx; (void)ids; (void)out; return false;
+#endif
+    }
+
     bool read_row(int layer_idx, int64_t row_id, float out[kHeadDim]) {
 #ifdef STRATA_MUSE_D4Q4_NVME_CACHE
         if (!open_ || layer_idx < 0 || layer_idx >= 2) {
@@ -362,8 +374,18 @@ struct MhcEngramCorrector {
 #ifdef STRATA_MUSE_D4Q4_AVAILABLE
     d4q4_map_t q4d4_map_{};
     bool q4d4_loaded_ = false;
+    strata::d4q4::RankedMap ranked_;
 #endif
 
+    uint32_t source_vocab_ = 0;
+    bool online_ = false;
+    bool has_ranked_map() const {
+#ifdef STRATA_MUSE_D4Q4_AVAILABLE
+        return q4d4_loaded_ && ranked_.ready();
+#else
+        return false;
+#endif
+    }
     bool valid() const { return d_diag != nullptr && d_w2_q8 != nullptr && N > 0 && rank > 0; }
 
     void reset() {
@@ -380,7 +402,7 @@ struct MhcEngramCorrector {
     void record_tokens(int64_t pos, const int32_t* ids, int rows) {
         if (!valid() || rows <= 0 || pos < 0) return;
         const size_t end = static_cast<size_t>(pos + rows);
-        if (tok_hist_.size() < end) tok_hist_.resize(end, 0);
+        if (tok_hist_.size() < end) tok_hist_.resize(end, -1);
         for (int i = 0; i < rows; ++i) {
             tok_hist_[static_cast<size_t>(pos + i)] = ids[i];
         }
@@ -407,10 +429,13 @@ struct MhcEngramCorrector {
         if (h_feat != nullptr) { cudaFreeHost(h_feat); h_feat = nullptr; }
         if (h_valid != nullptr) { cudaFreeHost(h_valid); h_valid = nullptr; }
         reader_.close();
+        online_ = false;
+        source_vocab_ = 0;
 #ifdef STRATA_MUSE_D4Q4_AVAILABLE
         if (q4d4_loaded_) {
             d4q4_map_free(&q4d4_map_);
             q4d4_loaded_ = false;
+            ranked_ = {};
         }
 #endif
         tok_hist_.clear();
@@ -420,12 +445,28 @@ struct MhcEngramCorrector {
     }
 
     bool load(const char* path, const char* shard3_path, int expected_N, std::string& err,
-              const char* q4d4_map_path = nullptr) {
+              const char* q4d4_map_path, int expected_vocab) {
         free_all();
-        if (!reader_.open(shard3_path, err)) return false;
+        if (!path || !*path || !shard3_path || !*shard3_path || expected_vocab <= 0) {
+            err = "missing adapter, Engram table or source vocabulary";
+            return false;
+        }
+        online_ = std::string(shard3_path)==strata::engram_hf::source;
+        source_vocab_ = static_cast<uint32_t>(expected_vocab);
+        if (!load_adapter(path, expected_N, err, q4d4_map_path)) { free_all(); return false; }
+        // Do not initiate network access until the checked adapter and map are ready.
+        if (online_ && !has_ranked_map()) {
+            err = "HF Q8 requires a compatible Q4D4 table with DS BPE ranks (embedded or --q4d4-map)";
+            free_all();
+            return false;
+        }
+        if (!reader_.open(shard3_path, err)) { free_all(); return false; }
+        return true;
+    }
+    bool load_adapter(const char* path, int expected_N, std::string& err, const char* q4d4_map_path) {
 #ifdef STRATA_MUSE_D4Q4_AVAILABLE
         if (q4d4_map_path && *q4d4_map_path) {
-            if (d4q4_map_load(q4d4_map_path, &q4d4_map_) != 0) {
+            if (!ranked_.load(q4d4_map_path, source_vocab_, q4d4_map_, online_)) {
                 err = std::string("failed to load Q4D4 v2 dual-tokenizer map: ") + q4d4_map_path;
                 free_all();
                 return false;
@@ -433,7 +474,7 @@ struct MhcEngramCorrector {
             q4d4_loaded_ = true;
         }
 #else
-        (void)q4d4_map_path;
+        if (q4d4_map_path && *q4d4_map_path) { err="Q4D4 unavailable in this build"; return false; }
 #endif
 
         std::ifstream f(path, std::ios::binary);
@@ -473,7 +514,7 @@ struct MhcEngramCorrector {
             return false;
         }
         if (static_cast<int>(hdr_n) != expected_N || hdr_fo != kOrderDim || hdr_orders != kOrders ||
-            hdr_q8 != kQ8Block || hdr_rank == 0 || (hdr_rank % kQ8Block) != 0 || (expected_N % kQ8Block) != 0) {
+            hdr_q8 != kQ8Block || hdr_rank == 0 || hdr_rank > 4096 || !std::isfinite(hdr_alpha) || (hdr_rank % kQ8Block) != 0 || (expected_N % kQ8Block) != 0) {
             err = "MGEC0001 geometry mismatch";
             free_all();
             return false;
@@ -597,28 +638,36 @@ struct MhcEngramCorrector {
         rank = static_cast<int>(hdr_rank);
         temp_scale = hdr_alpha;
 
+        if (!std::isfinite(temp_scale) || hdr_rank>4096 || !alignment || alignment>65536 ||
+            (alignment & (alignment-1))) { err = "invalid mHC scale, rank or alignment"; return false; }
         struct TInfo { uint64_t ne = 1; uint32_t type = 0; uint64_t off = 0; };
         std::unordered_map<std::string, TInfo> tmap;
         for (uint64_t i = 0; i < n_tensors; ++i) {
             std::string name;
             uint32_t nd = 0;
-            if (!rd_str(name) || !rd(&nd, 4) || nd > 4) { err = "truncated GGUF tensor info"; free_all(); return false; }
+            if (!rd_str(name) || !rd(&nd, 4) || !nd || nd > 4) { err = "truncated GGUF tensor info"; free_all(); return false; }
             TInfo ti{};
             for (uint32_t d = 0; d < nd; ++d) {
                 uint64_t dim = 0;
-                if (!rd(&dim, 8)) { free_all(); return false; }
+                if (!rd(&dim, 8) || !dim || dim>UINT64_MAX/ti.ne) { free_all(); return false; }
                 ti.ne *= dim;
             }
             if (!rd(&ti.type, 4) || !rd(&ti.off, 8)) { free_all(); return false; }
-            tmap[name] = ti;
+            if (ti.off % alignment || !tmap.emplace(name,ti).second) {
+                err = "unaligned or duplicate mHC tensor"; return false;
+            }
         }
         const uint64_t cur_pos = static_cast<uint64_t>(f.tellg());
         const uint64_t align_v = std::max<uint64_t>(1, alignment);
         const uint64_t data_base = ((cur_pos + align_v - 1) / align_v) * align_v;
 
+        f.seekg(0, std::ios::end);
+        if (!f || f.tellg()<0 || uint64_t(f.tellg())<data_base) {err="bad mHC tensor area";return false;}
+        const uint64_t total=uint64_t(f.tellg())-data_base;
+        for (const auto& item:tmap) if (item.second.off>total) {err="bad mHC offset";return false;}
         auto load_tensor_f = [&](const char* tname, size_t count, float*& dst) -> bool {
             auto it = tmap.find(tname);
-            if (it == tmap.end() || it->second.ne != count) { err = std::string("missing GGUF tensor: ") + tname; return false; }
+            if (it == tmap.end() || it->second.type!=0 || it->second.ne != count) { err = std::string("missing GGUF tensor: ") + tname; return false; }
             std::vector<float> host(count);
             f.seekg(static_cast<std::streamoff>(data_base + it->second.off), std::ios::beg);
             if (!rd(host.data(), count * sizeof(float))) { err = std::string("short read GGUF: ") + tname; return false; }
@@ -661,10 +710,12 @@ struct MhcEngramCorrector {
         if (!q4d4_loaded_) {
             auto it = tmap.find("mhc_engram.q4d4_map");
             if (it != tmap.end() && it->second.ne > 0) {
+                if (it->second.type!=24 || it->second.ne>strata::d4q4::RankedMap::max_bytes ||
+                    it->second.ne>total-it->second.off) {err="invalid embedded map size or type";return false;}
                 std::vector<uint8_t> map_buf(static_cast<size_t>(it->second.ne));
                 f.seekg(static_cast<std::streamoff>(data_base + it->second.off), std::ios::beg);
                 if (!rd(map_buf.data(), map_buf.size()) ||
-                    d4q4_map_load_mem(map_buf.data(), map_buf.size(), &q4d4_map_) != 0) {
+                    !ranked_.load(map_buf.data(), map_buf.size(), source_vocab_, q4d4_map_, online_)) {
                     err = "failed to load embedded mhc_engram.q4d4_map from GGUF";
                     free_all();
                     return false;
@@ -680,7 +731,8 @@ struct MhcEngramCorrector {
     // history and pinned buffers exclusive until the gather has finished.
     void gather_features(int64_t start_pos, int rows) {
         if (!valid() || rows <= 0) return;
-        const int n_rows = std::min(rows, kMaxRows);
+        if (rows>kMaxRows) throw std::runtime_error("Engram batch exceeds feature capacity");
+        const int n_rows = rows;
         for (int r = 0; r < n_rows; ++r) {
             const size_t end = static_cast<size_t>(start_pos + r + 1);
             float* dst_row = h_feat + static_cast<size_t>(r) * kOrders * kOrderDim;
@@ -691,44 +743,26 @@ struct MhcEngramCorrector {
             }
 #ifdef STRATA_MUSE_D4Q4_AVAILABLE
             if (q4d4_loaded_) {
-                // Dual-tokenizer aligned path: run hardened Q4D4 v2 stream over causal local suffix (<= 8 tokens)
-                // to obtain exact DSV4.1 ctoks and 8-head Layer 1 & Layer 14 2/3/4-gram row IDs.
-                d4q4_stream_t st;
-                d4q4_stream_init(&st, &q4d4_map_);
-                d4q4_step_out_t step_out{};
-                const size_t w0 = (end > 8) ? (end - 8) : 0;
-                bool has_lookup = false;
                 d4q4_dse1_lookup_t last_lk{};
-                for (size_t t = w0; t < end; ++t) {
-                    d4q4_stream_push(&st, tok_hist_[t], &step_out);
-                    if (step_out.lookup_count > 0) {
-                        last_lk = step_out.lookups[step_out.lookup_count - 1];
-                        has_lookup = true;
-                    }
-                }
-                if (!has_lookup) {
+                if (!ranked_.lookup(q4d4_map_, tok_hist_.data(), end, last_lk)) {
                     std::memset(dst_row, 0, sizeof(float) * kOrders * kOrderDim);
                     h_valid[r] = 0.0f;
                     continue;
                 }
                 const uint32_t heads = std::max<uint32_t>(1u, q4d4_map_.heads);
                 const float inv_heads = 1.0f / static_cast<float>(heads);
-                float tmp256[kHeadDim];
-                bool any_ok = false;
+                std::array<float,24*kHeadDim> layers[2];
+                if (!reader_.read_heads(0,last_lk.row_ids[0],layers[0].data()) ||
+                    !reader_.read_heads(1,last_lk.row_ids[1],layers[1].data()))
+                    throw std::runtime_error("incomplete Q4D4 feature read");
                 for (int o = 0; o < kOrders; ++o) {
                     float* order_vec = dst_row + static_cast<size_t>(o) * kOrderDim;
                     std::memset(order_vec, 0, sizeof(float) * kOrderDim);
                     for (uint32_t h = 0; h < heads; ++h) {
                         const uint32_t col = static_cast<uint32_t>(o) * heads + h;
-                        if (col >= last_lk.cols) break;
-                        if (reader_.read_row(0, last_lk.row_ids[0][col], tmp256)) {
-                            any_ok = true;
-                            for (int i = 0; i < kHeadDim; ++i) order_vec[i] += tmp256[i];
-                        }
-                        if (reader_.read_row(1, last_lk.row_ids[1][col], tmp256)) {
-                            any_ok = true;
-                            for (int i = 0; i < kHeadDim; ++i) order_vec[kHeadDim + i] += tmp256[i];
-                        }
+                        for (int l=0;l<2;++l)
+                            for (int i=0;i<kHeadDim;++i)
+                                order_vec[l*kHeadDim+i] += layers[l][col*kHeadDim+i];
                     }
                     for (int i = 0; i < kOrderDim; ++i) order_vec[i] *= inv_heads;
                     float ss = 0.0f;
@@ -736,7 +770,7 @@ struct MhcEngramCorrector {
                     const float inv = 1.0f / std::sqrt(ss / static_cast<float>(kOrderDim) + 1e-5f);
                     for (int i = 0; i < kOrderDim; ++i) order_vec[i] *= inv;
                 }
-                h_valid[r] = any_ok ? 1.0f : 0.0f;
+                h_valid[r] = 1.0f;
             } else {
                 const d4q4_dse1_lookup_t lk = muse_dse1_rows(tok_hist_, end);
                 bool any_ok = false;
@@ -761,7 +795,8 @@ struct MhcEngramCorrector {
 
     void upload_gathered(int rows, cudaStream_t stream) {
         if (!valid() || rows <= 0) return;
-        const int n_rows = std::min(rows, kMaxRows);
+        if (rows>kMaxRows) throw std::runtime_error("Engram batch exceeds feature capacity");
+        const int n_rows = rows;
         if (cudaMemcpyAsync(d_feat, h_feat, static_cast<size_t>(n_rows) * kOrders * kOrderDim * sizeof(float),
                             cudaMemcpyHostToDevice, stream) != cudaSuccess ||
             cudaMemcpyAsync(d_valid, h_valid, static_cast<size_t>(n_rows) * sizeof(float),
@@ -777,7 +812,8 @@ struct MhcEngramCorrector {
 
     void apply(float* head, int rows, cudaStream_t stream) {
         if (!valid() || rows <= 0) return;
-        const int n_rows = std::min(rows, kMaxRows);
+        if (rows>kMaxRows) throw std::runtime_error("Engram batch exceeds feature capacity");
+        const int n_rows = rows;
         k_mhc_q8_gate<<<n_rows, 256, 0, stream>>>(head, d_mhc_w_q8, d_mhc_b, d_valid, d_coeffs, N);
         k_mhc_q8_proj1<<<n_rows * kOrders * rank, 32, 0, stream>>>(d_feat, d_w1_q8, d_b1, d_a1, rank);
         const int total = n_rows * N;

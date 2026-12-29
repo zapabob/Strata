@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <span>
+#include "../../include/strata/ngram/muse_continuation.hpp"
 #include <vector>
 
 namespace strata::muse_glimmer {
@@ -12,23 +13,12 @@ namespace strata::muse_glimmer {
 // period. No proposal is sent to the client until the target model checks it.
 inline bool muse_history_proposal(std::span<const int32_t> history,
                                   std::span<int64_t> inputs, size_t minimum = 3) {
-    if (minimum == 0 || inputs.size() < 2 || history.size() <= minimum) return false;
-    const size_t n = history.size(), horizon = std::min<size_t>(n-1, 8192);
-    size_t best = minimum-1, period = 0;
-    for (size_t lag = 1; lag <= horizon && n-lag > best; ++lag) {
-        if (history[n-lag-1] != history[n-1]) continue;
-        const size_t limit = std::min<size_t>(n-lag, 32);
-        size_t match = 1;
-        while (match < limit && history[n-lag-1-match] == history[n-1-match]) ++match;
-        if (match <= best) continue;
-        period = lag;
-        best = match;
-        if (best == 32) break;
-    }
-    if (!period) return false;
+    if (inputs.size() < 2) return false;
+    const auto match = ngram::recent_muse_match(history.data(), history.size(), minimum);
+    if (!match.period) return false;
     inputs[0] = history.back();
-    for (size_t i=1; i<inputs.size(); ++i) inputs[i] = history[n-period+(i-1)%period];
-    return true;
+    return ngram::copy_muse_period(history.data(), history.size(), match.period,
+                                    inputs.data() + 1, inputs.size() - 1);
 }
 
 // The first mismatch is itself an exact target prediction. It becomes

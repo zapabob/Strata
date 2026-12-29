@@ -399,9 +399,14 @@ int main(int argc, char** argv) {
     if (!o.encode_image.empty()) return encode_image_mode(o);
 #ifdef STRATA_Q4_D4Q4_NVME_CACHE
     strata::d4q4::NvmeQ8RowCache dsv41_engram_l1, dsv41_engram_l14;
-    if (o.dsv41_shard3.empty()) {
+    if (o.engram_dtype == "off") o.dsv41_shard3.clear();
+    if (o.engram_dtype != "off" && o.dsv41_shard3.empty()) {
         if (const char* env_s3 = std::getenv("STRATA_MUSE_DSV41_SHARD3"); env_s3 && env_s3[0]) o.dsv41_shard3 = env_s3;
         else if (const char* env_q8 = std::getenv("STRATA_DSV41_ENGRAM_Q8"); env_q8 && env_q8[0]) o.dsv41_shard3 = env_q8;
+    }
+    if (o.engram_dtype == "hf-q8" || o.dsv41_shard3 == strata::engram_hf::source) {
+        std::fprintf(stderr, "strata-q4-lite: this engine accepts local Engram tables only\n");
+        return 2;
     }
     if (!o.dsv41_shard3.empty()) {
         if (dsv41_engram_l1.init(o.dsv41_shard3, strata::d4q4::kDs4L1ByteOffset, 32768) &&
@@ -413,8 +418,14 @@ int main(int argc, char** argv) {
                 static_cast<unsigned long long>(strata::d4q4::kDs4L14ByteOffset),
                 o.engram_dtype.empty() ? "q8" : o.engram_dtype.c_str());
         } else {
-            std::fprintf(stderr, "strata-q4-lite: warning: failed to open DSV4.1 Engram Q8_0 file: %s\n", o.dsv41_shard3.c_str());
+            std::fprintf(stderr, "strata-q4-lite: failed to open DSV4.1 Engram Q8_0 file: %s\n", o.dsv41_shard3.c_str());
+            return 2;
         }
+    }
+#else
+    if (o.engram_dtype != "off" && !o.dsv41_shard3.empty()) {
+        std::fprintf(stderr, "strata-q4-lite: this build does not include the Engram Q8_0 row cache\n");
+        return 2;
     }
 #endif
     if (o.model.empty()) { std::fprintf(stderr, "usage: strata-q4-lite --model FILE.strata [--ple-gguf PLE.gguf] (--ids ... | --jobs ... --out DIR | --info)\n"); return 2; }

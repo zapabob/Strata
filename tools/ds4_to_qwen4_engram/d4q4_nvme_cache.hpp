@@ -10,6 +10,7 @@
 //     safe for >194 GB GGUF shards, automatic file-size bounds guard).
 #pragma once
 
+#include "../../engine/include/strata/engram_hf_q8.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -17,6 +18,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <future>
 #include <string>
 #include <vector>
 
@@ -107,11 +109,17 @@ public:
 #else
         if (file_.is_open()) file_.close();
 #endif
+        online_ = false;
+        sets_.clear();
+        raw_pool_.clear();
+        cap_rows_ = set_mask_ = 0;
         file_size_ = 0;
         max_rows_ = 0;
     }
 
+    bool online() const noexcept { return online_; }
     bool is_open() const noexcept {
+        if (online_) return true;
 #ifdef _WIN32
         return win_handle_ != INVALID_HANDLE_VALUE;
 #else
@@ -123,7 +131,13 @@ public:
         close();
         layer_offset_ = layer_offset;
         stats_ = {};
-
+        if (cap_rows > (1u<<23)) return false;
+        if (shard3_path == engram_hf::source) {
+            if (layer_offset != kDs4L1ByteOffset && layer_offset != kDs4L14ByteOffset) return false;
+            if (!engram_hf::reader().open()) return false;
+            online_ = true;
+            file_size_ = engram_hf::bytes;
+        } else {
 #ifdef _WIN32
         win_handle_ = CreateFileA(
             shard3_path.c_str(),
@@ -150,11 +164,14 @@ public:
         }
         file_size_ = static_cast<std::uint64_t>(pos);
 #endif
+        }
         if (file_size_ <= layer_offset_) {
             close();
             return false;
         }
         max_rows_ = (file_size_ - layer_offset_) / kDs4RowBytesQ8;
+        if (layer_offset_ == kDs4L1ByteOffset) max_rows_ = std::min(max_rows_, kDs4L1RowCount);
+        if (layer_offset_ == kDs4L14ByteOffset) max_rows_ = std::min(max_rows_, kDs4L14RowCount);
 
         if (cap_rows > 0) {
             // Round number of 4-way sets up to a power of 2 for single-cycle bitmask indexing.
@@ -231,8 +248,8 @@ public:
             const std::int64_t rid = row_ids[c];
             ++stats_.lookups;
             if (rid < 0 || static_cast<std::uint64_t>(rid) >= max_rows_) {
-                std::memset(out6144 + c * kDs4HeadDim, 0, kDs4HeadDim * sizeof(float));
-                continue;
+                std::memset(out6144, 0, kDs4Cols * kDs4HeadDim * sizeof(float));
+                return false;
             }
             if (cap_rows_ > 0) {
                 const std::uint8_t* cached = lookup_o1(static_cast<std::uint64_t>(rid));
@@ -250,6 +267,42 @@ public:
         std::sort(miss_idx.begin(), miss_idx.begin() + n_miss,
                   [&](int a, int b) { return row_ids[a] < row_ids[b]; });
 
+        if (online_) {
+            // Parallelize immutable range reads only. All updates to cache and
+            // counters remain on the calling thread. No partial feature on error.
+            std::array<std::array<std::uint8_t,kDs4RowBytesQ8>,kDs4Cols> data{};
+            std::array<bool,kDs4Cols> ok{};
+            try {
+                auto fetch = [&](int lane) {
+                    for (int m=lane; m<n_miss; m+=4) {
+                        const auto rid=static_cast<std::uint64_t>(row_ids[miss_idx[m]]);
+                        ok[m]=read_raw_row(rid,data[m].data());
+                        if (!ok[m]) break;
+                    }
+                };
+                std::array<std::future<void>,3> tasks;
+                for (int i=1;i<4 && i<n_miss;++i)
+                    tasks[i-1]=std::async(std::launch::async,fetch,i);
+                fetch(0);
+                for (auto& job:tasks) if(job.valid()) job.get();
+            } catch (...) {
+                ++stats_.io_errors;
+                std::memset(out6144,0,kDs4Cols*kDs4HeadDim*sizeof(float));
+                return false;
+            }
+            for (int m=0;m<n_miss;++m) if (!ok[m]) {
+                ++stats_.io_errors;
+                std::memset(out6144,0,kDs4Cols*kDs4HeadDim*sizeof(float));
+                return false;
+            }
+            for (int m=0;m<n_miss;++m) {
+                const auto c=miss_idx[m];
+                const auto rid=static_cast<std::uint64_t>(row_ids[c]);
+                if (cap_rows_) insert_o1(rid,data[m].data());
+                dequant_q8_row(data[m].data(),out6144+c*kDs4HeadDim);
+            }
+            return true;
+        }
         std::uint8_t tmp_row[kDs4RowBytesQ8];
         bool all_ok = true;
         for (int m = 0; m < n_miss; ++m) {
@@ -345,6 +398,7 @@ private:
     bool read_raw_row(std::uint64_t rid, std::uint8_t* dst272) noexcept {
         const std::uint64_t pos = layer_offset_ + rid * kDs4RowBytesQ8;
         if (pos + kDs4RowBytesQ8 > file_size_) return false;
+        if (online_) return engram_hf::reader().read(pos,kDs4RowBytesQ8,dst272);
 #ifdef _WIN32
         OVERLAPPED ov{};
         ov.Offset = static_cast<DWORD>(pos & 0xFFFFFFFFULL);
@@ -367,6 +421,7 @@ private:
 #else
     std::ifstream file_;
 #endif
+    bool online_ = false;
     std::uint64_t file_size_ = 0;
     std::uint64_t max_rows_ = 0;
     std::uint64_t layer_offset_ = 0;

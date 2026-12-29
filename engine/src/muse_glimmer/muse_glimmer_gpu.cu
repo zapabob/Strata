@@ -465,6 +465,16 @@ public:
               int64_t first = 0, int64_t last = -1)
         : cfg_(cfg), dev_(device), first_(first), last_(last < 0 ? cfg.g.n_layers : last) {
         const core::ModelGeometry& g = cfg_.g;
+        // A dense layer consumes one matrix at a time. Permit one staging slot on
+        // constrained cards. MoE can hold multiple matrices concurrently.
+        const auto* serial=std::getenv("STRATA_MUSE_SINGLE_STAGE");
+        single_stage_=serial && !std::strcmp(serial,"1");
+        if (single_stage_ && (g.n_expert>1 || first_ || last_!=g.n_layers || !placement ||
+            !placement->qsa_path.empty() || placement->host_map_embedding || placement->engram ||
+            !placement->julietta_draft.empty() || !placement->julietta_layer0.empty() ||
+            !placement->engram_corr.empty() || std::getenv("STRATA_MUSE_DFLASH2_FILE") ||
+            std::getenv("STRATA_MUSE_LOGIT_CORR_FILE") || std::getenv("STRATA_MUSE_ENGRAM_CORR_FILE")))
+            throw std::invalid_argument("single staging slot requires one dense GPU with placement and no sidecars");
         if (g.family != ModelFamily::MuseGlimmer)
             throw std::runtime_error("Muse-Glimmer CUDA: the geometry is not the Muse-Glimmer family");
         if (g.qsa_interval != 4)
@@ -583,23 +593,25 @@ public:
                 std::fprintf(stderr, "CUDA %d Muse Vanilla-MoE Logit Error Corrector (MGLC0001) loaded: %s (R=%d alpha=%.4f)\n",
                              dev_, lc_path, logit_corr_.rank, logit_corr_.temp_scale);
             }
-            const char* ec_env = std::getenv("STRATA_MUSE_ENGRAM_CORR_FILE");
+            const char* ec_env = (placement && placement->engram_dtype=="off") ? nullptr : std::getenv("STRATA_MUSE_ENGRAM_CORR_FILE");
             const std::string ec_path_str = (placement && !placement->engram_corr.empty())
                 ? placement->engram_corr
                 : (ec_env ? std::string(ec_env) : std::string());
             if (!ec_path_str.empty()) {
                 const char* shard3_env = std::getenv("STRATA_MUSE_DSV41_SHARD3");
-                const std::string shard3_str = (placement && !placement->dsv41_shard3.empty())
-                    ? placement->dsv41_shard3
-                    : ((shard3_env && *shard3_env)
-                        ? std::string(shard3_env)
-                        : std::string("C:\\Strata\\models\\deepseek-v4.1-flash-1214-iq2_xxs\\DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00003-of-00007.gguf"));
-                const char* q4d4_map = std::getenv("STRATA_MUSE_Q4D4_MAP");
+                const bool hf = placement && placement->engram_dtype=="hf-q8";
+                const std::string shard3_str = hf ? strata::engram_hf::source :
+                    ((placement && !placement->dsv41_shard3.empty()) ? placement->dsv41_shard3 :
+                     (shard3_env ? std::string(shard3_env) : std::string{}));
+                if (!hf && (shard3_str.empty() || shard3_str==strata::engram_hf::source))
+                    throw std::invalid_argument("Specify --dsv41-shard3 or explicit --engram-dtype hf-q8");
+                const char* q4d4_map = (placement && !placement->q4d4_map.empty())
+                    ? placement->q4d4_map.c_str() : std::getenv("STRATA_MUSE_Q4D4_MAP");
                 std::string ec_err;
-                if (!engram_corr_.load(ec_path_str.c_str(), shard3_str.c_str(), int(N), ec_err, q4d4_map))
+                if (!engram_corr_.load(ec_path_str.c_str(), shard3_str.c_str(), int(N), ec_err, q4d4_map, int(V)))
                     throw std::runtime_error("--engram-corr / STRATA_MUSE_ENGRAM_CORR_FILE: " + ec_err);
                 std::fprintf(stderr, "CUDA %d Muse DSV4.1 DSE1 N-gram + mHC-Q8 Corrector loaded: %s (R=%d alpha=%.4f q4d4=%d)\n",
-                             dev_, ec_path_str.c_str(), engram_corr_.rank, engram_corr_.temp_scale, engram_corr_.q4d4_loaded_ ? 1 : 0);
+                             dev_, ec_path_str.c_str(), engram_corr_.rank, engram_corr_.temp_scale, engram_corr_.has_ranked_map() ? 1 : 0);
             }
         }
 #endif
@@ -880,6 +892,7 @@ public:
                 std::fprintf(stderr,"CUDA %d Muse parallel attention 32Q/2K D=128\n",dev_);
             }
         }
+        init_log_cache(placement);
         const auto* qk = std::getenv("STRATA_MUSE_FUSED_QK");
         if ((!evolve || std::strcmp(evolve,"0") != 0) && (!qk || std::strcmp(qk,"0") != 0) &&
             (sm_ == 86 || sm_ == 120) && fused_qk_width(int(D))) {
@@ -1035,6 +1048,11 @@ public:
     }
 
     ~CudaModel() override {
+        print_storage();
+        if (single_stage_)
+            std::fprintf(stderr,"Muse dense stage=%zu device_peak=%llu kv_capacity=%llu weight_h2d=%llu\n",
+                         stage_bytes_,(unsigned long long)peak_bytes_,
+                         (unsigned long long)(kv_bytes()*kv_.size()),(unsigned long long)transfer_bytes_);
         cudaSetDevice(dev_);
 #ifdef STRATA_MUSE_WIN_RELAY
         if (mapped_embedding_) {
@@ -1086,13 +1104,25 @@ public:
     int64_t position() const override { return pos_; }
 
     void reset() override {
+        print_storage();
+        if (single_stage_) {
+            std::fprintf(stderr,"Muse dense request device_peak=%llu kv_capacity=%llu weight_h2d=%llu\n",
+                         (unsigned long long)peak_bytes_,(unsigned long long)(kv_bytes()*kv_.size()),
+                         (unsigned long long)transfer_bytes_);
+        }
         pos_ = 0;
+        if (log_factor_) {
+            cuda_check(cudaSetDevice(dev_),"reset log KV device");
+            cuda_check(cudaDeviceSynchronize(),"reset log KV");
+            first_hot_=0;
+            for (auto& v : cold_) v.clear();
+        }
 #if defined(__CUDACC__) && !defined(__HIPCC__) && !defined(STRATA_USE_HIP)
         engram_corr_.reset();
 #endif
         cudaSetDevice(dev_);
         for (const DevPtr& p : kv_own_)
-            if (p) cudaMemset(p.get(), 0, kv_bytes());
+            if (p) cuda_check(cudaMemset(p.get(), 0, kv_bytes()),"reset Muse KV");
         (void) cudaGetLastError();
     }
 
@@ -1431,7 +1461,7 @@ public:
             // Do not leave speculative copies of unused final-layer tensors in the slots.
             prefetch_skip_ = kv_only ? &layers_.back().wq : nullptr;
             prefetch_end_ = kv_only ? size_t(layers_.back().wv.order + 1) : stream_order_.size();
-            if (graph_input_) prefetch_end_ = 0;  // no staged tensors in this mode
+            if (graph_input_ || single_stage_) prefetch_end_ = 0;  // stage on demand
             prefetch_next();
             if (first_ && !peer_input_) {
                 if (logits.size() != (size_t) (rows * N)) throw std::runtime_error("invalid layer handoff");
@@ -1475,7 +1505,9 @@ public:
             if (cursor_ && slot < 0 && prompt_tail_ && rows > 1 && pos_ + rows <= 2048 &&
                 (last_only || !best))
                 slot = graphs_.recurring_tail(phase, rows, kv_only, best != nullptr, last_only);
-            if (cursor_ && slot >= 0 && (index_.empty() || pos_ + rows <= 2051 || sparse)) {
+            // A reset preserves the high-water allocation, but the next short
+            // request again starts at absolute position zero with no evicted pages.
+            if ((!log_factor_ || pos_ + rows <= 2048) && cursor_ && slot >= 0 && (index_.empty() || pos_ + rows <= 2051 || sparse)) {
 #if defined(__CUDACC__) && !defined(__HIPCC__) && !defined(STRATA_USE_HIP)
                 // A captured graph replays the head without re-entering enqueue_layers.
                 if (prompt_engram.valid()) {
@@ -1511,6 +1543,7 @@ public:
                     logits.resize((size_t) (rows * N));
                     cuda_check(cudaMemcpy(logits.data(), x_, rows * N * sizeof(float), cudaMemcpyDeviceToHost), "send hidden state");
                 }
+                handoff_bytes_+=size_t(rows)*N*sizeof(float);
                 pos_ += rows;
                 step_no_ += rows;
                 return true;
@@ -1623,7 +1656,9 @@ private:
             // Keep the activation local to this group so stale Q8 data cannot cross a layer.
             int64_t attn_cols = 0;
             float* cache = kv_[(size_t) l];
-            float* dst = cursor ? cache : cache + 2 * pos_ * KVW;
+            // A shifted hot window changes addresses only. RoPE always gets pos_.
+            const int64_t local_pos=pos_-first_hot_;
+            float* dst = cursor ? cache : cache + 2 * local_pos * KVW;
             float* key_row = rows == 1 && !cursor ? dst : key_batch_;
             float* value_row = rows == 1 && !cursor ? dst + KVW : value_batch_;
 #if defined(__CUDACC__) && !defined(__HIPCC__) && !defined(STRATA_USE_HIP)
@@ -1695,9 +1730,12 @@ private:
             // the graph, so this bound holds for every replay. Long full
             // attention without a page list retains the scalar kernel.
             const int64_t limit = sparse ? muse_attn_stride : window > 0 ?
-                                  std::min<int64_t>(window,cap_) : cap_;
-            if (!per_row && use_parallel_attention(rows) && limit <= muse_attn_stride) {
-                const MuseAttentionSpan span{sparse ? page_ids_ : nullptr, cursor, int(pos_), window, int(KVH)};
+                                  std::min<int64_t>(window,cap_) :
+                                  log_factor_ ? std::min<int64_t>(2048,cap_) : cap_;
+            if (log_factor_ && !window && pos_ + rows > 2048) {
+                scan_full_history(l,cache,rows,stream);
+            } else if (!per_row && use_parallel_attention(rows) && limit <= muse_attn_stride) {
+                const MuseAttentionSpan span{sparse ? page_ids_ : nullptr, cursor, int(local_pos), window, int(KVH)};
                 muse_attention_parallel(q_,cache,z_,o_,attn_scores_,int(H),rows,int(limit),span,stream,gqa_attn_);
             } else
 #endif
@@ -1718,11 +1756,11 @@ private:
 #if defined(__CUDACC__) && !defined(__HIPCC__) && !defined(STRATA_USE_HIP)
                 if (gqa_attn_ && rows == 1 && H == 32 && KVH == 2 && D == 128) {
                     muse_launch(muse_flash_decode_gqa16, dim3(8, 2), dim3(256), 0, stream, pdl_,
-                                q_, cache, o_, masks, z_, (int) pos_, 0, (int) KVW, window, cursor);
+                                q_, cache, o_, masks, z_, (int) local_pos, 0, (int) KVW, window, cursor);
                 } else
 #endif
                 k_attention<<<dim3(H, rows), kWarp, 0, stream>>>(q_, cache, o_, (int) H, (int) KVH, (int) D,
-                                                     (int) pos_, 0, (int) KVW, masks, z_, window, cursor, mask_capacity_);
+                                                     (int) local_pos, 0, (int) KVW, masks, z_, window, cursor, mask_capacity_);
             }
             if (p0) mark(4);
             gemv_t(L.wo, o_, aout_);
@@ -2367,11 +2405,14 @@ private:
         plan_ = std::move(best);
         for (size_t i = 0; i < plan_.mats.size(); ++i) plan_index_[plan_.mats[i].name] = i;
         stage_bytes_ = (size_t) stage;
+        if (single_stage_ && (budget.vram_bytes<stage ||
+            plan_.tier_bytes[int(Tier::kVram)]>uint64_t(budget.vram_bytes-stage)))
+            throw std::runtime_error("single staging slot exceeds available VRAM");
         int64_t nvme_max = 0;
         for (const PlacedMat& m : plan_.mats)
             if (m.tier == Tier::kNvme) nvme_max = std::max<int64_t>(nvme_max, (int64_t) m.bytes);
         if (stage_bytes_ > 0) {
-            for (int s = 0; s < 2; ++s) stage_[s] = (float*) alloc_bytes(stage_bytes_);
+            for (int s = 0; s < (single_stage_ ? 1 : 2); ++s) stage_[s] = (float*) alloc_bytes(stage_bytes_);
             cuda_check(cudaStreamCreateWithFlags(&copy_stream_, cudaStreamNonBlocking), "the copy stream");
             for (int s = 0; s < 2; ++s) {
                 cuda_check(cudaEventCreateWithFlags(&slot_done_[s], cudaEventDisableTiming), "the staging events");
@@ -2418,7 +2459,7 @@ private:
     /// A slot is free when no prefetched tensor holds it.  occupant_[s] is that tensor until done().
     TieredMat* occupant_[2] = {nullptr, nullptr};
     int free_slot() const {
-        for (int s = 0; s < 2; ++s)
+        for (int s = 0; s < (single_stage_ ? 1 : 2); ++s)
             if (occupant_[s] == nullptr) return s;
         return -1;
     }
@@ -2452,6 +2493,7 @@ private:
         // unreliable: the same session gave different logits each request).  The copy still overlaps
         // the PREVIOUS kernel, which is where the time is.
         if (slot_done_used_[slot]) cuda_check(cudaEventSynchronize(slot_done_[slot]), "the staging reuse wait");
+        transfer_bytes_+=m.bytes;
         occupant_[slot] = &m;
         if (m.tier == Tier::kNvme) {
             // the read buffer of this slot is reused: its last DMA must have completed (the host
@@ -2520,9 +2562,33 @@ private:
     }
 
     // ---- memory -----------------------------------------------------------------------------------
+    void print_storage() const {
+        if (!std::getenv("STRATA_MUSE_STORAGE_METRICS")) return;
+        if (log_factor_) {
+            size_t host=0;
+            for (const auto& v : cold_) host+=v.size()*sizeof(float);
+            std::fprintf(stderr,"Muse log gpu=%d hot=%lld begin=%lld archive=%zu evictions=%llu "
+                         "kv_h2d=%llu kv_d2h=%llu kv_d2d=%llu\n",dev_,(long long)cap_,(long long)first_hot_,host,
+                         (unsigned long long)spills_,(unsigned long long)kv_up_,(unsigned long long)kv_down_,
+                         (unsigned long long)kv_moves_);
+        }
+        if (last_ < cfg_.g.n_layers)
+            std::fprintf(stderr,"Muse handoff gpu=%d cumulative=%llu\n",dev_,(unsigned long long)handoff_bytes_);
+        std::fprintf(stderr,"Muse storage gpu=%d peak=%llu current=%llu kv=%llu stage=%zu h2d=%llu\n",
+                     dev_,(unsigned long long)peak_bytes_,(unsigned long long)live_bytes_,
+                     (unsigned long long)((last_-first_)*kv_bytes()),
+                     stage_bytes_,(unsigned long long)transfer_bytes_);
+    }
+    bool single_stage_ = false;
+    uint64_t live_bytes_=0, peak_bytes_=0, transfer_bytes_=0, handoff_bytes_=0;
+    void count_bytes(size_t bytes) {
+        live_bytes_+=bytes;
+        peak_bytes_=std::max(peak_bytes_,live_bytes_);
+    }
     void* alloc_raw(size_t n) {
         void* p = nullptr;
         cuda_check(cudaMalloc(&p, n * sizeof(float)), "cudaMalloc");
+        count_bytes(n*sizeof(float));
         return p;
     }
     float* alloc(size_t n) {
@@ -2532,6 +2598,7 @@ private:
     void* alloc_bytes(size_t bytes) {
         void* p = nullptr;
         cuda_check(cudaMalloc(&p, bytes), "cudaMalloc");
+        count_bytes(bytes);
         owned_.emplace_back(p);
         return p;
     }
@@ -2550,7 +2617,9 @@ private:
     uint64_t kv_bytes() const {
         return (uint64_t) (2 * cap_ * cfg_.g.n_head_kv * cfg_.g.head_dim) * sizeof(float);
     }
+    #include "muse_log_kv.cuh"
     void reserve(int64_t cap) {
+        if (log_factor_) return reserve_log(cap);
         if (cap <= cap_) return;
         graphs_.clear();   // recorded attention nodes hold the old cache pointers
         const int64_t want = std::max<int64_t>(cap, cap_ * 2);
@@ -2559,6 +2628,7 @@ private:
             DevPtr np(alloc_raw((size_t) (2 * want * kvw)));
             if (pos_ > 0)
                 cuda_check(cudaMemcpy(np.get(), kv_[l], (size_t) (2 * pos_ * kvw) * sizeof(float), cudaMemcpyDeviceToDevice), "the KV move");
+            live_bytes_-=kv_bytes();
             kv_own_[l].swap(np);   // the old buffer frees as `np` goes out of scope
             kv_[l] = (float*) kv_own_[l].get();
         }
@@ -2725,6 +2795,7 @@ private:
             emb_row_bytes_ = requantized.empty() ? m.raw_row_bytes : size_t(cols / 32) * 34;
             void* tok = nullptr;
             cuda_check(cudaMalloc(&tok, kMaxPrefillRows * sizeof(int32_t)), "cudaMalloc for the token id");
+            count_bytes(kMaxPrefillRows*sizeof(int32_t));
             owned_.emplace_back(tok);
             tok_dev_ = (int32_t*) tok;
         }
@@ -2957,6 +3028,7 @@ private:
     const void* upload_bytes(const void* src, size_t bytes, const std::string& what) {
         void* p = nullptr;
         cuda_check(cudaMalloc(&p, bytes), ("cudaMalloc for " + what).c_str());
+        count_bytes(bytes);
         owned_.emplace_back(p);
         cuda_check(cudaMemcpy(p, src, bytes, cudaMemcpyHostToDevice), ("the upload of " + what).c_str());
         return p;

@@ -13,10 +13,10 @@ import struct
 from typing import Sequence
 
 import numpy as np
-from tokenizers import Tokenizer
-from tokenizers.models import BPE
-from tokenizers.pre_tokenizers import ByteLevel
-from tokenizers.decoders import ByteLevel as ByteLevelDecoder
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from tokenizers import Tokenizer
 
 DEFAULT_DS4_PACK = Path(r"H:\Strata\models\deepseek-v4.1-flash-1214-iq2_xxs\hakua-ds4")
 DEFAULT_DS4_SHARD3 = Path(
@@ -182,6 +182,10 @@ class Ds4Q8EngramReader:
 
 def load_pack_bpe_tokenizer(tok_dir: str | Path) -> Tokenizer:
     """Build a fast HuggingFace ByteLevel BPE Tokenizer from Strata pack vocab.json + merges.txt."""
+    from tokenizers import Tokenizer
+    from tokenizers.models import BPE
+    from tokenizers.pre_tokenizers import ByteLevel
+    from tokenizers.decoders import ByteLevel as ByteLevelDecoder
     d = Path(tok_dir)
     vocab_path = str(d / "vocab.json")
     merges_path = str(d / "merges.txt")

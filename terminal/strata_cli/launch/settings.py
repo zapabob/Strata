@@ -192,7 +192,8 @@ class LaunchSettings:
     kv: str | None = None                      # None = int8 above 8K, as setup
     hp_lightcone: str | None = None            # auto respects a saved or inherited value, otherwise on
     photon_kv: str | None = None               # Q4 Lite has its own CUDA selector
-    engram_dtype: str | None = None            # DSV4.1 Engram bridge dtype: off | bf16 | q8
+    q4d4_map: str | None = None               # validated against this model vocabulary
+    engram_dtype: str | None = None            # DSV4.1 Engram bridge dtype: off | bf16 | q8 | hf-q8
     engram_corr: str | None = None             # converted DSV4.1 Engram adapter path
     dsv41_shard3: str | None = None            # unsloth DeepSeek-V4.1-Flash-1214-engram-Q8_0.gguf_file or shard3 GGUF
     grammar_moe: str | None = None             # Grammar MoE routing mode: off | auto | strict
@@ -206,6 +207,7 @@ class LaunchSettings:
     vision: str | None = None                  # None = the default (on when the model can read pictures and the engine has the reader), off | on | gpu | cpu
     parallel: int | None = None                # None = fit to the card
     speed: str | None = None                   # DeepSeek only: None = the default for this PC (faster up to 16 GB of graphics memory); faster | full
+    glimmer_lookahead: str | None = None        # saved independently of DFlash and Vision
     draft_vocab: str | None = None             # explicit --draft-vocab choice for helper families
     drafting: str | None = None                # None = Auto (recommended): the table in strata_control/drafting.py; mtp | dflash2 | off choose one. Saved in the launch config
     split_engine: str | None = None            # None = auto (the all-cards split engine runs by itself where it is supported); on | off. Saved in the preset and the launch config
@@ -1046,6 +1048,15 @@ def flags_text(s: LaunchSettings, *, preset: str | None = None) -> str:
             parts.append(f"--mtp {s.mtp}")
         if s.drafting:
             parts.append(f"--drafting {s.drafting}")
+        if s.engram_dtype:
+            parts.append(f"--engram-dtype {s.engram_dtype}")
+        if s.engram_dtype != "off":
+            for flag, path in (("--engram-corr", s.engram_corr), ("--q4d4-map", s.q4d4_map),
+                               ("--dsv41-shard3", None if s.engram_dtype == "hf-q8" else s.dsv41_shard3)):
+                if path:
+                    parts.append(f'{flag} "{path}"')
+        if s.glimmer_lookahead:
+            parts.append(f"--glimmer-lookahead {s.glimmer_lookahead}")
         if s.draft_vocab:
             parts.append(f"--draft-vocab {s.draft_vocab}")
         if s.split_engine:

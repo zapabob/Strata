@@ -510,12 +510,25 @@ def apply_nemochonk_choices(cfg: dict, args: list, s: S.LaunchSettings) -> dict:
     return cfg
 
 
+def _apply_engram_choices(cfg: dict, s: S.LaunchSettings) -> None:
+    """Keep the launch preview and the served configuration in sync."""
+    if getattr(s, "engram_dtype", None):
+        cfg["dsv41_engram_dtype"] = s.engram_dtype
+    if getattr(s, "q4d4_map", None):
+        cfg["q4d4_map"] = s.q4d4_map
+    if getattr(s, "engram_corr", None):
+        cfg["dsv41_engram_corr"] = s.engram_corr
+    if getattr(s, "dsv41_shard3", None):
+        cfg["dsv41_shard3"] = s.dsv41_shard3
+
+
 def apply_choices(cfg: dict, s: S.LaunchSettings) -> dict:
     """A copy of the installed run config with this launch's context, memory format and picture choice on its engine command, so the command
     the Advanced step shows is the one these choices run (the installed config only holds the choices it was installed with). Only the command
     preview and the comparison use this; the start itself goes through setup, which writes the same values."""
     import copy
     cfg = copy.deepcopy(cfg)
+    _apply_engram_choices(cfg, s)
     args = [str(a) for a in cfg.get("args") or []]
 
     def put(flag: str, value: str) -> None:
@@ -555,7 +568,8 @@ def apply_choices(cfg: dict, s: S.LaunchSettings) -> dict:
                 del args[i:i + (2 if i + 1 < len(args) and not args[i + 1].startswith("--") else 1)]
         if s.effort:
             cfg["reasoning_effort"] = GF.reasoning_level(s.effort)
-        cfg["args"] = args
+        GF.set_lookahead(cfg, s.glimmer_lookahead)
+        cfg["args"] = GF.lookahead_args(cfg, args)
         return cfg
     if s.family in ("ling-3.2-air", "qwen4-35b-a3b") or str(cfg.get("arch") or "").lower() in ("ling32", "qwen4exp_q4_lite"):     # Ling-3.2-Air and Qwen4-35B-A3B: `--ctx`, and the Vision shard (`--vision FILE`, the encoder's `--vision-device`)
         if str(cfg.get("arch") or "").lower() == "qwen4exp_q4_lite" or s.family == "qwen4-35b-a3b":        # Qwen4: the .strata builds take --max-ctx and no --kv, the GGUF build --max-context and --kv (qwen4_family.KV_CHOICES)
@@ -1189,6 +1203,11 @@ def derive_config(base: dict, s: S.LaunchSettings, *, bool_flags: frozenset[str]
     chosen = None if s.family == "deepseek41" else s.drafting   # DeepSeek has its own DSpark and no MTP or DFlash2: a Drafting choice left from another model is not written
     if chosen:                                               # strata_control/drafting.py: serve/server.py applies it at every start
         cfg["drafting"] = chosen
+    if s.glimmer_lookahead is not None:
+        if s.family != "glimmer":
+            raise ValueError("--glimmer-lookahead requires --family glimmer")
+        from strata_control import glimmer_family
+        glimmer_family.set_lookahead(cfg, s.glimmer_lookahead)
     if s.split_engine:                                       # strata_control/split_engine.py: read by apply_split_engine; "off" survives every update
         cfg["split_engine"] = s.split_engine
     cfg.setdefault("exe", "component:strata-engine")
@@ -1196,14 +1215,7 @@ def derive_config(base: dict, s: S.LaunchSettings, *, bool_flags: frozenset[str]
         if mode in ("on", "off"):
             cfg.setdefault("env", {})[key] = "1" if mode == "on" else "0"
     # Wire DSV4.1 Engram Q8_0/BF16 bridge, Grammar MoE, and O(1) Fast-Weight KV from CLI LaunchSettings
-    if getattr(s, "engram_dtype", None):
-        cfg["dsv41_engram_dtype"] = s.engram_dtype
-    if getattr(s, "engram_corr", None):
-        cfg["dsv41_engram_corr"] = s.engram_corr
-    if getattr(s, "dsv41_shard3", None):
-        cfg["dsv41_shard3"] = s.dsv41_shard3
-        cfg.setdefault("env", {})["STRATA_DSV41_ENGRAM_Q8"] = s.dsv41_shard3
-        cfg.setdefault("env", {})["STRATA_MUSE_DSV41_SHARD3"] = s.dsv41_shard3
+    _apply_engram_choices(cfg, s)
     if getattr(s, "grammar_moe", None):
         cfg["grammar_moe"] = s.grammar_moe
     if getattr(s, "grammar_moe_experts", None):
@@ -1215,11 +1227,8 @@ def derive_config(base: dict, s: S.LaunchSettings, *, bool_flags: frozenset[str]
     if getattr(s, "fast_weight_anchors", None):
         cfg["fast_weight_anchors"] = int(s.fast_weight_anchors)
     if isinstance(cfg.get("args"), list):
-        from strata_control.engram_bridge import engram_bridge_args
         from strata_control.fast_weight_kv import fast_weight_kv_args, fast_weight_kv_env
         from serve.grammar_moe import grammar_moe_args
-        _fam_hint = str(cfg.get("arch") or cfg.get("family") or s.family or "")
-        cfg["args"] = [*cfg["args"], *engram_bridge_args(cfg, family=_fam_hint or None)]
         cfg["args"] = [*cfg["args"], *grammar_moe_args(cfg)]
         _fw_mode = cfg.get("fast_weight_kv")
         if _fw_mode and str(_fw_mode).lower() != "off":

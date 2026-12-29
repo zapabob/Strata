@@ -21,6 +21,43 @@ TITLE = "Meta Muse-Glimmer 1.5 30B"
 BY = "Meta Superintelligence Labs (GSQ-RCO, Unsloth, Meta official, and Kujirachan CHiPS-Abliterated GGUF packs)"
 ORIGINAL_REPO = "meta-models/Muse-Glimmer-1.5-30B"
 
+LOOKAHEAD_MODES = ("auto", "standard", "muse", "off")
+LOOKAHEAD_FLAG = "--glimmer-lookahead"
+
+
+def set_lookahead(cfg: dict, mode: str | None) -> None:
+    """A missing launcher option keeps the model setting, including desktop choices."""
+    if mode is None:
+        return
+    if mode not in LOOKAHEAD_MODES:
+        raise ValueError("Unsupported Glimmer lookahead mode")
+    if mode == "auto":
+        cfg.pop("glimmer_lookahead", None)
+    else:
+        cfg["glimmer_lookahead"] = mode
+
+
+def lookahead_args(cfg: dict, args: list[str]) -> list[str]:
+    mode = cfg.get("glimmer_lookahead", "auto")
+    if mode not in LOOKAHEAD_MODES:
+        raise ValueError("Unsupported Glimmer lookahead mode")
+    if mode == "auto":
+        return list(args)
+    # A saved explicit mode owns both toggles. Keep paths, images, DFlash
+    # and cache policy exactly as the engine would otherwise receive them.
+    result = []
+    i = 0
+    while i < len(args):
+        if args[i] in ("--suffix", LOOKAHEAD_FLAG):
+            if i+1 >= len(args) or str(args[i+1]).startswith("--"):
+                raise ValueError(f"Missing value for {args[i]}")
+            i += 2
+        else:
+            result.append(args[i])
+            i += 1
+    return result + [LOOKAHEAD_FLAG, mode]
+
+
 # ---- Single-place HF repo configuration ----
 GSQ_REPO = "ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF"
 GSQ_REVISION = "50d3ef7c9a9df569ab7ada95cb9bd816bb9279e1"
