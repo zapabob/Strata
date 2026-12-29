@@ -348,13 +348,21 @@ jobs:
             # Inspect the frozen archives as data. No checkout, scripts from
             # the candidate, or downloaded binaries are run with release access.
             env -u GH_TOKEN python3 -I -B - <<'PY'
-          import hashlib, json, re, stat, tarfile, zipfile
+          import hashlib, json, re, stat, struct, tarfile, zipfile
           from pathlib import Path
 
           release = json.loads(Path('release.json').read_text())
           version = release['product_version']
           folder = Path('files')
-          aio, ubuntu_flash, ubuntu_q4, ubuntu_app = release['additional_assets']
+          windows_only = 'manual_profile' in release
+          if windows_only:
+              aio, glimmer = release['additional_assets']
+              if (release['manual_profile'] != 'windows-cuda135-glimmer'
+                      or aio != f'Strata-All-in-One-v{version}-windows-x64-cuda135.zip'
+                      or glimmer != f'Strata-glimmer-v{version}-windows-x64-cuda135.exe'):
+                  raise SystemExit('wrong Windows-only release profile')
+          else:
+              aio, ubuntu_flash, ubuntu_q4, ubuntu_app = release['additional_assets']
           package = version + '-windows-x86_64-cuda-cuda13'
           geometries = ['flash_next', 'q4_lite']
           cuda = ['cudart64_13.dll', 'cublas64_13.dll', 'cublasLt64_13.dll']
@@ -437,36 +445,102 @@ jobs:
               files.update({dll: members['cuda/' + dll] for dll in cuda})
               component(files, {n[len(prefix):]: v for n,v in meta.items() if n.startswith(prefix)}, shape, 'windows')
           check(expected == members.keys(), 'unexpected All-in-One content')
-          expected_linux = {}
-          for shape, name in zip(geometries, [ubuntu_flash, ubuntu_q4]):
-              files, meta, seen = {}, {}, set()
-              with tarfile.open(folder / name, 'r|gz') as archive:
+          if windows_only:
+              check(len(sources) == 1, 'mixed Windows engine revisions')
+              source = sources.pop()
+              cli = {'control/strata.py', 'control/strata_cli/__init__.py', 'control/strata_cli/launch/__init__.py',
+                     'control/strata_control/__init__.py', 'control/serve/server.py', 'control/python/python.exe'}
+              with zipfile.ZipFile(folder / ('Strata-' + version + '-windows-x64-portable.zip')) as app:
+                  check(all(app.getinfo(name).file_size > 0 for name in cli), 'missing Windows CLI')
+                  control = app.getinfo('control/BUNDLE.json')
+                  check(0 < control.file_size <= 12 * 1024 * 1024, 'invalid Control metadata size')
+                  bundle = json.loads(app.read(control))
+                  check(bundle['version'] == version and bundle['target'] == 'windows-x86_64'
+                        and bundle['component'] == 'strata-control' and bundle['acquires_at_runtime'] is False,
+                        'Windows CLI identity differs')
+
+              # Inspect only a bounded RT_VERSION resource. Do not execute the uploaded
+              # engine or import code from a checkout in this job.
+              with (folder / glimmer).open('rb') as program:
+                  def at(offset, size):
+                      program.seek(offset)
+                      data = program.read(size)
+                      check(len(data) == size, 'truncated Glimmer PE')
+                      return data
+                  pe, = struct.unpack('<I', at(60, 4))
+                  check(at(0, 2) == b'MZ' and pe >= 64 and at(pe, 6) == b'PE\0\0\x64\x86', 'not x64 Glimmer')
+                  count, opt = struct.unpack('<H12xH', at(pe + 6, 16))
+                  optional = at(pe + 24, opt)
+                  check(1 <= count <= 96 and opt >= 136 and optional[:2] == b'\x0b\x02'
+                        and struct.unpack_from('<I', optional, 108)[0] >= 3, 'missing PE resources')
+                  rva, span = struct.unpack_from('<II', optional, 128)
+                  check(0 < rva and 16 <= span <= 12 * 1024 * 1024, 'invalid PE resource span')
+                  sections = [struct.unpack('<III', at(pe + 24 + opt + 40 * i + 12, 12)) for i in range(count)]
+                  bases = [raw + rva - start for start, length, raw in sections if start <= rva and rva + span <= start + length]
+                  check(len(bases) == 1, 'no unique resource section')
+                  resources = at(bases[0], span)
+                  def children(offset):
+                      names, ids = struct.unpack_from('<HH', resources, offset + 12)
+                      return [struct.unpack_from('<II', resources, offset + 16 + i * 8) for i in range(names + ids)]
+                  pos = 0
+                  for key in (16, 1):
+                      targets = [ptr for name, ptr in children(pos) if name == key]
+                      check(len(targets) == 1 and targets[0] >> 31, 'missing PE version directory')
+                      pos = targets[0] & 0x7fffffff
+                  langs = children(pos)
+                  check(langs and len(set(k for k, _ in langs)) == len(langs), 'ambiguous PE language')
+                  exact = (*map(int, version.split('.')), 0)
+                  def wide(value):
+                      return (value + '\0').encode('utf-16-le')
+                  for lang, address in langs:
+                      check(lang < 65536 and address < span, 'wrong PE language')
+                      start, size = struct.unpack_from('<II', resources, address)
+                      check(92 <= size <= 65535 and rva <= start and start + size <= rva + span, 'invalid PE version span')
+                      record = resources[start-rva:start-rva+size]
+                      length, fixed, kind = struct.unpack_from('<HHH', record)
+                      check(92 <= length <= size and fixed == 52 and kind == 0 and record[6:38] == wide('VS_VERSION_INFO')
+                            and struct.unpack_from('<I', record, 40)[0] == 0xfeef04bd, 'invalid PE version')
+                      for offset in (48, 56):
+                          minor, major, revision, patch = struct.unpack_from('<4H', record, offset)
+                          check((major, minor, patch, revision) == exact, 'Glimmer version mismatch')
+                      strings = record[92:length]
+                      for key, expected_value in [('SourceCommit', source), ('OriginalFilename', 'strata-glimmer.exe')]:
+                          key = wide(key)
+                          check(strings.count(key) == 1, 'missing Glimmer identity')
+                          offset = (strings.index(key) + len(key) + 3) & ~3
+                          check(strings[offset:offset+len(wide(expected_value))] == wide(expected_value), 'Glimmer identity mismatch')
+              print('Verified Windows app, CLI, CUDA engines and standalone Glimmer from', source)
+          else:
+              expected_linux = {}
+              for shape, name in zip(geometries, [ubuntu_flash, ubuntu_q4]):
+                  files, meta, seen = {}, {}, set()
+                  with tarfile.open(folder / name, 'r|gz') as archive:
+                      for entry in archive:
+                          safe(entry.name, seen)
+                          check(entry.isfile() and (entry.name != 'strata' or entry.mode & 0o111), 'invalid Ubuntu archive entry')
+                          with archive.extractfile(entry) as stream:
+                              files[entry.name], meta[entry.name] = read(stream, entry.name, entry.size)
+                  root = 'components/' + ('shapes/q4_lite/' if shape == 'q4_lite' else '') + 'engine/'
+                  prefix = root + version + '-linux-x86_64-cuda-cuda13/'
+                  expected_linux.update({prefix + key: value for key, value in files.items()})
+                  del files['engine-component.json']
+                  component(files, meta, shape, 'linux')
+              actual_linux, seen = {}, set()
+              programs = {'start-strata.sh', 'node/node', 'control/python/bin/python3', 'control/python/bin/python3.12'}
+              programs.update(n for n in expected_linux if n.endswith('/strata'))
+              with tarfile.open(folder / ubuntu_app, 'r|gz') as archive:
                   for entry in archive:
                       safe(entry.name, seen)
-                      check(entry.isfile() and (entry.name != 'strata' or entry.mode & 0o111), 'invalid Ubuntu archive entry')
-                      with archive.extractfile(entry) as stream:
-                          files[entry.name], meta[entry.name] = read(stream, entry.name, entry.size)
-              root = 'components/' + ('shapes/q4_lite/' if shape == 'q4_lite' else '') + 'engine/'
-              prefix = root + version + '-linux-x86_64-cuda-cuda13/'
-              expected_linux.update({prefix + key: value for key, value in files.items()})
-              del files['engine-component.json']
-              component(files, meta, shape, 'linux')
-          actual_linux, seen = {}, set()
-          programs = {'start-strata.sh', 'node/node', 'control/python/bin/python3', 'control/python/bin/python3.12'}
-          programs.update(n for n in expected_linux if n.endswith('/strata'))
-          with tarfile.open(folder / ubuntu_app, 'r|gz') as archive:
-              for entry in archive:
-                  safe(entry.name, seen)
-                  check(entry.isfile() and not entry.mode & 0o7000, 'invalid Ubuntu app member')
-                  if entry.name in programs:
-                      check(entry.mode & 0o100, 'Ubuntu program lost executable bit')
-                  if entry.name.startswith('components/'):
-                      with archive.extractfile(entry) as stream:
-                          actual_linux[entry.name], _ = read(stream, entry.name, entry.size)
-          check(actual_linux == expected_linux and {n.casefold() for n in programs} <= seen,
-                'Ubuntu All-in-One differs from standalone engines or lacks a program')
-          check(len(sources) == 1, 'mixed engine revisions')
-          print('Verified the Windows bundle and both Ubuntu components from', sources.pop())
+                      check(entry.isfile() and not entry.mode & 0o7000, 'invalid Ubuntu app member')
+                      if entry.name in programs:
+                          check(entry.mode & 0o100, 'Ubuntu program lost executable bit')
+                      if entry.name.startswith('components/'):
+                          with archive.extractfile(entry) as stream:
+                              actual_linux[entry.name], _ = read(stream, entry.name, entry.size)
+              check(actual_linux == expected_linux and {n.casefold() for n in programs} <= seen,
+                    'Ubuntu All-in-One differs from standalone engines or lacks a program')
+              check(len(sources) == 1, 'mixed engine revisions')
+              print('Verified the Windows bundle and both Ubuntu components from', sources.pop())
           PY
           fi
           snapshot=$(jq -cS '[.assets[]|{id,name,size,digest,state}]|sort_by(.name)' meta | sha256sum | cut -d' ' -f1)

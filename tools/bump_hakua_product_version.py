@@ -196,7 +196,9 @@ def sync_manual_manifest(data: dict, version: str) -> dict:
     if data.get("distribution") != "unsigned-manual":
         raise ValueError("expected the Hakua manual Windows contract")
     fields = manual_fields(version)
-    if "additional_assets" in data:
+    if "manual_profile" in data and data["manual_profile"] != "windows-cuda135-glimmer":
+        raise ValueError("unknown manual release profile")
+    if "manual_profile" in data or "additional_assets" in data:
         # Archive names must never cross product versions. Approvals belong
         # only to the exact set whose bytes were verified.
         expected = [
@@ -205,11 +207,17 @@ def sync_manual_manifest(data: dict, version: str) -> dict:
             f"Strata-{version}-ubuntu-x86_64-cuda135-q4-lite.tar.gz",
             f"Strata-All-in-One-v{version}-ubuntu-x86_64-cuda135.tar.gz",
         ]
-        if data["additional_assets"] != expected or data.get("product_version") != version:
+        if "manual_profile" in data:
+            expected = [expected[0], f"Strata-glimmer-v{version}-windows-x64-cuda135.exe"]
+        if data.get("additional_assets") != expected or data.get("product_version") != version:
             fields.update(additional_assets=expected, additional_assets_qualified=False)
-    if all(data.get(key) == value for key, value in fields.items()):
+    valid_approvals = "manual_profile" not in data or all(
+        type(data.get(key)) is bool for key in ("windows_qualified", "additional_assets_qualified"))
+    if valid_approvals and all(data.get(key) == value for key, value in fields.items()):
         return data
     # Prior qualification never carries across a source version or asset change.
+    if "manual_profile" in data:
+        fields["additional_assets_qualified"] = False
     return {**data, **fields, "status": "unreleased", "windows_qualified": False,
             "_about": f"Hakua {version} unsigned Windows x64 test candidate. Upstream and historical records are independent."}
 

@@ -9,6 +9,8 @@ import tarfile
 import zipfile
 import stat
 import struct
+import subprocess
+import textwrap
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -42,6 +44,32 @@ def versioned_pe(version, product=None, *, x64=True):
         return (major << 16) | minor, patch << 16
     struct.pack_into('<6I', data, 640, 0xfeef04bd, 0x10000, *words(version), *words(product or version))
     return bytes(data)
+
+
+def glimmer_pe(version: str, source: str, *, x64: bool = True, filename: str = 'strata-glimmer.exe') -> bytes:
+    """Add a single StringFileInfo table to the inert version resource."""
+    def text(value: str) -> bytes:
+        return (value + '\0').encode('utf-16-le')
+
+    def node(key: str, value: str = '', *children: bytes) -> bytes:
+        data = bytearray(6) + text(key)
+        data.extend(bytes(-len(data) % 4))
+        if value:
+            data.extend(text(value))
+        for child in children:
+            data.extend(bytes(-len(data) % 4))
+            data.extend(child)
+        struct.pack_into('<3H', data, 0, len(data), len(value) + 1 if value else 0, 1)
+        return bytes(data)
+
+    pe = bytearray(versioned_pe(version, x64=x64))
+    table = node('040904b0', '', node('OriginalFilename', filename), node('SourceCommit', source))
+    strings = node('StringFileInfo', '', table)
+    assert len(strings) <= len(pe) - 692
+    pe[692:692+len(strings)] = strings
+    struct.pack_into('<I', pe, 588, 92 + len(strings))
+    struct.pack_into('<H', pe, 600, 92 + len(strings))
+    return bytes(pe)
 
 
 class BinaryIdentity(unittest.TestCase):
@@ -488,6 +516,122 @@ class AdditionalAssets(unittest.TestCase):
                 member.mode = mode if name == 'strata' else 0o644
                 archive.addfile(member, io.BytesIO(body))
 
+    def windows_profile(self) -> tuple[str, ...]:
+        standalone = f'Strata-glimmer-{self.tag}-windows-x64-cuda135.exe'
+        self.data.update(manual_profile='windows-cuda135-glimmer', additional_assets=[self.extra[0], standalone])
+        self.declaration.write_text(json.dumps(self.data), encoding='utf-8')
+        return (*self.base, self.extra[0], standalone)
+
+    def test_windows_only_requires_explicit_profile_and_distinct_approvals(self) -> None:
+        names = self.windows_profile()
+        self.assertEqual(gate.contract(self.data, self.tag, candidate=True), names)
+        approved = dict(self.data, windows_qualified=True, additional_assets_qualified=True)
+        self.assertEqual(gate.contract(approved, self.tag), names)
+        for key in ('manual_profile', 'additional_assets', 'windows_qualified', 'additional_assets_qualified'):
+            bad = dict(approved)
+            del bad[key]
+            with self.subTest(missing=key), self.assertRaises(ValueError):
+                gate.contract(bad, self.tag, candidate=True)
+        for change in (dict(windows_qualified=False), dict(additional_assets_qualified=False),
+                       dict(manual_profile=None), dict(manual_profile='windows'), dict(manual_profile=True),
+                       dict(additional_assets=list(self.extra)), dict(additional_assets=[names[2]]),
+                       dict(additional_assets=[names[3], names[2]]), dict(additional_assets=[names[2]] * 2),
+                       dict(additional_assets=[names[2], names[3].replace(self.version, '0.12.7')]),
+                       dict(control_version='0.16.0'), dict(terminal_version='0.16.0')):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                gate.contract(dict(approved, **change), self.tag)
+
+    def stage_windows(self) -> tuple[str, ...]:
+        names = self.windows_profile()
+        with zipfile.ZipFile(self.app / self.base[1], 'a') as app:
+            for path in ('strata.py', 'strata_cli/__init__.py', 'strata_cli/launch/__init__.py',
+                         'strata_control/__init__.py', 'serve/server.py'):
+                app.writestr('control/' + path, b'pass')
+            app.writestr('control/BUNDLE.json', json.dumps(dict(version=self.version, component='strata-control',
+                          target='windows-x86_64', acquires_at_runtime=False, schema_version=1)))
+        self.app_hashes[self.base[1]] = digest((self.app / self.base[1]).read_bytes())
+        receipt = gate.checksum_rows(self.app_hashes)
+        (self.app / gate.SUMS).write_bytes(receipt)
+        self.app_pin = digest(receipt)
+        self.assertEqual(self.build(dry_run=True), (names[2], ''))
+        self.assertEqual(self.build()[0], names[2])
+        for name in self.base:
+            (self.output / name).write_bytes((self.app / name).read_bytes())
+        (self.output / names[3]).write_bytes(glimmer_pe(self.version, self.commit))
+        return names
+
+    def pin_windows(self, names: tuple[str, ...]) -> str:
+        content = gate.checksum_rows({name: digest((self.output / name).read_bytes()) for name in names})
+        (self.output / gate.SUMS).write_bytes(content)
+        return digest(content)
+
+    def test_windows_only_stage_and_cli_receipt(self) -> None:
+        names = self.stage_windows()
+        pin = self.pin_windows(names)
+        gate.verify(self.output, pin, names)
+        approved = dict(self.data, windows_qualified=True, additional_assets_qualified=True)
+        self.declaration.write_text(json.dumps(approved), encoding='utf-8')
+        frozen = self.root / f'hakua-{self.tag}.SHA256SUMS'
+        frozen.write_bytes((self.output / gate.SUMS).read_bytes())
+        command = ['gate', str(self.output), '--manifest', str(self.declaration), '--tag', self.tag, '--sums-sha256', pin]
+        with patch.object(sys, 'argv', command):
+            gate.main()
+        with self.assertRaisesRegex(ValueError, 'pin'):
+            gate.verify(self.output, '0' * 64, names)
+        for source in (self.base[0], self.base[1]):
+            (self.output / names[3]).write_bytes((self.output / source).read_bytes())
+            with self.subTest(substitute=source), self.assertRaises(ValueError):
+                gate.verify(self.output, self.pin_windows(names), names)
+
+    def test_windows_only_checks_identity_even_if_receipt_is_recomputed(self) -> None:
+        names = self.stage_windows()
+        for replacement in (glimmer_pe('0.12.7', self.commit), glimmer_pe(self.version, 'b' * 40),
+                            glimmer_pe(self.version, self.commit, x64=False),
+                            glimmer_pe(self.version, self.commit, filename='strata-desktop.exe'),
+                            versioned_pe(self.version) + glimmer_pe(self.version, self.commit)):
+            (self.output / names[3]).write_bytes(replacement)
+            with self.assertRaises(ValueError):
+                gate.verify(self.output, self.pin_windows(names), names)
+        (self.output / names[3]).write_bytes(glimmer_pe(self.version, self.commit))
+        (self.output / names[2]).write_bytes((self.output / names[1]).read_bytes())
+        with self.assertRaises(ValueError):
+            gate.verify(self.output, self.pin_windows(names), names)
+
+    def test_windows_only_requires_bundled_cli(self) -> None:
+        self.windows_profile()
+        with self.assertRaisesRegex(ValueError, 'CLI'):
+            self.build(dry_run=True)
+        self.assertFalse(self.output.exists())
+        names = self.stage_windows()
+        # A correct receipt for a damaged Terminal still cannot qualify.
+        archive = self.output / names[1]
+        with zipfile.ZipFile(archive) as app:
+            contents = {name: app.read(name) for name in app.namelist() if name != 'control/strata.py'}
+        with zipfile.ZipFile(archive, 'w') as app:
+            for name, data in contents.items():
+                app.writestr(name, data)
+        with self.assertRaisesRegex(ValueError, 'CLI'):
+            gate.verify(self.output, self.pin_windows(names), names)
+
+    def inspect_workflow(self, *, success: bool = True) -> None:
+        """Run only the tag workflow's isolated, data-only archive check against inert fixtures."""
+        source = (gate.ROOT / '.github/workflows/hakua-tag.yml').read_text(encoding='utf-8')
+        marker = "env -u GH_TOKEN python3 -I -B - <<'PY'\n"
+        self.assertEqual(source.count(marker), 1)
+        body, sep, _ = source.split(marker)[1].partition('\n          PY\n')
+        self.assertTrue(sep)
+        env = {k: os.environ[k] for k in ('SYSTEMROOT', 'WINDIR') if k in os.environ}
+        result = subprocess.run([sys.executable, '-I', '-B', '-c', textwrap.dedent(body)], cwd=self.root,
+                                env=env, capture_output=True, timeout=120, text=True)
+        self.assertEqual(result.returncode == 0, success, result.stderr)
+
+    def test_tag_inspection_windows_only(self) -> None:
+        self.output = self.root / 'files'
+        names = self.stage_windows()
+        self.inspect_workflow()
+        (self.output / names[3]).write_bytes(glimmer_pe(self.version, 'f' * 40))
+        self.inspect_workflow(success=False)
+
     def test_distinct_explicit_approval(self):
         names = (*self.base, *self.extra)
         self.assertEqual(gate.contract(self.data, self.tag, candidate=True), names)
@@ -554,6 +698,7 @@ class AdditionalAssets(unittest.TestCase):
             gate.verify_all_in_one(path, self.version, self.app_hashes)
 
     def test_strict_combined_release_and_replaced_tar(self):
+        self.output = self.root / 'files'
         if os.name == 'nt':
             # Windows chmod cannot set Unix execute bits. Give only the fixture
             # programs the metadata they would have on the Ubuntu builder.
@@ -594,6 +739,7 @@ class AdditionalAssets(unittest.TestCase):
             (stage / gate.SUMS).write_bytes(receipt)
             gate.verify(stage, digest(receipt), names)
         verify()
+        self.inspect_workflow()
         for opts in (dict(shape='flash_next'),dict(shape='q4_lite', mode=0o644),dict(shape='q4_lite', commit='b' * 40)):
             self.write_linux(stage / names[-2], **opts)
             with self.subTest(opts=opts), self.assertRaises(ValueError):

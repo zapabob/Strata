@@ -15,6 +15,7 @@ from typing import BinaryIO
 
 PAYLOADS = ('Strata-0.12.7-windows-x64-setup.exe', 'Strata-0.12.7-windows-x64-portable.zip')
 SUMS = 'SHA256SUMS'
+WINDOWS_GLIMMER = 'windows-cuda135-glimmer'
 
 
 def payload_names(tag: str) -> tuple[str, str]:
@@ -32,6 +33,11 @@ def additional_names(tag: str) -> tuple[str, str, str, str]:
             f'Strata-All-in-One-{tag}-ubuntu-x86_64-cuda135.tar.gz')
 
 
+def windows_additional_names(tag: str) -> tuple[str, str]:
+    """Explicit Windows AIO and standalone engine, never a partial Ubuntu set."""
+    return additional_names(tag)[0], f'Strata-glimmer-{tag}-windows-x64-cuda135.exe'
+
+
 def contract(manifest: dict, tag: str, *, candidate: bool = False) -> tuple[str, ...]:
     names = payload_names(tag)
     if (manifest.get('tag') != tag or manifest.get('product_version') != tag[1:]
@@ -44,10 +50,15 @@ def contract(manifest: dict, tag: str, *, candidate: bool = False) -> tuple[str,
     qualified = manifest.get('windows_qualified')
     if not isinstance(qualified, bool) or (not candidate and qualified is not True):
         raise ValueError('Windows release not qualified')
-    if 'additional_assets' in manifest or 'additional_assets_qualified' in manifest:
-        extra = additional_names(tag)
+    windows_only = 'manual_profile' in manifest
+    if windows_only and manifest['manual_profile'] != WINDOWS_GLIMMER:
+        raise ValueError('unknown manual release profile')
+    if windows_only or 'additional_assets' in manifest or 'additional_assets_qualified' in manifest:
+        extra = windows_additional_names(tag) if windows_only else additional_names(tag)
         approved = manifest.get('additional_assets_qualified')
         if manifest.get('additional_assets') != list(extra) or type(approved) is not bool:
+            if windows_only:
+                raise ValueError('expected Windows All-in-One and standalone Glimmer with a separate approval')
             raise ValueError('expected both All-in-One packages and both Ubuntu engines with a separate approval')
         if any(manifest.get(key) != tag[1:] for key in ('engine_version', 'engine_source_version', 'control_version', 'terminal_version')):
             raise ValueError('additional assets require matching engine, Control and Terminal versions')
@@ -118,7 +129,7 @@ def inspect_path(path: Path, directory: bool = False) -> os.stat_result:
     return info
 
 
-def verify(stage: Path, pin: str, payloads: tuple[str, ...] = PAYLOADS) -> None:
+def verify(stage: Path, pin: str, payloads: tuple[str, ...] = PAYLOADS, *, require_cli: bool = False) -> None:
     if '..' in stage.parts:
         raise ValueError('parent traversal refused')
     stage = stage.absolute()
@@ -144,15 +155,22 @@ def verify(stage: Path, pin: str, payloads: tuple[str, ...] = PAYLOADS) -> None:
     # build_ubuntu uses the same receipt checker for its individual tarballs.
     if len(payloads) == 1 and payloads[0].endswith('.tar.gz'):
         return
-    if len(payloads) not in (2, 6):
-        raise ValueError('expected a Windows app pair or a complete combined release')
+    if len(payloads) not in (2, 4, 6):
+        raise ValueError('expected a Windows app pair or a complete release profile')
     version = payloads[0][len('Strata-'):-len('-windows-x64-setup.exe')]
     if payloads[:2] != payload_names('v' + version):
         raise ValueError('wrong Windows app pair')
+    if len(payloads) == 4 and payloads[2:] != windows_additional_names('v' + version):
+        raise ValueError('wrong Windows-only payloads')
     with checked_open(payloads[0]) as installer:
         check_pe_version(installer, version)
-    verify_portable(stage / payloads[1], version)
-    if len(payloads) == 6:
+    verify_portable(stage / payloads[1], version, require_cli=require_cli or len(payloads) == 4)
+    if len(payloads) == 4:
+        hashes = {name: digest_path(stage / name) for name in payloads[:2]}
+        source = verify_all_in_one(stage / payloads[2], version, hashes)
+        with checked_open(payloads[3]) as engine:
+            check_pe_version(engine, version, glimmer_source=source)
+    elif len(payloads) == 6:
         verify_additional(stage, payloads)
 
 
@@ -282,7 +300,48 @@ def stream_copy(source: BinaryIO, output: BinaryIO, installed: BinaryIO | None =
     return digest.hexdigest()
 
 
-def check_pe_version(stream: BinaryIO, version: str) -> None:
+def version_children(data: bytes) -> dict[str, tuple[int, int, bytes]]:
+    """Read one level of DWORD-aligned VERSIONINFO children within its declared parent."""
+    result = {}
+    pos = 0
+    while pos < len(data):
+        if len(data) - pos < 8:
+            raise ValueError('truncated version child')
+        length, units, kind = struct.unpack_from('<HHH', data, pos)
+        end = pos + length
+        if length < 8 or end > len(data):
+            raise ValueError('invalid version child size')
+        start = pos + 6
+        terminator = next((i for i in range(start, end - 1, 2) if data[i:i+2] == b'\0\0'), None)
+        if terminator is None or terminator == start:
+            raise ValueError('invalid version child key')
+        key = data[start:terminator].decode('utf-16-le')
+        if key in result:
+            raise ValueError('ambiguous version child')
+        value = (terminator + 2 + 3) & ~3
+        result[key] = (units, kind, data[value:end])
+        pos = (end + 3) & ~3
+    return result
+
+
+def check_glimmer_strings(children: bytes, source: str) -> None:
+    """Reject a renamed desktop shell or a standalone binary from a different engine build."""
+    def group(parent: bytes, name: str) -> bytes:
+        node = version_children(parent).get(name)
+        if node is None or node[0] != 0:
+            raise ValueError(f'missing Glimmer version group {name}')
+        return node[2]
+
+    tables = group(children, 'StringFileInfo')
+    fields = version_children(group(tables, '040904b0'))
+    for key, expected in (('OriginalFilename', 'strata-glimmer.exe'), ('SourceCommit', source)):
+        entry = fields.get(key)
+        value = (expected + '\0').encode('utf-16-le')
+        if entry is None or entry[:2] != (len(expected) + 1, 1) or entry[2] != value:
+            raise ValueError(f'Glimmer {key} mismatch')
+
+
+def check_pe_version(stream: BinaryIO, version: str, *, glimmer_source: str | None = None) -> None:
     """Check numeric FileVersion and ProductVersion without loading an executable.
 
     An NSIS bootstrap can be PE32 even when the desktop shell is PE32+.
@@ -305,6 +364,9 @@ def check_pe_version(stream: BinaryIO, version: str) -> None:
     count, size = struct.unpack('<H12xH', read_at(pe + 6, 16))
     optional = read_at(pe + 24, size)
     directory = {b'\x0b\x01': 96, b'\x0b\x02': 112}.get(optional[:2])
+    if glimmer_source is not None and (directory != 112 or read_at(pe + 4, 2) != b'\x64\x86'
+                                       or not re.fullmatch('[0-9a-f]{40}', glimmer_source)):
+        raise ValueError('expected x64 Glimmer and a pinned source commit')
     if (not directory or not 1 <= count <= 96 or size < directory + 24
             or struct.unpack_from('<I', optional, directory - 4)[0] < 3):
         raise ValueError('missing PE resource directory')
@@ -357,6 +419,8 @@ def check_pe_version(stream: BinaryIO, version: str) -> None:
             actual = (hi >> 16, hi & 0xffff, lo >> 16, lo & 0xffff)
             if actual != expected:
                 raise ValueError(f'PE {field} version mismatch: expected {version}, got {".".join(map(str, actual))}')
+        if glimmer_source is not None:
+            check_glimmer_strings(block[92:total], glimmer_source)
     stream.seek(0)
 
 
@@ -429,7 +493,7 @@ def build_stage(stage: Path, manifest_path: Path, installed: Path) -> str:
         receipt = f'{setup_digest}  {names[0]}\n{archive_digest}  {names[1]}\n'.encode('ascii')
         (out / SUMS).write_bytes(receipt)
         pin = validate_receipt(receipt, names)
-        verify(out, pin, names)
+        verify(out, pin, names, require_cli=manifest.get('manual_profile') == WINDOWS_GLIMMER)
         if os.path.lexists(stage):
             raise ValueError('stage is no longer fresh')
         out.rename(stage)
@@ -630,13 +694,30 @@ def zip_members(archive: zipfile.ZipFile, *, portable: bool = False) -> dict[str
     return {item.filename: item for item in items.values()}
 
 
-def verify_portable(archive_path: Path, version: str) -> None:
+def verify_cli(archive: zipfile.ZipFile, files: dict[str, zipfile.ZipInfo], version: str) -> None:
+    """The Windows profile ships the Terminal inside Control, not as another download."""
+    bundle = 'control/BUNDLE.json'
+    required = {bundle, 'control/strata.py', 'control/strata_cli/__init__.py',
+                'control/strata_cli/launch/__init__.py', 'control/strata_control/__init__.py',
+                'control/serve/server.py'}
+    if (not required.issubset(files) or files[bundle].file_size > MAX_META
+            or any(not files[name].file_size for name in required)):
+        raise ValueError('missing CLI or invalid Control bundle')
+    record = parse_json(archive.read(bundle))
+    if (record.get('component') != 'strata-control' or record.get('target') != 'windows-x86_64'
+            or record.get('version') != version or record.get('acquires_at_runtime') is not False):
+        raise ValueError('wrong Windows CLI bundle')
+
+
+def verify_portable(archive_path: Path, version: str, *, require_cli: bool = False) -> None:
     with open_input(archive_path) as src, zipfile.ZipFile(src) as archive:
         files = zip_members(archive, portable=True)
         required = {SHELL, 'control/python/python.exe', 'node/node.exe', 'host/package.json',
                     'host/dist/index.html', 'host/server/index.mjs', 'control/VERSION'}
         if not required.issubset(files) or any(name.casefold().startswith('components/') for name in files):
             raise ValueError('portable app is incomplete or contains embedded components')
+        if require_cli:
+            verify_cli(archive, files, version)
         if (archive.read('control/VERSION').decode('utf-8').strip() != version
                 or parse_json(archive.read('host/package.json')).get('version') != version):
             raise ValueError('portable application version differs')
@@ -790,7 +871,7 @@ def build_all_in_one(output: Path, manifest_path: Path, app: Path, app_pin: str,
                      components: tuple[Path, Path], pins: tuple[str, str], dry_run: bool = False) -> tuple[str, str]:
     manifest = load_manifest(manifest_path)
     names = contract(manifest, manifest.get('tag'), candidate=True)
-    if len(names) != 6 or manifest['additional_assets_qualified'] is not False:
+    if len(names) not in (4, 6) or manifest['additional_assets_qualified'] is not False:
         raise ValueError('declare the unqualified additional release assets before packaging')
     if not output.is_absolute() or '..' in output.parts or os.path.lexists(output):
         raise ValueError('provide a fresh absolute All-in-One output directory')
@@ -802,7 +883,7 @@ def build_all_in_one(output: Path, manifest_path: Path, app: Path, app_pin: str,
         if any(path.is_relative_to(other) or other.is_relative_to(path) for other in roots[:i]):
             raise ValueError('all input and output trees must be separate')
     version = manifest['product_version']
-    verify(app, app_pin, names[:2])
+    verify(app, app_pin, names[:2], require_cli=manifest.get('manual_profile') == WINDOWS_GLIMMER)
     inputs = {name: app / name for name in names[:2]}
     commits = set()
     for directory, geometry, component, pin in zip(component_dirs(version), GEOMETRIES, components, pins, strict=True):
