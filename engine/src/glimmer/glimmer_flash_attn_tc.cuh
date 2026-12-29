@@ -991,11 +991,26 @@ struct alignas(16) SplitTcSmem {
     __half v[2][kSplitTile][kSplitLd];
 };
 
-template <int KV_FMT>
+// Four-token page indirection for one causal global decode row. The
+// unindexed specializations retain direct loads. ordered[0] counts omitted
+// pages. The first 4 and all recent pages require no table lookup.
+template <bool Indexed>
+__device__ __forceinline__ int split_position(int p, const int* ordered) {
+    if constexpr (Indexed) {
+        const int skip = ordered[0];
+        const int page = p >> 2;
+        if (!skip || page < 4) return p;
+        if (page >= 4 + 512) return p + 4 * skip;
+        return ordered[1 + page - 4] * 4 + (p & 3);
+    }
+    return p;
+}
+
+template <int KV_FMT, bool Indexed = false>
 __device__ __forceinline__ void split_load_kv_tile(
     __half (&sk)[kSplitTile][kSplitLd], __half (&sv)[kSplitTile][kSplitLd],
     const void* cache_k, const void* cache_v,
-    int n_kv, int kvh, int min_p0, int tile_lo, int sp_end, int kv_cap, int kv_mask, int tid) {
+    int n_kv, int kvh, int min_p0, int tile_lo, int sp_end, int kv_cap, int kv_mask, int tid, const int* ordered = nullptr) {
 #if GLIMMER_FATC_SM80
     if constexpr (KV_FMT == kKvFp16) {
         const __half* ck = static_cast<const __half*>(cache_k);
@@ -1006,7 +1021,7 @@ __device__ __forceinline__ void split_load_kv_tile(
         for (int p = 0; p < 4; ++p) {
             const int j = j0 + p * 8;
             if (tile_lo + j < sp_end) {
-                const int slot = sw_slot_fast(min_p0 + tile_lo + j, kv_cap, kv_mask);
+                const int slot = sw_slot_fast(split_position<Indexed>(min_p0 + tile_lo + j, ordered), kv_cap, kv_mask);
                 const size_t off = (static_cast<size_t>(slot) * n_kv + kvh) * kHeadDim + piece * 8;
                 cp16_async(&sk[j][piece * 8], ck + off);
                 cp16_async(&sv[j][piece * 8], cv + off);
@@ -1033,7 +1048,7 @@ __device__ __forceinline__ void split_load_kv_tile(
             uint4 klo = make_uint4(0u, 0u, 0u, 0u), khi = make_uint4(0u, 0u, 0u, 0u);
             uint4 vlo = make_uint4(0u, 0u, 0u, 0u), vhi = make_uint4(0u, 0u, 0u, 0u);
             if (tile_lo + j < sp_end) {
-                const int slot = sw_slot_fast(min_p0 + tile_lo + j, kv_cap, kv_mask);
+                const int slot = sw_slot_fast(split_position<Indexed>(min_p0 + tile_lo + j, ordered), kv_cap, kv_mask);
                 decode_kv_piece16_to_h16<KV_FMT>(ck, slot, n_kv, kvh, piece, klo, khi);
                 decode_kv_piece16_to_h16<KV_FMT>(cv, slot, n_kv, kvh, piece, vlo, vhi);
             }
@@ -1045,7 +1060,7 @@ __device__ __forceinline__ void split_load_kv_tile(
     }
 }
 
-template <int KV_FMT, int kRowTile>
+template <int KV_FMT, int kRowTile, bool Indexed = false>
 __global__ void __launch_bounds__(128, 2) k_gqa16_splitk_tc(
     const float* __restrict__ q,
     const void* __restrict__ cache_k,
@@ -1055,7 +1070,7 @@ __global__ void __launch_bounds__(128, 2) k_gqa16_splitk_tc(
     float* __restrict__ part_l,
     const int* __restrict__ d_pos,
     int T, int n_head, int n_kv, int sw_win, int kv_cap,
-    bool causal, float scale, int num_splits, int split_stride) {
+    bool causal, float scale, int num_splits, int split_stride, const int* ordered = nullptr) {
 #if GLIMMER_FATC_SM80
     __shared__ SplitTcSmem sm;
 
@@ -1077,7 +1092,7 @@ __global__ void __launch_bounds__(128, 2) k_gqa16_splitk_tc(
     const int min_end_p = causal ? (pos0 + row0 + 1) : pos0;
     const int max_end_p = causal ? (pos0 + row0 + tile_r) : pos0;
     const int min_p0 = (sw_win > 0 && min_end_p > sw_win) ? (min_end_p - sw_win) : 0;
-    const int n_pos_tile = max(0, max_end_p - min_p0);
+    const int n_pos_tile = max(0, max_end_p - min_p0 - (Indexed ? 4 * ordered[0] : 0));
     const int chunk_sz = (n_pos_tile + num_splits - 1) / num_splits;
     const int sp_start = sp * chunk_sz;
     const int sp_end = min(sp_start + chunk_sz, n_pos_tile);
@@ -1127,16 +1142,16 @@ __global__ void __launch_bounds__(128, 2) k_gqa16_splitk_tc(
     for (int n = 0; n < 16; ++n) { acc[n][0] = acc[n][1] = acc[n][2] = acc[n][3] = 0.0f; }
 
     int buf = 0;
-    split_load_kv_tile<KV_FMT>(sm.k[0], sm.v[0], cache_k, cache_v,
-                               n_kv, kvh, min_p0, sp_start, sp_end, kv_cap, kv_mask, tid);
+    split_load_kv_tile<KV_FMT, Indexed>(sm.k[0], sm.v[0], cache_k, cache_v,
+                               n_kv, kvh, min_p0, sp_start, sp_end, kv_cap, kv_mask, tid, ordered);
 
     for (int tile = sp_start; tile < sp_end; tile += kSplitTile) {
         if constexpr (KV_FMT == kKvFp16) cp_wait0();
         __syncthreads();
         const int nxt = buf ^ 1;
         if (tile + kSplitTile < sp_end) {
-            split_load_kv_tile<KV_FMT>(sm.k[nxt], sm.v[nxt], cache_k, cache_v,
-                                       n_kv, kvh, min_p0, tile + kSplitTile, sp_end, kv_cap, kv_mask, tid);
+            split_load_kv_tile<KV_FMT, Indexed>(sm.k[nxt], sm.v[nxt], cache_k, cache_v,
+                                       n_kv, kvh, min_p0, tile + kSplitTile, sp_end, kv_cap, kv_mask, tid, ordered);
         }
 
         if (compute) {
@@ -2028,7 +2043,7 @@ inline bool launch_gqa16_splitk_tc(
     const int* d_pos, int T, int n_head, int n_kv, int head_dim,
     int sw_win, int kv_cap, bool causal, float scale,
     int num_splits, int sm_major, cudaStream_t stream,
-    int split_stride = 0) {
+    int split_stride = 0, const int* ordered = nullptr) {
     if (sm_major < 8 || !q || !cache_k || !cache_v || !part_o || !part_m || !part_l || !d_pos) return false;
     if (T <= 0 || head_dim != detail::kHeadDim || n_kv <= 0 || n_head != n_kv * 16) return false;
     if (num_splits <= 0 || num_splits > 96 || !supports_kv_fmt(kv_fmt)) return false;
@@ -2038,6 +2053,21 @@ inline bool launch_gqa16_splitk_tc(
     if (kv_fmt == kKvQ4_1 && ((reinterpret_cast<uintptr_t>(cache_k) | reinterpret_cast<uintptr_t>(cache_v)) & 3u) != 0u) return false;
 
     const int eff_stride = (split_stride > 0) ? split_stride : num_splits;
+
+    if (ordered) {
+        if (T != 1 || sw_win != 0 || !causal) return false;
+        const dim3 grid(static_cast<unsigned>(n_kv), 1u, static_cast<unsigned>(num_splits));
+        if (kv_fmt == kKvFp16)
+            detail::k_gqa16_splitk_tc<kKvFp16, 1, true><<<grid, 128, 0, stream>>>(
+                q, cache_k, cache_v, part_o, part_m, part_l, d_pos, T, n_head, n_kv, sw_win, kv_cap,
+                causal, scale, num_splits, eff_stride, ordered);
+        else if (kv_fmt == kKvQ8_0)
+            detail::k_gqa16_splitk_tc<kKvQ8_0, 1, true><<<grid, 128, 0, stream>>>(
+                q, cache_k, cache_v, part_o, part_m, part_l, d_pos, T, n_head, n_kv, sw_win, kv_cap,
+                causal, scale, num_splits, eff_stride, ordered);
+        else return false;
+        return cudaGetLastError() == cudaSuccess;
+    }
 
 #define GLIMMER_FATC_SPLIT16_LAUNCH(FMT, RT) \
     detail::k_gqa16_splitk_tc<FMT, RT><<<dim3(static_cast<unsigned>(n_kv), static_cast<unsigned>((T + (RT) - 1) / (RT)), static_cast<unsigned>(num_splits)), 128, 0, stream>>>( \

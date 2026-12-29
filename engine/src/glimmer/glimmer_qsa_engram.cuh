@@ -1,9 +1,10 @@
 #pragma once
 // engine/src/glimmer/glimmer_qsa_engram.cuh - Official strata-glimmer wiring for:
 //   1) DSV4.1-1214 DSE1 N-gram + 4-stream mHC-Q8 standalone GGUF/MGEC0001 corrector
-//   2) QSA Sparse Attention Indexer (MGQSA001 sidecar + Light-Cone MuseCone temporal bound)
+//   2) QSA Sparse Attention Indexer (MGQSA001 and calibrated SFQSA002 sidecars)
 
 #include "glimmer_kernels.cuh"
+#include "glimmer_qsa_guard.cuh"
 #include "../muse_glimmer/muse_dsv41_mhc_q8.cuh"
 #include "../muse_glimmer/muse_index.cuh"
 
@@ -47,16 +48,6 @@ __global__ void k_glimmer_qsa_proj(const float* __restrict__ W, const float* __r
         for (int d = 16; d > 0; d >>= 1) v += __shfl_xor_sync(0xffffffffu, v, d);
         if (lane == 0) out[static_cast<size_t>(row) * O + o] = v;
     }
-}
-
-// Extract the last 128 channels (key slice) from [T, 640] projected matrix into contiguous [T, 128]
-__global__ void k_glimmer_qsa_extract_k(const float* __restrict__ proj640, float* __restrict__ out128, int T) {
-    const int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    const int total = T * 128;
-    if (idx >= total) return;
-    const int row = idx >> 7;
-    const int d = idx & 127;
-    out128[idx] = proj640[static_cast<size_t>(row) * 640 + 512 + d];
 }
 
 // QSA-masked causal GQA decode (T=1, FP16 global KV, head_dim=128): 1 warp (32 threads) per query head
@@ -173,18 +164,23 @@ struct GlimmerQsaIndexer {
     struct LayerState {
         int dev = 0;
         float* projection = nullptr; // [640, 6656] FP32
+        std::int8_t* packed = nullptr;
+        float* scales = nullptr;
+        qsa::Calibration calibration{};
         float* norms = nullptr;      // [256] FP32
         float* keys = nullptr;       // [cap_pages, 128] FP32
         float* scores = nullptr;     // [cap_pages] FP32
         strata::muse_glimmer::MuseCone* cone = nullptr;
+        qsa::Control* ctrl = nullptr;
+        qsa::Bound* bounds = nullptr;
         size_t cap_pages = 0;
     };
 
     struct DevScratch {
         float* projected = nullptr;   // [max_t, 640]
-        float* proj_k128 = nullptr;   // [max_t, 128]
         uint64_t* ranks = nullptr;    // [mask_cap]
         uint8_t* page_mask = nullptr; // [mask_cap]
+        int* ordered = nullptr; // number dropped, then 512 selected absolute page IDs
         size_t max_t = 0;
         size_t mask_cap = 0;
     };
@@ -192,32 +188,44 @@ struct GlimmerQsaIndexer {
     std::unordered_map<int, LayerState> layers;
     DevScratch scratch[2];
     bool loaded = false;
+    bool guarded = false;
     bool lightcone_enabled = true;
+    bool stats_enabled = false;
+    int limit = 0;
+    static bool lightcone() {
+        const char* gate = std::getenv("STRATA_HP_LIGHTCONE");
+        return !gate || gate[0] != '0';
+    }
 
     bool valid() const noexcept { return loaded && !layers.empty(); }
 
     void free_all() {
+        report();
         for (auto& kv : layers) {
             auto& st = kv.second;
             (void)cudaSetDevice(st.dev);
+            if (st.ctrl) cudaFree(st.ctrl);
+            if (st.bounds) cudaFree(st.bounds);
             if (st.projection) cudaFree(st.projection);
             if (st.norms) cudaFree(st.norms);
+            if (st.packed) cudaFree(st.packed);
+            if (st.scales) cudaFree(st.scales);
             if (st.keys) cudaFree(st.keys);
             if (st.scores) cudaFree(st.scores);
             if (st.cone) cudaFree(st.cone);
         }
         layers.clear();
         for (int d = 0; d < 2; ++d) {
-            if (scratch[d].projected || scratch[d].proj_k128 || scratch[d].ranks || scratch[d].page_mask) {
+            if (scratch[d].ordered || scratch[d].projected || scratch[d].ranks || scratch[d].page_mask) {
                 (void)cudaSetDevice(d);
+                if (scratch[d].ordered) cudaFree(scratch[d].ordered);
                 if (scratch[d].projected) cudaFree(scratch[d].projected);
-                if (scratch[d].proj_k128) cudaFree(scratch[d].proj_k128);
                 if (scratch[d].ranks) cudaFree(scratch[d].ranks);
                 if (scratch[d].page_mask) cudaFree(scratch[d].page_mask);
                 scratch[d] = DevScratch{};
             }
         }
-        loaded = false;
+        loaded = guarded = false;
     }
 
     ~GlimmerQsaIndexer() { free_all(); }
@@ -233,6 +241,74 @@ struct GlimmerQsaIndexer {
         }
     }
 
+    static void checked(cudaError_t rc) {
+        if (rc != cudaSuccess) throw std::runtime_error(std::string("Muse QSA: ") + cudaGetErrorString(rc));
+    }
+
+    template<class T>
+    static void upload(T*& dst, const T* data, std::size_t n) {
+        checked(cudaMalloc(&dst, n * sizeof(T)));
+        checked(cudaMemcpy(dst, data, n * sizeof(T), cudaMemcpyHostToDevice));
+    }
+
+    static bool is_guarded_file(const std::string& path) {
+        std::ifstream f(path, std::ios::binary | std::ios::ate);
+        if (!f) throw std::runtime_error("cannot open Muse QSA index");
+        const std::streamoff bytes = f.tellg();
+        char magic[8]{};
+        f.seekg(0);
+        qsa::read_data(f, magic, sizeof(magic));
+        if (!std::memcmp(magic, "SFQSA002", sizeof(magic))) {
+            f.seekg(0);
+            qsa::validate_header(f, bytes);
+            return true;
+        }
+        if (std::memcmp(magic, "MGQSA001", sizeof(magic)) != 0 ||
+            bytes != 8 + 13 * (640 * 6656 + 256) * 2)
+            throw std::runtime_error("unrecognized Muse QSA index or invalid length");
+        return false;
+    }
+
+    void load_guarded(const std::string& path, int split_layer, int num_gpus, int max_ctx, int chunk) {
+        free_all();
+        if (max_ctx < 1 || chunk < 1 || num_gpus < 1 || num_gpus > 2)
+            throw std::invalid_argument("invalid SFQSA002 allocation geometry");
+        limit = max_ctx;
+        lightcone_enabled = lightcone();
+        const char* stats = std::getenv("STRATA_MUSE_QSA_STATS");
+        stats_enabled = stats && std::strcmp(stats, "1") == 0;
+        std::ifstream f(path, std::ios::binary | std::ios::ate);
+        if (!f) throw std::runtime_error("cannot open Muse QSA index");
+        const std::streamoff bytes = f.tellg();
+        f.seekg(0);
+        qsa::validate_header(f, bytes);
+        qsa::Layer row;
+        for (int i = 0; i < qsa::globals; ++i) {
+            row.read(f);
+            const int layer = 4 * i + 3;
+            auto& st = layers[layer];
+            st.dev = (num_gpus == 2 && layer >= split_layer) ? 1 : 0;
+            checked(cudaSetDevice(st.dev));
+            upload(st.packed, row.weights.data(), row.weights.size());
+            upload(st.scales, row.scales.data(), row.scales.size());
+            upload(st.norms, row.norm_delta.data(), row.norm_delta.size());
+            st.calibration = row.calibration;
+            // No allocator or host synchronization inside a TP2 rendezvous
+            // or captured graph. All addresses are stable through max_ctx.
+            extend(st.ctrl, 0, 1, nullptr);
+            ensure_layer_cap(st, limit - 1, nullptr);
+            ensure_scratch(st.dev, chunk, static_cast<size_t>(limit / 4) + 2, nullptr);
+            auto& ordered = scratch[st.dev].ordered;
+            if (!ordered) extend(ordered, 0, 1 + qsa::far_budget, nullptr);
+            checked(cudaStreamSynchronize(nullptr));
+        }
+        if (f.peek() != std::char_traits<char>::eof()) throw std::runtime_error("trailing Muse QSA data");
+        guarded = true;
+        loaded = true;
+        std::fprintf(stderr, "[glimmer] SFQSA002 global layers=13 sink=16 recent=2048 far_pages=512 "
+                             "min_score_mass=0.88 lightcone=%d dense_prefill, no speculation or prefix reuse\n", int(lightcone_enabled));
+    }
+
     bool load(const std::string& path, int n_layers, int n_embd, int split_layer, int num_gpus) {
         free_all();
         if (path.empty() || path == "off") return false;
@@ -245,8 +321,7 @@ struct GlimmerQsaIndexer {
             !f.seekg(0).read(magic, 8) || std::memcmp(magic, "MGQSA001", 8) != 0) {
             throw std::runtime_error("[glimmer] invalid Muse QSA sidecar or incompatible geometry: " + path);
         }
-        const char* lc_gate = std::getenv("STRATA_HP_LIGHTCONE");
-        lightcone_enabled = (!lc_gate || *lc_gate != '0');
+        lightcone_enabled = lightcone();
 
         std::vector<uint16_t> raw(stride);
         std::vector<float> decoded(stride);
@@ -260,22 +335,13 @@ struct GlimmerQsaIndexer {
                 std::memcpy(&decoded[i], &bits, sizeof(float));
             }
             const int dev = (num_gpus > 1 && l >= split_layer) ? 1 : 0;
-            if (cudaSetDevice(dev) != cudaSuccess) return false;
-            LayerState st;
+            checked(cudaSetDevice(dev));
+            auto& st = layers[l];
             st.dev = dev;
-            if (cudaMalloc(&st.projection, weights * sizeof(float)) != cudaSuccess ||
-                cudaMalloc(&st.norms, 256u * sizeof(float)) != cudaSuccess) {
-                free_all();
-                throw std::runtime_error("[glimmer] OOM allocating QSA projection on GPU " + std::to_string(dev));
-            }
-            cudaMemcpy(st.projection, decoded.data(), weights * sizeof(float), cudaMemcpyHostToDevice);
-            cudaMemcpy(st.norms, decoded.data() + weights, 256u * sizeof(float), cudaMemcpyHostToDevice);
-            if (lightcone_enabled) {
-                if (cudaMalloc(&st.cone, sizeof(strata::muse_glimmer::MuseCone)) == cudaSuccess) {
-                    cudaMemset(st.cone, 0, sizeof(strata::muse_glimmer::MuseCone));
-                }
-            }
-            layers.emplace(l, st);
+            upload(st.projection, decoded.data(), weights);
+            upload(st.norms, decoded.data() + weights, 256u);
+            if (lightcone_enabled) extend(st.cone, 0, 1, nullptr);
+            checked(cudaStreamSynchronize(nullptr));
         }
         loaded = true;
         std::fprintf(stderr, "[glimmer] QSA Indexer loaded: %s (%zu global layers, 512 pages x 4 tok, lightcone=%d)\n",
@@ -283,84 +349,116 @@ struct GlimmerQsaIndexer {
         return true;
     }
 
-    void ensure_layer_cap(LayerState& st, int pos_end) {
-        const size_t want = static_cast<size_t>(pos_end / 4) + 2u;
+    template<class T>
+    static void extend(T*& old, size_t used, size_t size, cudaStream_t stream) {
+        T* next = nullptr;
+        checked(cudaMalloc(&next, size * sizeof(T)));
+        try {
+            if (used)
+                checked(cudaMemcpyAsync(next, old, used * sizeof(T), cudaMemcpyDeviceToDevice, stream));
+            checked(cudaMemsetAsync(next + used, 0, (size - used) * sizeof(T), stream));
+            // Growth happens before launch or at a page-capacity boundary.
+            // The old allocation must outlive a non-blocking stream's copy.
+            if (old) checked(cudaStreamSynchronize(stream));
+        } catch (...) {
+            cudaFree(next);
+            throw;
+        }
+        T* previous = old;
+        old = next;
+        if (previous) checked(cudaFree(previous));
+    }
+
+    void ensure_layer_cap(LayerState& st, int pos_end, cudaStream_t stream) {
+        const size_t want = static_cast<size_t>(pos_end / qsa::page_tokens) + 2u;
         if (want <= st.cap_pages) return;
-        const size_t next_cap = std::max(want * 2u, static_cast<size_t>(1024));
-        float* next_keys = nullptr;
-        if (cudaMalloc(&next_keys, next_cap * 128u * sizeof(float)) != cudaSuccess)
-            throw std::runtime_error("[glimmer] OOM growing QSA key buffer");
-        cudaMemset(next_keys, 0, next_cap * 128u * sizeof(float));
-        if (st.keys && st.cap_pages > 0) {
-            cudaMemcpy(next_keys, st.keys, st.cap_pages * 128u * sizeof(float), cudaMemcpyDeviceToDevice);
-            cudaFree(st.keys);
-        }
-        st.keys = next_keys;
-        if (st.cone) {
-            float* next_scores = nullptr;
-            if (cudaMalloc(&next_scores, next_cap * sizeof(float)) != cudaSuccess)
-                throw std::runtime_error("[glimmer] OOM growing QSA lightcone score buffer");
-            if (st.scores && st.cap_pages > 0) {
-                cudaMemcpy(next_scores, st.scores, st.cap_pages * sizeof(float), cudaMemcpyDeviceToDevice);
-                cudaFree(st.scores);
-            }
-            st.scores = next_scores;
-        }
+        const size_t next_cap = st.ctrl ? want : std::max(want * 2u, static_cast<size_t>(1024));
+        extend(st.keys, st.cap_pages * qsa::dim, next_cap * qsa::dim, stream);
+        if (st.cone) extend(st.scores, st.cap_pages, next_cap, stream);
+        if (st.ctrl && lightcone_enabled) extend(st.bounds, st.cap_pages, next_cap, stream);
         st.cap_pages = next_cap;
     }
 
-    void ensure_scratch(int dev, size_t T, size_t need_pages) {
+    void ensure_scratch(int dev, size_t T, size_t need_pages, cudaStream_t stream) {
         auto& sc = scratch[dev];
         if (T > sc.max_t) {
             const size_t nt = std::max(T, static_cast<size_t>(64));
-            if (sc.projected) cudaFree(sc.projected);
-            if (sc.proj_k128) cudaFree(sc.proj_k128);
-            if (cudaMalloc(&sc.projected, nt * 640u * sizeof(float)) != cudaSuccess ||
-                cudaMalloc(&sc.proj_k128, nt * 128u * sizeof(float)) != cudaSuccess)
-                throw std::runtime_error("[glimmer] OOM allocating QSA scratch");
+            extend(sc.projected, 0, nt * qsa::rows, stream);
             sc.max_t = nt;
         }
         if (need_pages > sc.mask_cap) {
             const size_t nm = std::max(need_pages * 2u, static_cast<size_t>(1024));
-            if (sc.ranks) cudaFree(sc.ranks);
-            if (sc.page_mask) cudaFree(sc.page_mask);
-            if (cudaMalloc(&sc.ranks, nm * sizeof(uint64_t)) != cudaSuccess ||
-                cudaMalloc(&sc.page_mask, nm * sizeof(uint8_t)) != cudaSuccess)
-                throw std::runtime_error("[glimmer] OOM allocating QSA mask scratch");
+            extend(sc.ranks, 0, nm, stream);
+            extend(sc.page_mask, 0, nm, stream);
             sc.mask_cap = nm;
         }
     }
 
+    void report() const noexcept {
+        if (!guarded || !stats_enabled) return;
+        for (const auto& [layer, st] : layers) {
+            qsa::Counters c{};
+            if (!st.ctrl || cudaSetDevice(st.dev) != cudaSuccess ||
+                cudaDeviceSynchronize() != cudaSuccess ||
+                cudaMemcpy(&c, &st.ctrl->totals, sizeof(c), cudaMemcpyDeviceToHost) != cudaSuccess) {
+                std::fprintf(stderr, "[glimmer] QSA metrics unavailable for layer %d\n", layer);
+                continue;
+            }
+            std::fprintf(stderr, "[glimmer] QSA layer=%d gpu=%d decisions=%llu sparse=%llu invalid=%llu "
+                         "weak=%llu tied=%llu omitted_pages=%llu cone_skips=%llu\n", layer, st.dev,
+                         c.decisions, c.sparse, c.invalid, c.weak, c.tied, c.omitted, c.skipped);
+        }
+    }
+
     // Update QSA page keys for [pos0, pos0 + T) on a global layer.
-    // Returns non-null page_mask when T == 1 and completed pages > 512 (pos >= 2051).
+    // Legacy selection returns a mask. SFQSA uses an ordered GPU page list
+    // with the native Tensor Core reducer and returns nullptr.
     const uint8_t* update_and_select(int layer, const float* x_norm, int pos0, int T,
-                                     float rms_eps, cudaStream_t stream) {
+                                     float rms_eps, const int* cursor, cudaStream_t stream) {
         auto it = layers.find(layer);
         if (it == layers.end() || T <= 0 || pos0 < 0) return nullptr;
         auto& st = it->second;
         const int pos_end = pos0 + T - 1;
-        ensure_layer_cap(st, pos_end);
+        if (st.ctrl && (!cursor || pos_end >= limit || size_t(T) > scratch[st.dev].max_t))
+            throw std::runtime_error("SFQSA002 request outside reserved history");
+        ensure_layer_cap(st, pos_end, stream);
         const int pages = (pos_end + 1) / 4;
-        ensure_scratch(st.dev, static_cast<size_t>(T), static_cast<size_t>(pages + 2));
+        ensure_scratch(st.dev, static_cast<size_t>(T), static_cast<size_t>(pages + 2), stream);
         auto& sc = scratch[st.dev];
 
-        k_glimmer_qsa_proj<<<dim3(640u, static_cast<unsigned>(T)), 256, 0, stream>>>(
-            st.projection, x_norm, sc.projected, 640, 6656, T);
-
+        // Panel attention is dense. Project only the K slice needed by future
+        // queries, avoiding 512 unused rows and a separate extraction kernel.
+        const int first = T > 1 ? qsa::queries : 0;
+        const int count = qsa::rows - first;
+        if (st.packed) {
+            qsa::project_i8(st.packed + first * qsa::hidden, st.scales + first, x_norm,
+                            sc.projected, count, T, stream, T == 1 ? cursor : nullptr);
+        } else {
+            k_glimmer_qsa_proj<<<dim3(count, static_cast<unsigned>(T)), 256, 0, stream>>>(
+                st.projection + first * qsa::hidden, x_norm, sc.projected, count, qsa::hidden, T);
+            checked(cudaGetLastError());
+        }
         if (T > 1) {
-            const int total_k = T * 128;
-            k_glimmer_qsa_extract_k<<<(total_k + 255) / 256, 256, 0, stream>>>(sc.projected, sc.proj_k128, T);
-            const int p0 = pos0 / 4;
-            const int p1 = pos_end / 4;
-            const int n_pages = p1 - p0 + 1;
+            if (st.ctrl && pos0 == 0)
+                checked(cudaMemsetAsync(&st.ctrl->prior_end, 0, sizeof(int), stream));
+            const int n_pages = pos_end / 4 - pos0 / 4 + 1;
             strata::muse_glimmer::muse_index_append_keys<<<static_cast<unsigned>(n_pages), 128, 0, stream>>>(
-                sc.proj_k128, st.keys, st.norms, pos0, T, rms_eps, nullptr, nullptr);
+                sc.projected, st.keys, st.norms, pos0, T, rms_eps, nullptr, nullptr);
+            checked(cudaGetLastError());
             return nullptr;
         }
 
         // T == 1 decode step
         strata::muse_glimmer::muse_index_update<<<1, 5, 0, stream>>>(
-            sc.projected, st.keys, st.norms, pos0, rms_eps);
+            sc.projected, st.keys, st.norms, pos0, rms_eps, cursor, guarded ? qsa::first_position : 2051);
+        checked(cudaGetLastError());
+        if (guarded) {
+            const auto capacity = qsa::window(limit);
+            if (capacity.needs_selection())
+                qsa::select(sc.projected, st.keys, st.calibration, capacity, sc.ranks, sc.page_mask, stream,
+                            st.ctrl, st.bounds, sc.ordered, cursor);
+            return nullptr;
+        }
         if (pages <= 512) return nullptr;
 
         if (st.cone) {

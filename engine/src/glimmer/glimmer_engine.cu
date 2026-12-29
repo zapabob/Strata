@@ -1510,7 +1510,6 @@ struct GlimmerEngine::Impl {
     // Hakua DSV4.1-1214 mHC-Q8 Engram corrector & QSA Sparse Attention Indexer (opt-in)
     strata::muse_glimmer::mhc_engram::MhcEngramCorrector engram_corr_;
     GlimmerQsaIndexer qsa_indexer_;
-    int solo_pos0_host_ = 0;
     int max_k = 0;
     int max_logit_rows = kMaxDraft;
 
@@ -1860,6 +1859,13 @@ struct GlimmerEngine::Impl {
           prof_ops(opts.profile_ops || flags.profile_ops),
           prof_rounds(opts.profile_rounds || flags.profile) {
 
+        const char* qsa_env = std::getenv("STRATA_MUSE_QSA_INDEX");
+        std::string qsa_path = opts.qsa_index.empty() && qsa_env ? qsa_env : opts.qsa_index;
+        if (qsa_path == "auto") {
+            const auto sidecar = std::filesystem::path(opts.target_gguf).parent_path() / "muse.qsa";
+            qsa_path = std::filesystem::is_regular_file(sidecar) ? sidecar.string() : std::string();
+        }
+        const bool qsa_requested = !qsa_path.empty() && qsa_path != "off";
         resident = !opts.resident_kv.empty();
         if (resident) {
 #ifndef STRATA_RESIDENT_CUDA
@@ -1872,12 +1878,14 @@ struct GlimmerEngine::Impl {
                 opts.suffix_mode > 0 || (opts.glimmer_lookahead != "auto" && opts.glimmer_lookahead != "off"))
                 throw std::invalid_argument("resident KV requires one slot, 2048..262144 context, prefill <=128, "
                                             "auto/fp16 global KV, no suffix, drafter, elastic or disk spill");
-            const char* env_index = std::getenv("STRATA_MUSE_QSA_INDEX");
-            const std::string index = opts.qsa_index.empty() && env_index ? env_index : opts.qsa_index;
-            if (!index.empty() && index != "off")
+            if (qsa_requested)
                 throw std::invalid_argument("disable the QSA sidecar before selecting resident KV");
 #endif
         }
+        const bool guarded_qsa = qsa_requested && GlimmerQsaIndexer::is_guarded_file(qsa_path);
+        if (guarded_qsa && (opts.parallel_slots != 1 || !opts.draft_gguf.empty() || opts.suffix_mode > 0 ||
+                            (opts.glimmer_lookahead != "auto" && opts.glimmer_lookahead != "off")))
+            throw std::invalid_argument("SFQSA002 needs one slot and no drafter, suffix or lookahead");
         const auto ec_value = [&](const std::string& supplied, const char* key) {
             if (opts.engram_dtype == "off") return std::string();
             const char* e = std::getenv(key);
@@ -2042,6 +2050,8 @@ struct GlimmerEngine::Impl {
             global_kv_mode = planner_fmt_to_kv_mode(plan.global_kv_format);
         }
         if (resident) global_kv_mode = KvMode::Fp16;
+        if (guarded_qsa && global_kv_mode != KvMode::Fp16 && global_kv_mode != KvMode::Q8_0)
+            throw std::invalid_argument("SFQSA002 requires fp16 or q8_0 global KV");
         global_kv_fmt = kv_mode_to_kernel_fmt(global_kv_mode);
 
         if (opts.swa_kv_mode != KvMode::Auto) {
@@ -2088,9 +2098,11 @@ struct GlimmerEngine::Impl {
             use_suffix = enable;
             flags.suffix_prewarm = flags.muse_lookahead = opts.glimmer_lookahead == "muse";
         }
-        if (resident) {
+        if (resident || guarded_qsa) {
             use_suffix = false;
             flags.suffix_prewarm = flags.muse_lookahead = false;
+        }
+        if (resident) {
             std::fprintf(stderr,"[glimmer] resident-kv=%s experimental, global layers only, no graph, TP2, pseudo-P2P or speculation\n",
                          opts.resident_kv.c_str());
         }
@@ -2216,6 +2228,14 @@ struct GlimmerEngine::Impl {
             static_cast<int>(model.layers.size()) != cfg.n_layers ||
             static_cast<int>(cfg.sw_pattern.size()) != cfg.n_layers) {
             throw std::runtime_error("strata-glimmer invalid target layer count/pattern");
+        }
+        if (guarded_qsa) {
+            if (cfg.n_embd != qsa::hidden || cfg.n_layers != kGlimmerLayers || cfg.n_head != 32 ||
+                cfg.n_kv != 2 || cfg.head_dim != qsa::dim || model.df_cfg.enabled)
+                throw std::runtime_error("SFQSA002 expects Muse 1.5 30B and a non-speculative forward");
+            for (int i = 0; i < cfg.n_layers; ++i)
+                if ((cfg.sw_pattern[i] == 0) != (i % 4 == 3))
+                    throw std::runtime_error("SFQSA002 requires a global layer every fourth layer");
         }
         if (resident && (cfg.head_dim != 128 || cfg.n_head != 32 || cfg.n_kv != 2 ||
                          cfg.n_layers != kGlimmerLayers || cfg.sliding_window <= 0 ||
@@ -3066,17 +3086,14 @@ struct GlimmerEngine::Impl {
                 std::fprintf(stderr, "[glimmer] DSV4.1-1214 mHC-Q8 Engram loaded on GPU %d: %s (rank=%d temp_scale=%.4f)\n",
                              td, ec_path.c_str(), engram_corr_.rank, engram_corr_.temp_scale);
             }
-            const char* qsa_env = std::getenv("STRATA_MUSE_QSA_INDEX");
-            std::string qsa_path = !opts.qsa_index.empty()
-                                       ? opts.qsa_index
-                                       : ((qsa_env && *qsa_env) ? std::string(qsa_env) : std::string());
-            if (qsa_path == "auto") {
-                const auto sidecar = std::filesystem::path(opts.target_gguf).parent_path() / "muse.qsa";
-                qsa_path = std::filesystem::is_regular_file(sidecar) ? sidecar.string() : std::string();
-            }
-            if (!qsa_path.empty() && qsa_path != "off") {
+            if (guarded_qsa) {
+                for (int d = 0; d < model.num_gpus; ++d) {
+                    if (!use_kv_split || !ws[d].kv_part_o || !fatc::available(ws[d].sm_major, ws[d].sm_minor))
+                        throw std::runtime_error("SFQSA002 requires Tensor Core split attention on every active GPU");
+                }
+                qsa_indexer_.load_guarded(qsa_path, model.split_layer, model.num_gpus, max_ctx, kMaxChunk);
+            } else if (qsa_requested)
                 qsa_indexer_.load(qsa_path, cfg.n_layers, cfg.n_embd, model.split_layer, model.num_gpus);
-            }
         }
 
         // 11. Populate EngineRuntimeInfo diagnostic summary.
@@ -3100,6 +3117,7 @@ struct GlimmerEngine::Impl {
         rt_info.engram_hf = engram_corr_.valid() && hf;
         rt_info.engram_ranked = engram_corr_.has_ranked_map();
         rt_info.qsa_index_active = qsa_indexer_.valid();
+        rt_info.qsa_guarded = qsa_indexer_.guarded;
         rt_info.host_ffn_bytes = host_ffn_bytes;
         for (int d = 0; d < model.num_gpus; ++d) {
             rt_info.vram_bytes[d] = model.vram_bytes[d] + ws[d].alloc_bytes;
@@ -5507,8 +5525,8 @@ struct GlimmerEngine::Impl {
         }
 #endif
         // 2. Attention compute (QSA Sparse Indexer if active on global layer, else FA2 TC / Split-K).
-        if (qsa_indexer_.valid() && sw_win == 0) {
-            const uint8_t* qsa_mask = qsa_indexer_.update_and_select(l, w.x_norm, solo_pos0_host_, T, cfg.rms_eps, w.stream);
+        if (qsa_indexer_.valid() && !use_rope) {
+            const uint8_t* qsa_mask = qsa_indexer_.update_and_select(l, w.x_norm, cur_pos0, T, cfg.rms_eps, w.d_pos, w.stream);
             if (qsa_mask != nullptr && T == 1 && cfg.head_dim == 128) {
                 if (lkv == KvMode::Fp16) {
                     k_glimmer_qsa_gqa_decode_fp16<<<static_cast<unsigned>(cfg.n_head), 32, 0, w.stream>>>(
@@ -5523,6 +5541,10 @@ struct GlimmerEngine::Impl {
                 }
             }
         }
+        // No KV repacking or host readback. Only a single causal global row
+        // may translate compressed logical offsets into selected pages.
+        const int* ordered = (qsa_indexer_.guarded && !use_rope && T == 1)
+                           ? qsa_indexer_.scratch[w.dev].ordered : nullptr;
         const bool gqa16_std = (cfg.n_head == 32 && cfg.n_kv == 2 && cfg.head_dim == 128);
         const bool do_split = use_kv_split && w.kv_part_o != nullptr && T >= 1 && T <= kMaxDraft && gqa16_std;
         const int bw_big_t1_splits = (w.sm_major >= 12 && w.sm_count >= 128 &&
@@ -5611,7 +5633,7 @@ struct GlimmerEngine::Impl {
                     static_cast<int>(lfmt), w.q, ck_ptr, cv_ptr,
                     w.kv_part_o, w.kv_part_m, w.kv_part_l, w.d_pos,
                     T, cfg.n_head, cfg.n_kv, cfg.head_dim,
-                    sw_win, kv_cap, true, attn_scale, splits, w.sm_major, w.stream)) {
+                    sw_win, kv_cap, true, attn_scale, splits, w.sm_major, w.stream, 0, ordered)) {
                 if (splits > 64) {
                     fatc::launch_gqa_split_reduce_wide(
                         w.kv_part_o, w.kv_part_m, w.kv_part_l, w.attn_out,
@@ -5625,6 +5647,7 @@ struct GlimmerEngine::Impl {
             }
         }
 
+        if (ordered) throw std::runtime_error("unsupported indexed Muse attention layout");
         switch (lkv) {
             case KvMode::Q8_0: {
                 if (w.sm_major >= 8 && T > 16 && gqa16_std) {
@@ -6206,6 +6229,9 @@ struct GlimmerEngine::Impl {
                     project(w, lw.wk, w.x_norm, w.k, T, reuse_in_q8);
                     project(w, lw.wv, w.x_norm, w.v, T, true);
                 }
+                // The final layer still owns index keys on logit-free chunks.
+                if (qsa_indexer_.valid() && !use_rope)
+                    qsa_indexer_.update_and_select(l, w.x_norm, cur_pos0, T, cfg.rms_eps, w.d_pos, w.stream);
                 write_solo_kv_only(w, l, lw, T, use_rope, kv_cap, lkv, lfmt, kv_stacked);
                 break;
             }
@@ -6713,7 +6739,6 @@ struct GlimmerEngine::Impl {
             h_emb_busy_dev = 0;
         }
         note_target_kv_write(pos0, T);
-        solo_pos0_host_ = pos0;
         if (engram_corr_.valid()) {
             engram_corr_.record_tokens(static_cast<int64_t>(pos0), token_ids, T);
             if (logit_mode != LogitMode::None) {
@@ -6737,7 +6762,8 @@ struct GlimmerEngine::Impl {
         // Per-width CUDA Graphs for W in {1, 2, 4, 8, 16, 32, 64} (1-GPU monolithic or 2-GPU per-device split).
         const int gidx = width_to_graph_idx(T);
         if (solo_route.graphs && !prof_ops_active && !has_cpu_ffn && gidx >= 0 &&
-            !engram_corr_.valid() && !qsa_indexer_.valid()) {
+            !engram_corr_.valid() &&
+            (!qsa_indexer_.valid() || (qsa_indexer_.guarded && T == 1))) {
             const bool is_greedy_mode =
                 (T == 1 && logit_mode == LogitMode::LastGreedyArgmax) ||
                 (T > 1  && logit_mode == LogitMode::AllGreedyArgmax);
@@ -8832,7 +8858,7 @@ int GlimmerEngine::match_cached_prefix(const std::vector<int32_t>& expanded_ids,
                                        const std::function<int(int)>& clamp_fn) const {
     // A prefix divergence would need to restore both sparse selection and
     // sliding history. Recompute from zero instead of using a stale prefix.
-    if (impl_->resident) return 0;
+    if (impl_->resident || impl_->qsa_indexer_.guarded) return 0;
     if (impl_->paged_batch_active && impl_->batch_active_count_impl() > 0) return 0;
     int matched = match_target_prefix_ids(
         impl_->cached_prompt, expanded_ids,

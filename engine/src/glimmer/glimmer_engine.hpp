@@ -134,6 +134,7 @@ struct EngineRuntimeInfo {
     bool engram_hf = false;
     bool engram_ranked = false;
     bool qsa_index_active = false;
+    bool qsa_guarded = false;
     size_t vram_bytes[2] = {0, 0};
     size_t host_ffn_bytes = 0;
 };

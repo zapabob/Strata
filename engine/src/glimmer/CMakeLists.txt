@@ -428,6 +428,7 @@ else()
   set(_glimmer_gpu_srcs
     glimmer_engine.cu
     glimmer_pseudo_p2p.cu
+    glimmer_qsa_guard.cu
     nc_kquant_kernels.cu
     glimmer_vision_cuda.cu
     ${_glimmer_volta_srcs}
@@ -539,6 +540,18 @@ if(STRATA_BUILD_TESTS)
 endif()
 
 if(STRATA_BUILD_TESTS AND NOT STRATA_ENABLE_HIP)
+  add_executable(glimmer_qsa_guard_tests tests/glimmer_qsa_guard_test.cu glimmer_qsa_guard.cu)
+  target_include_directories(glimmer_qsa_guard_tests PRIVATE ${_glimmer_includes})
+  target_compile_options(glimmer_qsa_guard_tests PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr>)
+  target_link_libraries(glimmer_qsa_guard_tests PRIVATE CUDA::cudart)
+  set_target_properties(glimmer_qsa_guard_tests PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}" CUDA_STANDARD 20 CUDA_STANDARD_REQUIRED ON)
+  if(MSVC)
+    set_target_properties(glimmer_qsa_guard_tests PROPERTIES CUDA_RUNTIME_LIBRARY Shared)
+  endif()
+  add_test(NAME glimmer_qsa_guard_tests COMMAND glimmer_qsa_guard_tests)
+  set_tests_properties(glimmer_qsa_guard_tests PROPERTIES SKIP_RETURN_CODE 77)
+
   add_executable(glimmer_unit_tests
     tests/glimmer_unit_tests.cu
     glimmer_vision.cpp

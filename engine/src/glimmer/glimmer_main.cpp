@@ -345,7 +345,7 @@ int run_serve_line_proto(GlimmerEngine& engine, int capacity, int gpus) {
     std::vector<ServeBatchSlot> slots(static_cast<size_t>(n_slots));
 
     std::printf("INFO engine=%s arch=muse-glimmer backend=cuda gpus=%d vocab=%d batch_slots=%d "
-                "kv_global=%s kv_swa=%s mtp=%d images=%d prefix_cache=%d glimmer_lookahead=%s suffix_prewarm=%d engram_corr=%d engram_hf=%d q4d4_ranked=%d\n",
+                "kv_global=%s kv_swa=%s mtp=%d images=%d prefix_cache=%d glimmer_lookahead=%s suffix_prewarm=%d engram_corr=%d engram_hf=%d q4d4_ranked=%d qsa_index=%d qsa_guarded=%d\n",
                 kStrataGlimmerVersion,
                 gpus,
                 cfg.vocab_size,
@@ -354,9 +354,10 @@ int run_serve_line_proto(GlimmerEngine& engine, int capacity, int gpus) {
                 ri.swa_kv_name.empty() ? "auto" : ri.swa_kv_name.c_str(),
                 ri.dflash_loaded ? 1 : 0,
                 engine.has_mmproj() ? 1 : 0,
-                ri.global_kv_name.rfind("resident-", 0) == 0 ? 0 : 1,
+                (ri.qsa_guarded || ri.global_kv_name.rfind("resident-", 0) == 0) ? 0 : 1,
                 !ri.suffix_enabled ? "off" : ri.muse_lookahead ? "muse" : "standard",
-                ri.suffix_prewarm ? 1 : 0, ri.engram_corr_active ? 1 : 0, ri.engram_hf ? 1 : 0, ri.engram_ranked ? 1 : 0);
+                ri.suffix_prewarm ? 1 : 0, ri.engram_corr_active ? 1 : 0, ri.engram_hf ? 1 : 0, ri.engram_ranked ? 1 : 0,
+                ri.qsa_index_active ? 1 : 0, ri.qsa_guarded ? 1 : 0);
     std::printf("READY %d stop\n", capacity);
     std::fflush(stdout);
 
@@ -1543,6 +1544,7 @@ void print_usage() {
               << "                 [--glimmer-lookahead auto|standard|muse|off]\n"
               << "                 [--draft-k 4|7|8|15] [--prefill-fp8 auto|0|1]\n"
               << "                 [--vision-mode auto|cpu|gpu] [--mmproj-ram 0|1]\n"
+              << "                 SFQSA002 uses guarded sparse decode with fp16 or q8_0 KV and no draft\n"
               << "                 [--engram-dtype off|q8|hf-q8] [--engram-corr FILE] [--dsv41-shard3 FILE] [--q4d4-map FILE] [--qsa-index FILE|auto|off]\n"
               << "                 [--kv-spill-dir DIR] [--fast-exp2] [--no-tc16]\n"
               << "                 [--profile-ops] [--profile]\n"
@@ -1627,7 +1629,9 @@ int main(int argc, char** argv) {
                     std::cerr << "Muse-Glimmer supports --engram-dtype off|q8|hf-q8\n";
                     return 2;
                 }
-            } else if (a == "--qsa-index" && i + 1 < argc) {
+            } else if (a == "--qsa-index") {
+                if (!opts.qsa_index.empty() || i+1 >= argc || !argv[i+1][0] || std::string(argv[i+1]).rfind("--", 0) == 0)
+                    throw std::invalid_argument("--qsa-index expects one MGQSA001 or SFQSA002 file, auto or off");
                 opts.qsa_index = argv[++i];
             } else if (a == "--gpus" && i + 1 < argc) {
                 opts.gpus = std::stoi(argv[++i]);

@@ -58,7 +58,10 @@ static __global__ void muse_cone_prepare(MuseCone* c, const float* q, const floa
 
 // One thread per head keeps the accumulation order of MuseIndex::normalize.
 // Page j doubles as the running sum until token 4j+3 closes the page.
-static __global__ void muse_index_update(float* qk, float* keys, const float* norms, int pos, float eps) {
+static __global__ void muse_index_update(float* qk, float* keys, const float* norms, int pos, float eps,
+                                         const int* cursor = nullptr, int first_query = 2051) {
+    // A captured single-token step must use its replay position.
+    if (cursor) pos = *cursor;
     const int h = threadIdx.x;
     float* x = h == 4 ? keys + (pos / 4) * 128 : qk + h * 128;
     if (h == 4) {
@@ -67,7 +70,7 @@ static __global__ void muse_index_update(float* qk, float* keys, const float* no
         if (pos % 4 != 3) return;
         pos -= 3;
         norms += 128;
-    } else if (pos < 2051) return;
+    } else if (pos < first_query) return;
     float sq = 0;
     for (int d = 0; d < 128; ++d) sq = __fadd_rn(sq, __fmul_rn(x[d], x[d]));
     const float scale = 1.f / sqrtf(sq / 128.f + eps);
@@ -146,7 +149,12 @@ static __global__ void muse_index_scores(const float* q, const float* keys, uint
 }
 
 // Find the 512th largest unique rank, four bits at a time.
-static __global__ void muse_index_mask(const uint64_t* ranks, uint8_t* mask, int pages, MuseCone* c=nullptr) {
+static __global__ void muse_index_mask(const uint64_t* ranks, uint8_t* mask, int pages, MuseCone* c=nullptr,
+                                       const int* live_pages=nullptr) {
+    if (live_pages) {
+        pages = *live_pages;
+        if (pages <= 512) return;
+    }
     __shared__ int bins[16], remaining;
     __shared__ uint64_t prefix;
     int t = threadIdx.x;
