@@ -332,11 +332,28 @@ function stageNative(build,component,record,native){
 // two clean compilations with identical embedded device images, in this build.
 export function generatedPtxFailure(failure,file,temp) {
   if(!temp||!isAbsolute(temp))return null;
-  const match=/^ptxas (.+)\/tmpxft_[a-f0-9]{8}_[a-f0-9]{8}-\d+_([\w.-]+)\.compute_(86|120)\.ptx, line [1-9]\d*; fatal[ \t]+: Parsing error near '[^'\n]{1,128}': syntax error\nptxas fatal[ \t]+: Ptx assembly aborted due to errors[ \t]*$/m.exec(failure);
-  if(!match||match[1]!==slash(temp)||match[2]+'.cu.obj'!==basename(file))return null;
-  const rest=failure.replace(match[0],'');
-  if(/(?:^ptxas\b|\bfatal\b|\berror\b(?!s\b)|\bLNK\d+|^FAILED:)/im.test(rest))return null;
-  return match[0];
+  const lines=failure.split('\n');
+  const at=lines.findIndex(line=>line.startsWith('ptxas '));
+  if(at<0)return null;
+  // Single-target TUs lack the .compute_N suffix. Require the exact TU stem,
+  // one temporary, consecutive assembler diagnostics and a matching abort.
+  const stem=basename(file,'.cu.obj');
+  const diagnostic=/^ptxas (.+)\/(tmpxft_[a-f0-9]{8}_[a-f0-9]{8}-\d+_([\w.-]+)\.ptx), line [1-9]\d*; (fatal|error)[ \t]+: (.+)$/;
+  const abort=/^ptxas fatal[ \t]+: Ptx assembly aborted due to errors[ \t]*$/;
+  let end=at,temporary;
+  for(;end<lines.length&&!abort.test(lines[end]);end++){
+    const m=diagnostic.exec(lines[end]);
+    if(!m||m[1]!==slash(temp)||![stem,stem+'.compute_86',stem+'.compute_120'].includes(m[3])||
+       (temporary&&m[2]!==temporary))return null;
+    temporary=m[2];
+    if(m[4]==='fatal'){
+      if(!/^Parsing error near '[^'\n]{1,128}': syntax error$/.test(m[5]))return null;
+    }else if(!/^(?:Unknown modifier|Unknown symbol|Illegal operand type to instruction|Unexpected instruction types specified for) '[^'\n]+'$/.test(m[5]))return null;
+  }
+  if(!temporary||end===lines.length)return null;
+  const rest=[...lines.slice(0,at),...lines.slice(end+1)].join('\n');
+  if(/(?:^ptxas\b|\bfatal\b|\berror\b|\bLNK\d+|^FAILED:)/im.test(rest))return null;
+  return lines.slice(at,end+1).join('\n');
 }
 
 // MSVC timestamps and external symbols can vary. Compare the whole .nv_fatbin

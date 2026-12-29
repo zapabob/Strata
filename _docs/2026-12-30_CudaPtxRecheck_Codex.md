@@ -36,3 +36,20 @@ Reject generic syntax retries and reuse of an old tree. No policy files changed.
 Matching images only cover the specific replayed objects. This cannot establish
 machine stability. Run fresh native builds, check both receipts, test the
 installed executable and compare installation hashes before publication.
+
+## Single-architecture CUDA 13.5 units
+
+The b81f attempt reported an invalid .f30 modifier and instruction type on
+one line of sm120_backend.ptx. The target has no compute suffix. A second
+observed diagnostic pair names an operand type and symbol. The source did
+not contain the reported modifier. Do not assume a cause.
+
+The classifier now checks consecutive diagnostics on one matching temporary,
+including the single-target naming convention. It still requires a completed
+serial probe plus identical image comparison on the independently compiled
+object before qualification. Mixed targets, different temporary IDs, unlisted
+diagnostics, wrong architectures and incomplete aborts are rejected. Existing
+work is not imported. The b81f directory remains available for diagnosis.
+Run node --test app/host/tests/build-hakua-engine.test.mjs and examine the
+candidate's build record before installation. This update changes the
+builder and its tests, leaving the engine tree unchanged.

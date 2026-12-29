@@ -102,6 +102,22 @@ test('the Q4 package has its own component identity and capability flags',()=>{
     assert.throws(()=>checkGeometryManifest({...q4,...change},'q4_lite'));
 });
 
+test('partial-architecture PTX diagnostics all belong to one compiler temporary',()=>{
+  const file='CMakeFiles/k.dir/sm120_backend.cu.obj';
+  const temp=resolveTestFolder('temporary').replaceAll('\\','/');
+  const where='ptxas '+temp+'/tmpxft_00002b6c_00000000-7_sm120_backend.ptx, line 109919; error   : ';
+  const first=where+"Unknown modifier '.f30'\n";
+  const second=where+"Unexpected instruction types specified for 'add'\n";
+  const footer='ptxas fatal   : Ptx assembly aborted due to errors\nninja: build stopped: subcommand failed.\n';
+  const inspect=lines=>crashedCudaObjects('FAILED: '+file+'\n'+lines+footer,'',{temp,files:[]});
+  assert.deepEqual(inspect(first+second),[file]);
+  assert.deepEqual(inspect(where+"Illegal operand type to instruction 'ld'\n"+where+"Unknown symbol 'bad'\n"),[file]);
+  for(const lines of ['',first+second.replace('2b6c','2b6d'),first+second.replace('sm120','sm86'),
+    first+'a.cu(1): error: bad code\n',first.replace('Unknown modifier','Internal error'),
+    first.replace('backend.ptx','backend.compute_75.ptx'),first.replace('tmpxft_','input_')])
+    assert.deepEqual(inspect(lines),[]);
+});
+
 test('a serial recheck request is confined to the right nvcc temporary, object and first failure',()=>{
   const file='CMakeFiles/cuda.dir/qsa_decode_attn.cu.obj';
   const temp=resolveTestFolder('temporary').replaceAll('\\','/');
