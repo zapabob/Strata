@@ -115,6 +115,15 @@ test('retry only unfinished CUDA objects after a recognized compiler crash',()=>
   assert.deepEqual(crashedCudaObjects('FAILED: '+obj+'\n'+symbols+tail,''),[]);
   const fatal='FAILED: '+obj+'\nfoo.fatbin.c(8941): fatal error C1001: compiler failed.\n';
   assert.deepEqual(crashedCudaObjects(fatal+tail,''),[obj]);
+  const hostDeath="nvcc error   : 'cl.exe' died with status 0xC0000005 (ACCESS_VIOLATION)\r\n";
+  const paired=fatal+"(compiler file 'msc1.cpp', line 1589)\n"+hostDeath;
+  assert.deepEqual(crashedCudaObjects(paired+two+tail,''),[obj,second]);
+  const noCrash='FAILED: '+obj+'\n';
+  for(const log of [noCrash+hostDeath, paired+hostDeath, noCrash+hostDeath+fatal.slice(noCrash.length),
+      paired.replace('C1001','C1083'), paired.replace('0xC0000005','0x00000001'),
+      fatal+'[55/56 1s] Another task\n'+hostDeath, fatal+'bad.cu(7): error: invalid operand\n'+hostDeath,
+      paired+'fatal error C1083: missing source\n'])
+    assert.deepEqual(crashedCudaObjects(log+tail,''),[]);
   const gep='FAILED: '+second+'\nGEP is not of right type for indices!\n  %p = getelementptr inbounds half, ptr %q, i32 %s\n halfBroken module found, compilation aborted!\n';
   assert.deepEqual(crashedCudaObjects(gep+tail,''),[second]);
   assert.deepEqual(crashedCudaObjects(gep.replace('getelementptr','other')+tail,''),[]);

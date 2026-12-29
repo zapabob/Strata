@@ -347,7 +347,15 @@ export function crashedCudaObjects(log,history) {
     if(!nvcc.test(failure)&&!msvc.test(failure)&&!gep.test(failure))return [];
     // Stack symbolization after a crash may lack the Windows SDK PDBs.
     // Require the crash signature above and still reject compiler diagnostics.
-    const rest=failure.replace(nvcc,'').replace(msvc,'').replace(
+    // nvcc reports a second line when cl.exe dies while compiling the
+    // generated fatbin. A host crash alone is not a retryable CUDA error.
+    const hostDeath=/^nvcc error[ \t]*:[ \t]*'cl\.exe' died with status 0xC0000005 \(ACCESS_VIOLATION\)[ \t]*$/m;
+    const host=hostDeath.exec(failure);
+    if(host){
+      const before=failure.slice(0,host.index);
+      if(!msvc.test(before)||/^\[\d+\/\d+\b/m.test(before)||nvcc.test(failure))return [];
+    }
+    const rest=(host?failure.replace(hostDeath,''):failure).replace(nvcc,'').replace(msvc,'').replace(
       /^llvm-symbolizer\.exe: error: '[^'\r\n]+\.dll': '[^'\r\n]+\.pdb': no such file or directory$/gim,'');
     if(/(?:\berror\s*(?:[A-Z]+\d+)?\s*:|fatal error|\bLNK\d+|^ninja: error|^FAILED:)/im.test(rest))return [];
     files.push(file);
