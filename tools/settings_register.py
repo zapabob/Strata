@@ -244,8 +244,27 @@ def _num_clean(s: str) -> str:
     return re.sub(r"[fFuUlL]+$", "", s.replace("'", ""))
 
 
+# These paths are also checked for presence before loading the file. A null
+# check on the pointer says nothing about the syntax of the setting's value.
+_PATH_SETTINGS = frozenset({
+    "STRATA_DSV41_ENGRAM_Q8",
+    "STRATA_LOGIT_BIAS_FILE",
+    "STRATA_MUSE_DFLASH2_FILE",
+    "STRATA_MUSE_DSV41_SHARD3",
+    "STRATA_MUSE_ENGRAM_CORR_FILE",
+    "STRATA_MUSE_LOGIT_CORR_FILE",
+    "STRATA_MUSE_Q4D4_MAP",
+})
+
+
 def _analyze(lines, i, name, fn, col):
     """parse kind and code default for one read. i is the 0-based line index, col the column where the call starts."""
+    if name in _PATH_SETTINGS:
+        return "string", None, None
+    # The Windows launch defaults and the direct CUDA gate in hp_control.hpp
+    # describe the same default-on flag through different helper calls.
+    if name == "STRATA_HP_RESIDUAL":
+        return "flag", "on", None
     fn0 = fn.strip().rstrip("(").strip()
     short = fn0.split("::")[-1]
     first = lines[i][col:]

@@ -27,7 +27,8 @@ def _register():
 class SettingsRegister(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.engine = sr.engine_names()
+        cls.reads, _ = sr.scan_engine()
+        cls.engine = set(cls.reads)
         cls.entries = _register()
         cls.registered = {e["name"] for e in cls.entries}
 
@@ -94,12 +95,27 @@ class SettingsRegister(unittest.TestCase):
         self.assertEqual(found["STRATA_KQP_B70_EXACT"]["status"], "opt-in")
 
     def test_green_context_numbers(self):
-        reads, _ = sr.scan_engine()
         for name, default in (("STRATA_GREEN_PREFILL_SMS", "0"), ("STRATA_GREEN_PREFILL_MIN_TOKENS", "512")):
             entry = next(e for e in self.entries if e["name"] == name)
-            self.assertEqual(sr._merge_parse(reads[name]), ("int", None, default))
-            self.assertEqual({site["backend"] for site in reads[name]}, {"cuda"})
+            self.assertEqual(sr._merge_parse(self.reads[name]), ("int", None, default))
+            self.assertEqual({site["backend"] for site in self.reads[name]}, {"cuda"})
             self.assertEqual((entry["parse"], entry["code_default"], entry["backends"]), ("int", default, ["cuda"]))
+
+    def test_hakua_paths_and_residual_switch_keep_their_types(self):
+        paths = (
+            "STRATA_DSV41_ENGRAM_Q8", "STRATA_LOGIT_BIAS_FILE", "STRATA_MUSE_DFLASH2_FILE",
+            "STRATA_MUSE_DSV41_SHARD3", "STRATA_MUSE_ENGRAM_CORR_FILE", "STRATA_MUSE_LOGIT_CORR_FILE",
+            "STRATA_MUSE_Q4D4_MAP",
+        )
+        expected = {name: ("string", None, None) for name in paths}
+        expected["STRATA_HP_RESIDUAL"] = ("flag", "on", None)
+        entries = {e["name"]: e for e in self.entries}
+        for name, contract in expected.items():
+            with self.subTest(name=name):
+                entry = entries[name]
+                self.assertIn(name, self.engine)
+                self.assertEqual(sr._merge_parse(self.reads[name]), contract)
+                self.assertEqual((entry["parse"], entry["default_state"], entry["code_default"]), contract)
 
     def test_scan_sees_the_known_shapes(self):
         # guards the scanner itself: a plain getenv, a helper, and an off-switch
