@@ -399,7 +399,7 @@ def test_owned_tree_cleanup_and_unrelated_sentinel(tmp_path, parent_exit):
                     sys.executable,
                     "-c",
                     launcher,
-                    str(ROOT),
+                    str(ROOT.parent),
                     str(specpath),
                 ],
                 stdout=subprocess.DEVNULL,
@@ -532,7 +532,7 @@ def test_runtime_resource_failures_are_preserved(tmp_path, monkeypatch, failure)
 def test_guard_import_is_cpu_only_and_digest_contract(tmp_path):
     # -S prevents site .pth imports; the guard itself is strictly stdlib.
     code = (
-        f"import sys; sys.path.insert(0,{str(ROOT / 'tools')!r}); "
+        f"import sys; sys.path.insert(0,{str(ROOT.parent / 'tools')!r}); "
         "import native_model_resource_guard as g; "
         "assert 'torch' not in sys.modules; "
         "assert 'iq_pack' not in sys.modules; "

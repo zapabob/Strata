@@ -18,7 +18,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from startup_log_analysis import analyze_startup_logs
-from serve import (dsv41_kind, glm54_kind, hy4_kind, inkling_dialect, inkling_kind,
+from serve import (appendlog, dsv41_kind, glm54_kind, hy4_kind, inkling_dialect, inkling_kind,
                    ling32_kind, muse_kind, nemochonk_kind, universal_kind)
 from strata_control import control_vector, engine_component
 from serve.native_family import NativeAdmission, native_admission_from_env, q36_memory_mode, validate_q36_memory_args
@@ -89,7 +89,7 @@ class StartupLogAnalysisTest(unittest.TestCase):
         module = ast.fix_missing_locations(ast.Module(body=[helper, *checks, fixture_class], type_ignores=[]))
         fake_popen = mock.Mock(return_value=SimpleNamespace(pid=8765))
         namespace = {"os": os, "re": re, "uuid": uuid, "time": time, "Path": Path, "json": json,
-                     "engine_component": engine_component, "control_vector": control_vector,
+                     "engine_component": engine_component, "control_vector": control_vector, "appendlog": appendlog,
                      "glm54_kind": glm54_kind, "universal_kind": universal_kind, "hy4_kind": hy4_kind,
                      "inkling_kind": inkling_kind, "inkling_dialect": inkling_dialect, "ling32_kind": ling32_kind,
                      "nemochonk_kind": nemochonk_kind, "muse_kind": muse_kind, "dsv41_kind": dsv41_kind,
