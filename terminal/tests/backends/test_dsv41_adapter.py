@@ -91,3 +91,23 @@ def test_prepare_creates_clean_staging(tmp_path: Path) -> None:
     )
     assert Path(prepared.pack_manifest_path).exists()
     assert f.read_bytes() == orig_bytes
+
+
+def test_packer_is_local_to_a_bundle_or_uses_a_confirmed_checkout(tmp_path: Path) -> None:
+    from strata_control.backends.dsv41 import _pack_tool
+
+    terminal = tmp_path / "terminal"
+    relative = Path("tools/dsv41/pack_gguf.py")
+    adjacent = tmp_path / relative
+    local = terminal / relative
+    for path in (adjacent, tmp_path / "engine/CMakeLists.txt", tmp_path / "tools/packaging/package_terminal.py"):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    terminal.mkdir()
+    assert _pack_tool(terminal) == adjacent
+    assert _pack_tool(tmp_path / "control") == tmp_path / "control" / relative
+    (terminal / "BUNDLE.json").write_text("{}", encoding="utf-8")
+    assert _pack_tool(terminal) == local
+    local.parent.mkdir(parents=True)
+    local.touch()
+    assert _pack_tool(terminal) == local

@@ -90,6 +90,19 @@ def validate_dsv41(
     )
 
 
+def _pack_tool(root: Path) -> Path:
+    # The packer ships inside Control. Only a source checkout splits terminal/
+    # from tools/. Never search an installed app's parent for executable code.
+    relative = Path("tools/dsv41/pack_gguf.py")
+    local = root / relative
+    if local.is_file() or root.name != "terminal" or (root / "BUNDLE.json").exists():
+        return local
+    repo = root.parent
+    if (repo / "engine/CMakeLists.txt").is_file() and (repo / "tools/packaging/package_terminal.py").is_file():
+        return repo / relative
+    return local
+
+
 def prepare_dsv41(
     bundle: VerifiedBundle,
     request: PrepareRequest,
@@ -104,12 +117,12 @@ def prepare_dsv41(
     
     # Check for pack_gguf tool
     root = Path(__file__).resolve().parents[2]
-    pack_tool = root / "tools" / "dsv41" / "pack_gguf.py"
+    pack_tool = _pack_tool(root)
     
     is_ready = False
     error_msg = None
     
-    if pack_tool.exists() and bundle.verified_files:
+    if pack_tool.is_file() and bundle.verified_files:
         first_shard = Path(bundle.verified_files[0].path)
         model_dir = first_shard.parent
         ds4_txt = request.output_dir / "ds4.txt"
