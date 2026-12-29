@@ -1,6 +1,16 @@
-## Hakua 0.13.7 Windows (release)
+## Hakua 0.20.0 Windows x64
 
-Current upstream documentation reference (app and Terminal 0.2.42, Control 0.1.94, engines 0.1.94). Hakua product, Control and CUDA engine versions come from `VERSION` (currently **0.13.7**).
+Current upstream documentation reference (app and Terminal 0.2.44, Control 0.1.96, engines 0.1.96). The Hakua app, Terminal, Control and CUDA engines use **0.20.0**.
+
+This Windows profile has four unsigned payloads and a SHA-256 receipt.
+Use the [download guide](../README.md) to choose an archive. The
+[release notes](../_docs/RELEASE_NOTES_v0.20.0.md) describe the Muse controls,
+the network implications of remote Engram lookup and the limits of the
+[37-format audit](../engine/tests/muse_glimmer/FP64_AUDIT.md). The
+[release manifest](data/release.json) records qualification separately
+for the application and additional engine assets.
+
+## Hakua 0.13.7 Windows (release)
 
 This release merges upstream v0.2.40 (`715c2c3b1`) catalog list, model picker and Advanced-mode feature settings while keeping every Hakua-only feature and setting. DeepSeek-V4.1-Flash-1214 uses the official 5-shard GSQ-RCO builds (`IQ1_S`, `IQ1_M`, `IQ2_XXS`); the shared model picker opens the selected Models row; `adv.rope`, `adv.ropeBase`, `adv.tensorSplit`, `adv.numa`, `adv.grammar` and `adv.logLevel` stay beside Hakua GPU-role, serving-policy, QSA/Engram, steering and local-memory settings.
 
