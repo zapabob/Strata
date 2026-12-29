@@ -98,7 +98,7 @@ export function nativeFieldShown(id: string, who: { isLing: boolean; isQwen4: bo
     return who.isGlimmer === true || who.isGlm54 === true || who.isQwen4 === true || who.isDsv41 === true;
   }
   if (id === 'dsv41_effort') return who.isDsv41 === true;
-  if (id === 'glimmer_effort' || id === 'glimmer_lookahead') return who.isGlimmer === true;
+  if (id === 'glimmer_effort' || id === 'glimmer_lookahead' || id === 'glimmer_resident_kv') return who.isGlimmer === true;
   if (id === 'nemo_effort') return who.isNemo === true;        // NemoChonk-Nano-95B-A7B's Effort by default (low / high / max, Off); its draft layer reuses ling_mtp
   if (id === 'ling_mtp') return who.isLing || who.isNemo === true || who.isGlimmer === true || who.isDsv41 === true;
   if (id === 'thinking' || id === 'ling_mtp' || id === 'ling_skip') return who.isLing;

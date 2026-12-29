@@ -264,6 +264,11 @@ function NativeFieldInput({ field, value, onChange, loopReady, mtpReady, dflash2
         return <Select ariaLabel={tr(field.label)} value={value ?? 'off'} options={[{ value: 'off', label: tr("Off") }, { value: 'medium', label: tr("Medium") }, ...(value === 'custom' ? [{ value: 'custom', label: tr("Custom (set in the run config)") }] : [])]} onChange={v => onChange(String(v))}/>;
     if (field.id === 'effort')    // Qwen4-35B-A3B's four thinking levels, in words (High is the default)
         return <Select ariaLabel={tr(field.label)} value={value ?? 'high'} options={QWEN4_EFFORT_CHOICES.map(c => ({ value: c.value, label: tr(c.label) }))} onChange={v => onChange(String(v))}/>;
+    if (field.id === 'glimmer_resident_kv')
+        return <Select ariaLabel={tr(field.label)} value={value ?? 'off'}
+            options={[{value:'off',label:tr('Off')}, {value:'all',label:tr('Score all pages')},
+                      {value:'rotate256',label:tr('Rotate through 256 pages')}]}
+            onChange={v => onChange(String(v))}/>;
     if (field.id === 'glimmer_lookahead')
         return <Select ariaLabel={tr(field.label)} value={value ?? 'auto'}
             options={[{value:'auto',label:tr('Auto')}, {value:'standard',label:tr('Standard suffix')},

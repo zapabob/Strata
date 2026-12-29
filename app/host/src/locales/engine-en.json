@@ -62,5 +62,9 @@
  "et61": "Text lookahead",
  "et62": "Standard suffix",
  "et63": "Muse extended",
- "et64": "The engine verifies every proposal. Muse also checks short repeats for greedy text with DFlash off. Image input and DFlash settings stay unchanged. Reload to apply."
+ "et64": "The engine verifies every proposal. Muse also checks short repeats for greedy text with DFlash off. Image input and DFlash settings stay unchanged. Reload to apply.",
+ "et65": "Muse resident KV (experimental)",
+ "et66": "Score all pages",
+ "et67": "Rotate through 256 pages",
+ "et68": "Sparse decode can change answers. History uses system RAM. Use one session, Auto or FP16 KV, DFlash off and text lookahead Auto or Off. Reload to apply."
 }

@@ -23,6 +23,142 @@ class LookaheadIntegrationTest(unittest.TestCase):
                      "--kv", "auto", "--draft", "draft.gguf", "--suffix", "0"],
         }
 
+    def test_resident_kv_gui_cli_and_ready_confirmation(self):
+        import argparse
+        from strata_cli.launch import cmd, runner, settings
+        from strata_control import glimmer_family as family
+        parser = argparse.ArgumentParser()
+        cmd.add_parsers(parser.add_subparsers())
+        base = dict(self.cfg, drafting="off")
+        args = K.engine_args(base, announce=False)
+        self.assertNotIn("--draft", args)
+        for mode in family.RESIDENT_MODES:
+            with self.subTest(mode=mode):
+                parsed = parser.parse_args(["launch", "--family", "glimmer", "--resident-kv", mode, "--plan"])
+                choices, _ = cmd.settings_from_args(parsed)
+                restored = settings.LaunchSettings.from_dict(choices.to_dict())
+                self.assertIn("--resident-kv "+mode, settings.flags_text(restored))
+                planned = runner.apply_choices(base, restored)
+                config = runner.derive_config(base, restored, bool_flags=frozenset())
+                gui = dict(base, glimmer_resident_kv=mode)
+                expected = args if mode == "off" else args+["--resident-kv", mode]
+                for source in (config, gui, planned):
+                    self.assertEqual(K.engine_args(source, announce=False), expected)
+                if mode == "off":
+                    family.confirm_resident_kv(expected, {})
+                    continue
+                info = dict(kv_global="resident-"+mode, glimmer_lookahead="off", mtp=0, prefix_cache=0,
+                            arch="muse-glimmer", backend="cuda", batch_slots=1)
+                family.confirm_resident_kv(expected, info)
+                for bad in ({}, dict(info, kv_global="fp16"), dict(info, prefix_cache=1),
+                            dict(info, mtp=1), dict(info, glimmer_lookahead="muse"),
+                            dict(info, arch="other"), dict(info, backend="cpu"), dict(info, batch_slots=2)):
+                    with self.assertRaisesRegex(ValueError, "did not confirm"):
+                        family.confirm_resident_kv(expected, bad)
+                family.set_resident_kv(config, "off")
+                self.assertEqual(K.engine_args(config, announce=False), args)
+
+    def test_resident_ready_receipt_alone_controls_admission(self):
+        # The process boundary is the only fixture. Exercise normal INFO parsing
+        # and the server's refusal path without starting an engine or server.
+        import io
+        from unittest.mock import Mock, patch
+        from serve import server
+
+        line = ("INFO arch=muse-glimmer backend=cuda batch_slots=1 kv_global=resident-rotate256 "
+                "glimmer_lookahead=off mtp=0 prefix_cache=0")
+        args = K.engine_args(dict(self.cfg, drafting="off", glimmer_resident_kv="rotate256"), announce=False)
+        for receipt in (line, line.replace("rotate256", "all"), line.replace("batch_slots=1", "batch_slots=2"),
+                        line.replace("mtp=0", "mtp=1"), line.replace("prefix_cache=0", ""), "INFO engine=old"):
+            proc = Mock(pid=12345, stdin=io.StringIO(), stdout=io.StringIO(receipt + "\nREADY 8192 stop\n"))
+            proc.poll.return_value = None
+            with self.subTest(receipt=receipt), patch.object(server, "end_leftover_engines"), \
+                    patch.object(server, "engine_nice", return_value=0), \
+                    patch.object(server, "popen", return_value=proc) as spawn:
+                if receipt == line:
+                    engine = server.StrataEngine("strata-glimmer", args, muse=True)
+                    try:
+                        self.assertEqual(engine.known_ctx, 8192)
+                        self.assertEqual(engine.info["kv_global"], "resident-rotate256")
+                        proc.kill.assert_not_called()
+                    finally:
+                        engine.close()
+                else:
+                    with self.assertRaisesRegex(server.EngineDied, "resident KV"):
+                        server.StrataEngine("strata-glimmer", args, muse=True)
+                    proc.kill.assert_called_once()
+                    proc.wait.assert_called_once_with(timeout=5)
+                    self.assertTrue(proc.stdout.closed and proc.stdin.closed)
+                spawn.assert_called_once()
+
+    def test_explicit_resident_choice_overrides_a_single_saved_argument(self):
+        from strata_cli.launch import runner, settings
+        from strata_control import glimmer_family as family
+
+        original = ["--model", "local.gguf", "--mmproj", "vision.gguf", "--kv", "auto"]
+        for flags in (["--resident-kv", "all"], ["--resident-kv=all"]):
+            base = dict(self.cfg, args=[*flags, *original], drafting="off")
+            for mode in (None, "off", "rotate256"):
+                choices = settings.LaunchSettings(family="glimmer", glimmer_resident_kv=mode)
+                expected = original if mode == "off" else original + ["--resident-kv", mode or "all"]
+                for result in (runner.apply_choices(base, choices),
+                               runner.derive_config(base, choices, bool_flags=frozenset())):
+                    with self.subTest(flags=flags, mode=mode):
+                        self.assertEqual(K.engine_args(result, announce=False), expected)
+                        self.assertEqual(base["args"], [*flags, *original])
+        for flags in (["--resident-kv", "--model", "file"], ["--resident-kv=invalid"],
+                      ["--resident-kv", "all", "--resident-kv=rotate256"]):
+            bad = {"args": list(flags)}
+            with self.assertRaises(ValueError):
+                family.set_resident_kv(bad, "off")
+            self.assertEqual(bad, {"args": flags})
+
+    def test_resident_selection_overrides_user_args_and_previous_hand_edits(self):
+        from strata_cli.launch import runner, settings
+        from strata_control import arg_layers
+
+        args = ["--model", "local.gguf", "--mmproj", "vision.gguf", "--kv", "auto"]
+        vision = ["--vision-mode", "cpu"]
+        base = dict(self.cfg, args=args, args_written=args, drafting="off")
+        for flags in (["--resident-kv", "all"], ["--resident-kv=all"]):
+            manual = dict(base, user_args=flags+vision)
+            previous = dict(manual, **{arg_layers.DERIVED_KEY: args})
+            for mode in (None, "off", "rotate256"):
+                choices = settings.LaunchSettings(family="glimmer", glimmer_resident_kv=mode)
+                expected = args + vision + ([] if mode == "off" else ["--resident-kv", mode or "all"])
+                results = (runner.apply_choices(manual, choices),
+                           runner.derive_config(manual, choices, bool_flags=frozenset()),
+                           runner.derive_config(base, choices, prev=previous, bool_flags=frozenset()))
+                for result in results:
+                    with self.subTest(flags=flags, mode=mode):
+                        self.assertEqual(K.engine_args(result, announce=False), expected)
+                        self.assertEqual(manual["user_args"], flags + vision)
+                        if mode:
+                            self.assertEqual(result.get("user_args"), vision)
+
+    def test_resident_kv_refuses_incompatible_routes(self):
+        cfg = dict(self.cfg, glimmer_resident_kv="all")
+        with self.assertRaises(ValueError):
+            K.engine_args(cfg, announce=False)
+        cfg["drafting"] = "off"
+        with self.assertRaisesRegex(ValueError, "image-capable"):
+            K.engine_args(cfg, K.REFERENCE, announce=False)
+        for change in (dict(glimmer_lookahead="muse"), dict(glimmer_resident_kv="unknown"),
+                       dict(fast_weight_kv="strict")):
+            with self.assertRaises(ValueError):
+                K.engine_args(dict(cfg, **change), announce=False)
+        for extra in (["--ctx","262145"], ["--ctx","2047"], ["--batch","2"], ["--kv","q8_0"],
+                      ["--prefill-chunk","129"], ["--qsa-index","auto"], ["--elastic","1"],
+                      ["--resident-kv=rotate256"], ["--resident-kv"], ["--resident-kv","all","--resident-kv=all"]):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                K.engine_args(dict(cfg, args=cfg["args"]+extra), announce=False)
+        for ctx in ("2048", "262144"):
+            raw = [*cfg["args"],"--ctx",ctx,"--resident-kv=rotate256"]
+            args = K.engine_args(dict(self.cfg, args=raw, drafting="off"), announce=False)
+            self.assertEqual(args[-2:], ["--resident-kv","rotate256"])
+            self.assertIn(ctx, args)
+            self.assertIn("--mmproj", args)
+
     def test_gui_and_cli_derive_one_mode(self):
         import argparse
         from strata_cli.launch import cmd, runner, settings

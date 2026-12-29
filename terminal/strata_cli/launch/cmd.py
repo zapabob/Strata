@@ -205,7 +205,11 @@ def add_parsers(sp: argparse._SubParsersAction) -> list[argparse.ArgumentParser]
                    help="let the model read pictures. Default: on when the model can read pictures and the engine has the picture reader. "
                         "'on' picks the reader by your graphics memory (NemoChonk: CPU under 40 GB discrete, GPU on 40 GB+ and unified memory; "
                         "other families: CPU under 24 GB, GPU from 24 GB); gpu / cpu choose one; off turns pictures off")
-    from strata_control.glimmer_family import LOOKAHEAD_MODES
+    from strata_control.glimmer_family import LOOKAHEAD_MODES, RESIDENT_MODES
+    g.add_argument("--resident-kv", choices=RESIDENT_MODES,
+                   help="Experimental sparse Muse decode. All scores all eligible pages. Rotate256 checks up to 256 per head. "
+                        "Both use INT8 host history and can change answers. One session, DFlash off, auto/FP16 KV. "
+                        "Off restores the normal path.")
     g.add_argument("--glimmer-lookahead", choices=LOOKAHEAD_MODES,
                    help="Muse-Glimmer text lookahead. Standard uses native suffix matching. Muse adds short repeats "
                         "for greedy text. Off disables suffix proposals. Auto follows the engine. Saved with --save-preset.")
@@ -480,6 +484,8 @@ def settings_from_args(a: argparse.Namespace, catalog=None) -> tuple[S.LaunchSet
         s.mtp = a.mtp
     if a.drafting:
         s.drafting = a.drafting
+    if getattr(a, "resident_kv", None) is not None:
+        s.glimmer_resident_kv = a.resident_kv
     if getattr(a, "glimmer_lookahead", None) is not None:
         s.glimmer_lookahead = a.glimmer_lookahead
     if getattr(a, "draft_vocab", None):
@@ -718,6 +724,10 @@ def apply_defaults(s: S.LaunchSettings, catalog) -> tuple[S.LaunchSettings, list
         raise ValueError("--drafting dfly requires --family hy4-flash and --dfly-model GGUF")
     elif not S.is_hy4_gguf(s) and (s.resident_experts or any(getattr(s, k) is not None for k in ("engine_path", "pack_path", "expert_vram", "dfly_model"))):
         raise ValueError("--engine-path, --pack-path, --expert-vram, --dfly-model and --resident-experts are currently hy4-flash launch options.")
+    if s.glimmer_resident_kv is not None and s.family != "glimmer":
+        raise ValueError("--resident-kv requires --family glimmer")
+    if s.glimmer_resident_kv in ("all", "rotate256") and s.glimmer_lookahead not in (None, "off", "auto"):
+        raise ValueError("Resident KV requires Glimmer text lookahead Off or Auto")
     if s.glimmer_lookahead is not None and s.family != "glimmer":
         raise ValueError("--glimmer-lookahead requires --family glimmer")
     if s.family == "hy4-flash" and not s.model and not s.model_path:
@@ -1374,7 +1384,7 @@ def run_launch(a: argparse.Namespace) -> int:
             notices.append(S.Notice("warn", backend_note, ""))
         if not machine:
             _interrupted_move_notice()
-        have_choices = bool(a.preset or a.family or a.model or a.model_path or a.context or a.vision or getattr(a, "vision_mode", None) or a.parallel or a.access or getattr(a, "listen", None) or a.tune or a.drafting or getattr(a, "glimmer_lookahead", None) or a.draft_vocab or
+        have_choices = bool(a.preset or a.family or a.model or a.model_path or a.context or a.vision or getattr(a, "vision_mode", None) or a.parallel or a.access or getattr(a, "listen", None) or a.tune or a.drafting or getattr(a, "glimmer_lookahead", None) or getattr(a, "resident_kv", None) or a.draft_vocab or
                             getattr(a, "split_engine", None) or getattr(a, "speed", None) or getattr(a, "full_quality", False))
         interactive = sys.stdin.isatty() and sys.stdout.isatty() and not a.no_tui and not machine and not a.plan
         plain_questions = False

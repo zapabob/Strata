@@ -101,11 +101,14 @@ def engine_args(cfg: dict, exe: str | None = None, *, announce: bool = True) -> 
         args.extend(["--qsa-index", qsa_index.strip()])
     # #10827: strip --prompt-cache-spread from saved configs (strata-glimmer rejects it as an unknown flag in --serve mode).
     args = [a for a in args if a != "--prompt-cache-spread"]
+    from strata_control.glimmer_family import RESIDENT_FLAG, lookahead_args, resident_args
     if cfg.get("glimmer_lookahead", "auto") != "auto":
-        from strata_control.glimmer_family import lookahead_args
         if uses_muse_reader(exe or cfg.get("exe")):
             raise ValueError("Glimmer lookahead requires the image-capable strata-glimmer engine")
-        return lookahead_args(cfg, args)
+        args = lookahead_args(cfg, args)
+    args = resident_args(cfg, args)
+    if RESIDENT_FLAG in args and uses_muse_reader(exe or cfg.get("exe")):
+        raise ValueError("Resident KV requires the image-capable strata-glimmer engine")
     return args
 
 

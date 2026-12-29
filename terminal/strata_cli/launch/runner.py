@@ -570,6 +570,7 @@ def apply_choices(cfg: dict, s: S.LaunchSettings) -> dict:
             cfg["reasoning_effort"] = GF.reasoning_level(s.effort)
         GF.set_lookahead(cfg, s.glimmer_lookahead)
         cfg["args"] = GF.lookahead_args(cfg, args)
+        GF.set_resident_kv(cfg, s.glimmer_resident_kv)
         return cfg
     if s.family in ("ling-3.2-air", "qwen4-35b-a3b") or str(cfg.get("arch") or "").lower() in ("ling32", "qwen4exp_q4_lite"):     # Ling-3.2-Air and Qwen4-35B-A3B: `--ctx`, and the Vision shard (`--vision FILE`, the encoder's `--vision-device`)
         if str(cfg.get("arch") or "").lower() == "qwen4exp_q4_lite" or s.family == "qwen4-35b-a3b":        # Qwen4: the .strata builds take --max-ctx and no --kv, the GGUF build --max-context and --kv (qwen4_family.KV_CHOICES)
@@ -1203,6 +1204,8 @@ def derive_config(base: dict, s: S.LaunchSettings, *, bool_flags: frozenset[str]
     chosen = None if s.family == "deepseek41" else s.drafting   # DeepSeek has its own DSpark and no MTP or DFlash2: a Drafting choice left from another model is not written
     if chosen:                                               # strata_control/drafting.py: serve/server.py applies it at every start
         cfg["drafting"] = chosen
+    if s.glimmer_resident_kv is not None and s.family != "glimmer":
+        raise ValueError("--resident-kv requires --family glimmer")
     if s.glimmer_lookahead is not None:
         if s.family != "glimmer":
             raise ValueError("--glimmer-lookahead requires --family glimmer")
@@ -1481,6 +1484,10 @@ def derive_config(base: dict, s: S.LaunchSettings, *, bool_flags: frozenset[str]
         cfg.pop("vision", None)                             # Serve adds --vision whenever it finds the reader section.
         a_changes["--vision"] = None                        # Override saved arguments and hand edits for this launch.
     arg_layers.layer(cfg, a_changes, prev, bool_flags)       # the one place that decides which value an option has
+    if s.glimmer_resident_kv is not None:
+        # Resolve after the previous launch's hand edits have been layered in.
+        from strata_control import glimmer_family
+        glimmer_family.set_resident_kv(cfg, s.glimmer_resident_kv)
     if is_qwen4 and not cfg.get(qwen4_family.LOOP_CONFIG_KEY):      # Loop is OFF (--loop off, or no Loop key): none of its flags stays, in either spelling, in "args" or in the person's copy in "user_args" (the layers above put them back from the installed config and the earlier launch)
         from strata_control import user_args as _ua_off
         loop_flags = frozenset(qwen4_family.ALL_LOOP_FLAGS)

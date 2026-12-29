@@ -1,6 +1,7 @@
 /** Playwright drives the production settings controls against the Host's own settings reader and writer.
  * The model, browser profile and API transport are disposable. No tokenizer, weights or HF request is needed. */
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
@@ -41,6 +42,9 @@ test('Muse settings save, reload in Japanese, and disable remote Engram without 
   });
   const script = output.outputFiles.find(file => file.path.endsWith('.js')).contents;
   const css = output.outputFiles.find(file => file.path.endsWith('.css')).contents;
+  // Every navigation reloads the same bundle. Verify the bytes in the browser
+  // as well, so a damaged reload is distinguishable from a missing control.
+  const integrity = 'sha256-' + createHash('sha256').update(script).digest('base64');
   const browser = await chromium.launch({
     executablePath:testBrowserExecutable(), env:browserEnv, timeout:TEST_BROWSER_LAUNCH_TIMEOUT_MS,
     args:['--disable-gpu','--disable-background-networking'],
@@ -54,7 +58,7 @@ test('Muse settings save, reload in Japanese, and disable remote Engram without 
     const path = req.url.split('?')[0];
     if (path === '/') {
       res.writeHead(200, {'content-type':'text/html'});
-      return res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/fixture.css"><div id="root"></div><script type="module" src="/fixture.js"></script>');
+      return res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/fixture.css"><div id="root"></div><script type="module" integrity="' + integrity + '" src="/fixture.js"></script>');
     }
     if (path === '/fixture.js') { res.writeHead(200, {'content-type':'text/javascript'}); return res.end(script); }
     if (path === '/fixture.css') { res.writeHead(200, {'content-type':'text/css'}); return res.end(css); }
@@ -66,7 +70,13 @@ test('Muse settings save, reload in Japanese, and disable remote Engram without 
   t.after(() => server.close());
   const origin = 'http://127.0.0.1:' + server.address().port;
   t.after(() => { if (errors.length) t.diagnostic(JSON.stringify(errors)); });
-  page.on('pageerror', error => errors.push(error.message));
+  page.on('pageerror', error => errors.push(error.stack || error.message));
+  page.on('requestfailed', request => {
+    if (request.url() === origin + '/fixture.js') errors.push(request.failure()?.errorText || 'Bundle request failed');
+  });
+  page.on('console', msg => {
+    if (msg.type() === 'error' && msg.text().includes('integrity')) errors.push(msg.text());
+  });
   await page.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());
     if (url.origin !== origin) {
@@ -97,7 +107,12 @@ test('Muse settings save, reload in Japanese, and disable remote Engram without 
   const stored = () => JSON.parse(readFileSync(f.path, 'utf8'));
   const control = (role, name) => page.getByRole(role, {name,exact:true});
   async function open(locale) {
-    await page.goto(origin + '/?' + locale, {waitUntil:'domcontentloaded'});
+    const [response] = await Promise.all([
+      page.waitForResponse(r => new URL(r.url()).pathname === endpoint && r.request().method() === 'GET'),
+      page.goto(origin + '/?' + locale, {waitUntil:'load'}),
+    ]);
+    assert.ok(response.ok(), errors.join('\n'));
+    assert.deepEqual(errors, []);
     await page.locator('details.native-settings > summary').click();
     await page.getByRole('combobox', {name:locale === 'ja' ? 'テキストの先読み' : 'Text lookahead'}).waitFor();
     assert.deepEqual(errors, []);
@@ -106,11 +121,11 @@ test('Muse settings save, reload in Japanese, and disable remote Engram without 
     await control('combobox',label).click();
     await control('option',name).click();
   }
-  async function save() {
+  async function save(locale = 'en') {
     const saved = page.waitForResponse(r => new URL(r.url()).pathname === endpoint && r.request().method() === 'PATCH');
-    await control('button','Save settings').click();
+    await control('button',locale === 'ja' ? '設定を保存' : 'Save settings').click();
     assert.ok((await saved).ok(), errors.join('\n'));
-    await page.getByText(/Saved\. Load the model again/).first().waitFor();
+    await page.getByText(locale === 'ja' ? /保存しました。設定を適用するにはモデルを再度/ : /Saved\. Load the model again/).first().waitFor();
     assert.deepEqual(stored().args, args);
     assert.equal(stored().drafting, 'off');
     assert.deepEqual(errors, []);
@@ -157,6 +172,26 @@ test('Muse settings save, reload in Japanese, and disable remote Engram without 
   await save();
   assert.equal(stored().glimmer_lookahead,undefined);
   assert.equal(stored().dsv41_engram_dtype,'off');
-  assert.equal(writes.length,3);
+  const cache = 'Muse resident KV (experimental)';
+  await open('en');
+  await choose(cache,'Score all pages');
+  await save();
+  assert.equal(stored().glimmer_resident_kv,'all');
+  await page.setViewportSize({width:390,height:844});
+  await open('ja');
+  assert.match(await control('combobox','Muse 常駐KV（実験機能）').innerText(), /全ページを採点/);
+  await choose('Muse 常駐KV（実験機能）','256ページずつ巡回');
+  await page.getByText(/スパースデコードでは回答が変わる/).first().waitFor();
+  await save('ja');
+  assert.equal(stored().glimmer_resident_kv,'rotate256');
+  await page.setViewportSize({width:1280,height:900});
+  await open('en');
+  assert.match(await control('combobox',cache).innerText(), /Rotate through 256 pages/);
+  await choose(cache,'Off');
+  await save();
+  assert.equal(stored().glimmer_resident_kv,undefined);
+  await open('en');
+  assert.match(await control('combobox',cache).innerText(), /^Off$/);
+  assert.equal(writes.length,6);
   assert.deepEqual(errors,[]);
 });

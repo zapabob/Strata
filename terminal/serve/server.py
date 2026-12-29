@@ -1734,8 +1734,12 @@ class StrataEngine:
         # A selected mode must be acknowledged by this newly launched child.
         from strata_control import engram_bridge
         check_bridge = "--engram-dtype" in args or engram_bridge.HF_Q8_SOURCE in args
-        if (vector and not dense_reset_required) or "--glimmer-lookahead" in args or check_bridge:
+        check_resident = self.muse_engine and "--resident-kv" in args
+        if (vector and not dense_reset_required) or "--glimmer-lookahead" in args or check_bridge or check_resident:
             try:
+                if check_resident:
+                    from strata_control.glimmer_family import confirm_resident_kv
+                    confirm_resident_kv(args, self.info)
                 if check_bridge:
                     engram_bridge.confirm_loaded(args, self.info)
                 if vector and not dense_reset_required:

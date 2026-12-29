@@ -207,6 +207,7 @@ class LaunchSettings:
     vision: str | None = None                  # None = the default (on when the model can read pictures and the engine has the reader), off | on | gpu | cpu
     parallel: int | None = None                # None = fit to the card
     speed: str | None = None                   # DeepSeek only: None = the default for this PC (faster up to 16 GB of graphics memory); faster | full
+    glimmer_resident_kv: str | None = None     # experimental, opt in per model
     glimmer_lookahead: str | None = None        # saved independently of DFlash and Vision
     draft_vocab: str | None = None             # explicit --draft-vocab choice for helper families
     drafting: str | None = None                # None = Auto (recommended): the table in strata_control/drafting.py; mtp | dflash2 | off choose one. Saved in the launch config
@@ -1055,6 +1056,8 @@ def flags_text(s: LaunchSettings, *, preset: str | None = None) -> str:
                                ("--dsv41-shard3", None if s.engram_dtype == "hf-q8" else s.dsv41_shard3)):
                 if path:
                     parts.append(f'{flag} "{path}"')
+        if s.glimmer_resident_kv:
+            parts.append(f"--resident-kv {s.glimmer_resident_kv}")
         if s.glimmer_lookahead:
             parts.append(f"--glimmer-lookahead {s.glimmer_lookahead}")
         if s.draft_vocab:

@@ -58,6 +58,89 @@ def lookahead_args(cfg: dict, args: list[str]) -> list[str]:
     return result + [LOOKAHEAD_FLAG, mode]
 
 
+RESIDENT_MODES = ("off", "all", "rotate256")
+RESIDENT_FLAG = "--resident-kv"
+
+
+def _resident_flag(args: list[str]) -> tuple[str | None, list[str]]:
+    """Split a single native policy from the saved arguments without changing the original."""
+    indices = [i for i, arg in enumerate(args) if arg == RESIDENT_FLAG or str(arg).startswith(RESIDENT_FLAG + "=")]
+    if not indices:
+        return None, list(args)
+    if len(indices) != 1:
+        raise ValueError("Only one --resident-kv is allowed")
+    i = indices[0]
+    inline = args[i] != RESIDENT_FLAG
+    supplied = args[i].partition("=")[2] if inline else (args[i + 1] if i + 1 < len(args) else "")
+    if supplied not in RESIDENT_MODES[1:]:
+        raise ValueError("Invalid --resident-kv")
+    return supplied, args[:i] + args[i + (1 if inline else 2):]
+
+
+def set_resident_kv(cfg: dict, mode: str | None) -> None:
+    if mode is None:
+        return
+    if mode not in RESIDENT_MODES:
+        raise ValueError("Unsupported Muse resident KV policy")
+    # An explicit choice replaces only this flag. Otherwise a raw flag would
+    # silently enable sparse attention even after the user chose Off.
+    # Validate every layer before changing any of them. A previous launch or
+    # a user_args override can otherwise restore the setting on the next load.
+    from strata_control import user_args
+    layers = {key: _resident_flag(cfg[key]) for key in ("args", user_args.USER_KEY, user_args.WRITTEN_KEY)
+              if isinstance(cfg.get(key), list)}
+    for key, (raw, remaining) in layers.items():
+        if raw:
+            if key == user_args.USER_KEY and not remaining:
+                cfg.pop(key)
+            else:
+                cfg[key] = remaining
+    if mode == "off":
+        cfg.pop("glimmer_resident_kv", None)
+    else:
+        cfg["glimmer_resident_kv"] = mode
+
+
+def resident_args(cfg: dict, args: list[str]) -> list[str]:
+    """Resolve a saved choice only at launch. Never rewrite model or vision settings."""
+    supplied, args = _resident_flag(args)
+    mode = cfg.get("glimmer_resident_kv", supplied or "off")
+    if mode not in RESIDENT_MODES:
+        raise ValueError("Unsupported Muse resident KV policy")
+    if mode == "off":
+        return args
+    if supplied and supplied != mode:
+        raise ValueError("Conflicting --resident-kv")
+    if cfg.get("glimmer_lookahead", "auto") not in ("auto", "off"):
+        raise ValueError("Resident KV requires Glimmer text lookahead Off or Auto")
+    if cfg.get("fast_weight_kv") not in (None, False, "off"):
+        raise ValueError("Resident KV requires fast-weight KV off")
+    # Fail before loading the checkpoint, including on old executables.
+    allowed = {"--parallel": ("1",), "--batch": ("1",), "--kv": ("auto", "fp16", "f16", "FP16", "F16"),
+               "--suffix": ("0", "auto"), LOOKAHEAD_FLAG: ("off", "auto"), "--qsa-index": ("off",),
+               "--elastic": ("off", "0", "false"), "--fast-weight-kv": ("off",)}
+    for i, option in enumerate(args):
+        value = args[i+1] if i+1 < len(args) else ""
+        if option in ("--draft", "--kv-spill-dir") or (option in allowed and value not in allowed[option]):
+            raise ValueError(f"Resident KV is incompatible with {option}. Disable drafting and use one session with automatic or FP16 KV.")
+        if option in ("--ctx", "--capacity", "--max-context") and not 2048 <= int(value) <= 262144:
+            raise ValueError("Resident KV requires 2048 through 262144 context tokens")
+        if option == "--prefill-chunk" and not 0 <= int(value) <= 128:
+            raise ValueError("Resident KV requires an automatic prefill chunk or at most 128 rows")
+    return [*args, RESIDENT_FLAG, mode]
+
+
+def confirm_resident_kv(args: list[str], info: dict) -> None:
+    if RESIDENT_FLAG not in args:
+        return
+    i = args.index(RESIDENT_FLAG)
+    mode = args[i+1] if i+1 < len(args) else ""
+    expected = {"arch": "muse-glimmer", "backend": "cuda", "batch_slots": 1, "kv_global": "resident-" + mode,
+                "glimmer_lookahead": "off", "mtp": 0, "prefix_cache": 0}
+    if mode not in RESIDENT_MODES[1:] or any(info.get(key) != value for key, value in expected.items()):
+        raise ValueError("The engine did not confirm the requested resident KV policy. Update strata-glimmer or select Off.")
+
+
 # ---- Single-place HF repo configuration ----
 GSQ_REPO = "ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF"
 GSQ_REVISION = "50d3ef7c9a9df569ab7ada95cb9bd816bb9279e1"

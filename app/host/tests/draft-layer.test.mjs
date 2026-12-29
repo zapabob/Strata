@@ -23,7 +23,7 @@ test('withoutDraftLayer takes out --mtp, --spec-min-p and --batch-mtp and keeps 
 
 test('"Draft layer (MTP)" is a setting of the app, not frozen, and "MTP per request" is not frozen either', async () => {
   assert.ok(NATIVE_FIELDS.some(f => f.id === 'mtp' && f.type === 'boolean'));
-  assert.deepEqual([...APP_OWNED_FIELDS].sort(), ['batchMtp', 'drafting', 'dsv41_effort', 'dsv41_engram_corr', 'dsv41_engram_dtype', 'dsv41_shard3', 'fast_weight_anchors', 'fast_weight_kv', 'fast_weight_kv_mib', 'glimmer_effort', 'glimmer_lookahead', 'grammar_moe', 'grammar_moe_experts', 'ling_mtp', 'ling_skip', 'mtp', 'nemo_effort', 'q4_loop', 'q4_mtp', 'q4d4_map']);
+  assert.deepEqual([...APP_OWNED_FIELDS].sort(), ['batchMtp', 'drafting', 'dsv41_effort', 'dsv41_engram_corr', 'dsv41_engram_dtype', 'dsv41_shard3', 'fast_weight_anchors', 'fast_weight_kv', 'fast_weight_kv_mib', 'glimmer_effort', 'glimmer_lookahead', 'glimmer_resident_kv', 'grammar_moe', 'grammar_moe_experts', 'ling_mtp', 'ling_skip', 'mtp', 'nemo_effort', 'q4_loop', 'q4_mtp', 'q4d4_map']);
   const f = fixture();
   try {
     await f.native.refresh(true);
@@ -31,6 +31,65 @@ test('"Draft layer (MTP)" is a setting of the app, not frozen, and "MTP per requ
     assert.deepEqual(validateNativeSettings({ mtp: false }), { mtp: false });
     assert.equal(checkRunConfig(JSON.stringify({ exe: 'e', tokenizer: 't', args: [], mtp: false })).issues.length, 0, 'the file check knows the key');
   } finally { await f.native.close(); f.cleanup(); }
+});
+
+test('Glimmer resident KV is opt-in and preserves saved image and cache choices', async () => {
+  const args=['--model','local.gguf','--mmproj','vision.gguf','--vision-mode','cpu','--kv','auto','--draft','drafter.gguf'];
+  const f=fixture({arch:'muse-glimmer',exe:'component:strata-glimmer',args,drafting:'off'});
+  try {
+    await f.native.refresh(true);
+    for(const mode of ['all','rotate256','off']){
+      const result=f.native.save('q2_0',{values:{glimmer_resident_kv:mode}});
+      const cfg=JSON.parse(readFileSync(f.path,'utf8'));
+      assert.equal(result.values.glimmer_resident_kv,mode);
+      assert.equal(cfg.glimmer_resident_kv,mode==='off'?undefined:mode);
+      assert.deepEqual(cfg.args,args);
+      assert.equal(cfg.drafting,'off');
+    }
+    const original=readFileSync(f.path,'utf8');
+    for(const change of [{glimmer_resident_kv:'unknown'},{glimmer_lookahead:'muse'},{fast_weight_kv:'strict'}])
+      assert.throws(()=>f.native.save('q2_0',{values:{glimmer_resident_kv:'all',...change}}));
+    assert.equal(readFileSync(f.path,'utf8'),original);
+  } finally {await f.native.close();f.cleanup();}
+  const other=fixture();
+  try {
+    await other.native.refresh(true);
+    assert.throws(()=>other.native.save('q2_0',{values:{glimmer_resident_kv:'rotate256'}}),/Muse-Glimmer/);
+  } finally {await other.native.close();other.cleanup();}
+});
+
+test('Muse shows the saved native KV flag and switching Off removes just that flag', async () => {
+  const rest=['--model','a.gguf','--mmproj','vision.gguf','--kv','auto'];
+  for (const flags of [['--resident-kv','all'], ['--resident-kv=all']]) {
+    const f=fixture({arch:'muse-glimmer',exe:'component:strata-glimmer',args:[...flags,...rest],drafting:'off'});
+    try {
+      await f.native.refresh(true);
+      assert.equal(f.native.settings('q2_0').values.glimmer_resident_kv,'all');
+      f.native.save('q2_0',{values:{glimmer_resident_kv:'off'}});
+      assert.equal(f.native.settings('q2_0').values.glimmer_resident_kv,'off');
+      assert.deepEqual(JSON.parse(readFileSync(f.path,'utf8')).args,rest);
+    } finally {await f.native.close();f.cleanup();}
+  }
+});
+
+test('Muse honours manual user_args and changing the cache leaves the other overrides in place', async () => {
+  const args=['--model','a.gguf','--mmproj','vision.gguf','--kv','auto'];
+  const vision=['--vision-mode','cpu'];
+  for(const flags of [['--resident-kv','all'], ['--resident-kv=all']]){
+    const f=fixture({arch:'muse-glimmer',exe:'component:strata-glimmer',args,
+      args_written:args,user_args:[...flags,...vision],drafting:'off'});
+    try {
+      await f.native.refresh(true);
+      const current=f.native.settings('q2_0');
+      assert.equal(current.values.glimmer_resident_kv,'all');
+      f.native.save('q2_0',{values:{glimmer_resident_kv:'off'},base:{glimmer_resident_kv:'all'}});
+      const saved=JSON.parse(readFileSync(f.path,'utf8'));
+      assert.deepEqual(saved.user_args,vision);
+      assert.deepEqual(saved.args,args);
+      assert.deepEqual(saved.args_written,args);
+      assert.equal(f.native.settings('q2_0').values.glimmer_resident_kv,'off');
+    } finally {await f.native.close();f.cleanup();}
+  }
 });
 
 test('Glimmer lookahead survives reload without changing the image, DFlash or KV settings', async () => {

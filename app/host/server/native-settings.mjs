@@ -1,5 +1,20 @@
 import { validMcpName, MCP_NAME_HELP } from './mcp-names.mjs';
 import { SPEED_SWITCH_TABLE, DRAFTING_FAMILIES as GENERATED_DRAFTING_FAMILIES, DFLASH2_MODEL_PATTERN, DFLASH2_NAMED_FAMILIES, DFLASH2_NAMED_PATTERN } from './policy-generated.mjs';
+// The native executable accepts both spellings. Preserve all other arguments,
+// including image paths, when an explicit desktop choice replaces this flag.
+export function residentFlag(args = []) {
+  let found = null;
+  for (let i = 0; i < args.length; i++) {
+    const key = args[i], inline = typeof key === 'string' && key.startsWith('--resident-kv=');
+    if (key !== '--resident-kv' && !inline) continue;
+    const value = inline ? key.slice('--resident-kv='.length) : args[i + 1];
+    if (found || !['all', 'rotate256'].includes(value))
+      throw new Error('Expected a single --resident-kv all or --resident-kv rotate256.');
+    found = {value, index:i, count:inline ? 1 : 2};
+  }
+  return found;
+}
+
 /** Editable native keys. Unknown config keys and program paths stay intact. */
 /* The Drafting hint, word for word, with the size of the drafter this model would really fetch (the tuned one is 0.34 GB, 0.52 on an Arc card; the stock one 1.2). */
 export function draftingHint(gb=1.2){const size=Number.isFinite(Number(gb))&&Number(gb)>0?Number(gb):1.2;return `Which drafter guesses words ahead to make answers faster, one at a time. Auto (recommended) is DFlash2 for Qwen3.8-Flash-Next where the engine has it, the MTP otherwise; on two or more identical graphics cards that the all-cards split engine takes, it is that engine with the MTP draft layer. DFlash2 downloads a ${size} GB drafter once, the MTP its draft layer once. With Auto, several requests at once use the MTP. If you choose DFlash2 yourself, it runs with the number of requests you set. If DFlash2 cannot run, the MTP is used alone and Details says why. Off turns the drafter off.`;}
@@ -29,6 +44,7 @@ export const NATIVE_FIELDS=[
  {id:'effort',label:'Effort by default',group:'Responses',type:'enum',choices:['off','low','high','xhigh'],hint:'How hard Qwen4-35B-A3B thinks when a request says nothing (the Reasoning menu of a chat does). Off answers straight away; Low, High and X-High think first, longer each step: slower, better on hard questions.'},
  {id:'nemo_effort',label:'Effort by default',group:'Responses',type:'enum',choices:['off','low','high','max'],hint:'How hard NemoChonk-Nano-95B-A7B thinks when a request says nothing (the Reasoning menu of a chat does). High is the model’s own default. Off leaves the reasoning setting out and answers straight away; Low is quick; Max is the most thorough and needs room for long answers.'},
  {id:'glimmer_lookahead',label:'Text lookahead',group:'Serving',type:'enum',choices:['auto','standard','muse','off'],hint:'The engine verifies every proposal. Muse also checks short repeats for greedy text with DFlash off. Image input and DFlash settings stay unchanged. Reload to apply.'},
+ {id:'glimmer_resident_kv',label:'Muse resident KV (experimental)',group:'GPU & memory',type:'enum',choices:['off','all','rotate256'],hint:'Sparse decode can change answers. History uses system RAM. Use one session, Auto or FP16 KV, DFlash off and text lookahead Auto or Off. Reload to apply.'},
  {id:'glimmer_effort',label:'Effort by default',group:'Responses',type:'enum',choices:['low','medium','high','xhigh'],hint:'How hard Meta Muse-Glimmer 1.5 thinks when a request says nothing (the Reasoning menu of a chat does). X-High is the model’s own default (strength 512); Low (8), Medium (32) and High (256) trade thinking depth for speed.'},
  {id:'dsv41_effort',label:'Effort by default',group:'Responses',type:'enum',choices:['none','low','medium','high','max'],hint:'How hard DeepSeek-V4.1-Flash-1214 thinks when a request says nothing. High is the model’s default (thinking ON); Off switches to direct chat mode.'},
  {id:'q4_mtp',label:'Draft layer (MTP)',group:'Serving',type:'enum',choices:['auto','on','off'],hint:'Auto turns the draft layer on for graphics cards of 6 GB or more. On forces it, Off never loads it. The file is 0.4 GB.'},
@@ -111,7 +127,7 @@ export function setSpeedSwitch(env,id,on){
 /** What the settings answer carries: each switch that applies, with its words, its default, the entries it writes outside the default, and whether the feature is on. */
 export function speedSwitchRows(env,context){return SPEED_SWITCHES.filter(s=>speedSwitchApplies(s.id,context)).map(s=>({...s,on:speedSwitchIsOn(env,s.id)}));}
 /** Settings the app itself applies when it starts a model (they are not read from the engine's source, so the engine's text never says it supports them). */
-export const APP_OWNED_FIELDS=['nemo_effort','glimmer_effort','glimmer_lookahead','dsv41_effort','mtp','batchMtp','drafting','ling_mtp','ling_skip','dsv41_engram_dtype','dsv41_shard3','dsv41_engram_corr','q4d4_map','grammar_moe','grammar_moe_experts','fast_weight_kv','fast_weight_kv_mib','fast_weight_anchors','q4_mtp','q4_loop'];
+export const APP_OWNED_FIELDS=['nemo_effort','glimmer_effort','glimmer_lookahead','glimmer_resident_kv','dsv41_effort','mtp','batchMtp','drafting','ling_mtp','ling_skip','dsv41_engram_dtype','dsv41_shard3','dsv41_engram_corr','q4d4_map','grammar_moe','grammar_moe_experts','fast_weight_kv','fast_weight_kv_mib','fast_weight_anchors','q4_mtp','q4_loop'];
 /** The families that have a Drafting choice and the model names the DFlash2 drafter was made for (strata_control/drafting.py SUPPORTED_FAMILIES, _SUPPORTED_NAME): Qwen3.8-Flash-Next, Gyro and Unsloth's quantizations of the same weights; not Swift, Coder or NVFP4. */
 export const DRAFTING_FAMILIES=GENERATED_DRAFTING_FAMILIES;
 const DFLASH2_MODEL=new RegExp(DFLASH2_MODEL_PATTERN,'i');
