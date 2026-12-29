@@ -48,6 +48,9 @@
 #include "strata/qwen35/phase_trace.hpp"
 #include "q36_kernels.cuh"
 #include "q36_kv_cache.cuh"
+#ifdef STRATA_RESIDENT_CUDA
+#include "strata/kv/sequence.hpp"
+#endif
 #if defined(STRATA_Q36_CPU_POOL)
 #include "strata/kernels/cpu/native_expert.hpp"
 #include "strata/kernels/cpu/pool.hpp"
@@ -311,7 +314,7 @@ struct RowSel {
 /// of their cells, see mrope), or, with `mtab` (a request's prompt cells, device int32 [cell][3] = t, h, w), the
 /// interleaved M-RoPE position (llama.cpp's IMROPE with sections 11 / 11 / 10: pair p takes stream p % 3).
 /// grid (H + HKV, T), block 256 (HD <= 256).
-template <class KCache, class VCache>
+template <class KCache, class VCache, bool Panel = false>
 __global__ void k_attn_prep(const float* qg, const float* kx, const float* vx, const float* qw, const float* kw,
                             float* q, float* gate, void* kc, void* vc, int H, int HKV, int HD, int n_rot,
                             const int32_t* pos0, int ctx, float base, float eps, const int32_t* rdelta,
@@ -349,8 +352,12 @@ __global__ void k_attn_prep(const float* qg, const float* kx, const float* vx, c
         gate[((size_t) t * H + head) * HD + i] = qg[((size_t) t * H + head) * 2 * HD + HD + i];
     } else {
         const int kh = head - H;
-        static_cast<KCache*>(kc)[((size_t) kh * ctx + pos) * HD + i] = KCache(v);
-        static_cast<VCache*>(vc)[((size_t) kh * ctx + pos) * HD + i] = VCache(vx[((size_t) t * HKV + kh) * HD + i]);
+        // Preserve absolute pos for RoPE even when the destination is just
+        // the current token-major panel. The normalized key is now in buf.
+        const size_t row = Panel ? (size_t) t * HKV + kh : (size_t) kh * ctx + pos;
+        static_cast<KCache*>(kc)[row * HD + i] = KCache(v);
+        if constexpr (!Panel)
+            static_cast<VCache*>(vc)[row * HD + i] = VCache(vx[((size_t) t * HKV + kh) * HD + i]);
     }
 }
 
@@ -1437,6 +1444,12 @@ struct ImgKey {
 struct Engine {
     const Model* m = nullptr;
     cudaStream_t st = nullptr;
+    bool resident = false;
+#ifdef STRATA_RESIDENT_CUDA
+    bool rotate_bounds = false;
+    strata::kv::ResidentSequence resident_kv;
+    strata::kv::ResidentSequence::Cost resident_cost{};
+#endif
     int ctx = 32768, tmax = 512;
     int kv_mode = KV_FP32;   // --kv: the K / V caches' width (fp32 default; fp16 / int8 / fp4 buy context)
     std::string dump_profile;   // --dump-expert-profile PATH: the routing counts as an STRP profile
@@ -1787,6 +1800,7 @@ struct Engine {
         return (key ? kv_k_f16 : kv_v_f16) ? Q36KvType::Fp16 : Q36KvType::Fp32;
     }
     const char* kv_type_name(bool key) const {
+        if (resident) return "resident_f16_i8";
         if (kv_mode == KV_INT8) return "int8";
         if (kv_mode == KV_Q4) return "q4_0_rotated";
         return (key ? kv_k_f16 : kv_v_f16) ? "f16" : "f32";
@@ -1829,6 +1843,17 @@ struct Engine {
                      (unsigned long long) startup_kv_bytes, (unsigned long long) startup_recurrent_bytes, warmup);
         size_t attention_states = m->has_mtp ? 1 : 0;
         for (const Layer& layer : m->layers) attention_states += layer.attn ? 1 : 0;
+#ifdef STRATA_RESIDENT_CUDA
+        if (resident) {
+            std::fprintf(stderr, " kv_layout_version=2 kv_scale_schema=resident_i8_row kv_heads=%llu kv_head_dim=%llu"
+                         " kv_attention_states=%llu resident_policy=%s resident_hot_bytes=%llu resident_index_bytes=%llu"
+                         " resident_host_bytes=%llu approximate=1",
+                         (unsigned long long) key_layout.kv_heads, (unsigned long long) key_layout.head_dim,
+                         (unsigned long long) attention_states, rotate_bounds ? "rotate256" : "all",
+                         (unsigned long long) resident_cost.hot, (unsigned long long) resident_cost.index,
+                         (unsigned long long) resident_cost.host);
+        } else
+#endif
         std::fprintf(stderr, " kv_layout_version=1 kv_scale_schema=%s kv_heads=%llu kv_head_dim=%llu kv_attention_states=%llu kv_k_allocation_bytes=%llu kv_v_allocation_bytes=%llu",
                      kv_schema_name(), (unsigned long long) key_layout.kv_heads, (unsigned long long) key_layout.head_dim,
                      (unsigned long long) attention_states, (unsigned long long) key_layout.allocation_bytes,
@@ -1880,6 +1905,7 @@ struct Engine {
         }
     }
     void* alloc_kv(bool key) const {
+        if (resident) return nullptr;
         void* p = nullptr;
         const size_t bytes = (key ? key_layout : value_layout).allocation_bytes;
         CK(cudaMalloc(&p, bytes));
@@ -1970,8 +1996,21 @@ struct Engine {
         value_layout = strata::qwen35::make_kv_layout(kv_type(false), ctx, g.n_head_kv, g.head_dim);
         size_t kv_states = m->has_mtp ? 1 : 0;
         for (const Layer& layer : m->layers) kv_states += layer.attn ? 1 : 0;
-        const size_t planned_kv_bytes = strata::qwen35::kv_checked_mul(strata::qwen35::kv_checked_mul(kv_states, (size_t) n_sess),
+        size_t planned_kv_bytes = strata::qwen35::kv_checked_mul(strata::qwen35::kv_checked_mul(kv_states, (size_t) n_sess),
             strata::qwen35::kv_checked_add(key_layout.allocation_bytes, value_layout.allocation_bytes));
+#ifdef STRATA_RESIDENT_CUDA
+        if (resident) {
+            if (use_graph || n_sess != 1 || m->has_mtp || vision || !kv_k_f16 || !kv_v_f16 ||
+                g.n_head > SR_MAX_GROUP * SR_MAX_HEADS)
+                throw std::invalid_argument("resident KV needs single-session eager text with no MTP");
+            const sr_geometry geometry{(uint32_t)ctx,(uint32_t)g.n_head_kv,(uint32_t)g.n_head,(uint32_t)g.head_dim};
+            resident_cost = resident_kv.plan(geometry,rotate_bounds,kv_states,m->layers.size());
+            std::string why;
+            if (!strata::qwen35::q36_require_host_headroom(resident_cost.host,why))
+                throw std::runtime_error("pinned KV history: " + why);
+            planned_kv_bytes = resident_cost.device;
+        }
+#endif
         const size_t T = (size_t) tmax, N = (size_t) g.n_embd, Kp = (size_t) m->top_k, FF = (size_t) g.n_ff;
         const size_t C = (size_t) g.ssm_conv_channels;
         CK(cudaStreamCreateWithFlags(&st, cudaStreamNonBlocking));
@@ -1997,12 +2036,13 @@ struct Engine {
         min_att_scores = std::max(min_att_scores, strata::qwen35::kv_checked_mul((size_t) g.n_head,
                                                                                  ((size_t) ctx + 7) & ~size_t(7)));
         kAttScoreFloats = std::max(kAttScoreFloats, min_att_scores);
-        att_s = dalloc(kAttScoreFloats);
+        if (resident) kAttScoreFloats = min_att_scores = 0;
+        att_s = resident ? nullptr : dalloc(kAttScoreFloats);
         sk_part = dalloc((size_t) kSplitK * T * (g.n_expert + 1));
-        att_p16 = dalloc_t<__half>(kAttScoreFloats);
+        att_p16 = resident ? nullptr : dalloc_t<__half>(kAttScoreFloats);
         k16 = kv_k_f16 ? nullptr : dalloc_t<__half>((size_t) g.n_head_kv * ctx * g.head_dim);
         v16 = kv_v_f16 ? nullptr : dalloc_t<__half>((size_t) g.n_head_kv * ctx * g.head_dim);
-        q16 = dalloc_t<__half>(T * g.n_head * g.head_dim);
+        q16 = resident ? nullptr : dalloc_t<__half>(T * g.n_head * g.head_dim);
         const bool mmq_avail = MMQ::built() && std::getenv("STRATA_Q36_NO_MMQ") == nullptr;
         auto mmq_ok = [&](const Layer& L) {
             return MMQ::supported(L.L.gu_type) && MMQ::supported(L.L.d_type) && MMQ::fits(L.L.gu_type, 2 * g.n_ff) &&
@@ -2153,8 +2193,8 @@ struct Engine {
             // layers and the MTP block, and its recurrent state)
             size_t n_attn = m->has_mtp ? 1 : 0, n_gdn = 0;
             for (const Layer& L : m->layers) (L.attn ? n_attn : n_gdn) += 1;
-            const size_t kv_tok_1 = kv_bytes_per_token((size_t) g.n_head_kv, (size_t) g.head_dim, n_attn);
-            const size_t per = strata::qwen35::kv_checked_mul(kv_tok_1, (size_t) ctx) +
+            const size_t kv_tok_1 = resident ? 0 : kv_bytes_per_token((size_t) g.n_head_kv, (size_t) g.head_dim, n_attn);
+            const size_t per = (resident ? planned_kv_bytes : strata::qwen35::kv_checked_mul(kv_tok_1, (size_t) ctx)) +
                                (size_t) g.n_embd * sizeof(float) +
                                (size_t) g.ssm_conv_channels * (g.ssm_d_conv - 1) * 4 * n_gdn +
                                (size_t) g.ssm_v_heads * g.ssm_state_size * g.ssm_state_size * 4 * n_gdn;
@@ -2188,12 +2228,17 @@ struct Engine {
                      strata::qwen35::one_session_staging_counted(use_mmq, n_i8 > 0, use_pf, MMQ::built()) &&
                      std::getenv("STRATA_Q36_KEEP_STAGING") != nullptr
                          ? 2 * (max_layer + kMmqTail) : 0, T * Kp * N * 4 + T * Kp * 4, peer_headroom});
+                if (resident && per > fr0)
+                    throw std::runtime_error("insufficient VRAM for resident KV and recurrent state");
                 if (f.refuse) {   // the old ending: the bare cudaMalloc line in alloc_session, or the hybrid buffers' text in place_experts
                     std::fprintf(stderr, "strata-q36: %s\n", strata::qwen35::one_session_fit_line(ctx, f).c_str());
                     std::exit(1);
                 }
             }
         }
+#ifdef STRATA_RESIDENT_CUDA
+        if (resident) resident_kv.allocate(m->layers,st);
+#endif
         for (Sess& ss : sess) alloc_session(ss);
         if (n_sess > 1) {   // the batch rows' tables: per state index the session pointers, on the device
             const size_t ns = sess[0].conv.size();
@@ -2250,7 +2295,8 @@ struct Engine {
             };
             ckpt_n = (int) std::clamp<long long>(envn("STRATA_Q36_CKPT_N", 4), 0, ctx);
             ckpt_every = std::max<long long>(1, envn("STRATA_Q36_CKPT_EVERY", 4096));
-            if (private_cache && !scoped_cache) ckpt_n = 0;
+            // GDN checkpoints alone cannot restore a past sparse page selection.
+            if ((private_cache && !scoped_cache) || resident) ckpt_n = 0;
             if (ckpt_n > 0) {
                 ckpt_conv_bytes = (size_t) g.ssm_conv_channels * (size_t) (g.ssm_d_conv - 1) * 4;
                 ckpt_S_bytes = (size_t) g.ssm_v_heads * (size_t) g.ssm_state_size * (size_t) g.ssm_state_size * 4;
@@ -2280,6 +2326,9 @@ struct Engine {
 
     /// The recurrent state and the cache to a fresh sequence.
     void reset() {
+#ifdef STRATA_RESIDENT_CUDA
+        if (resident) resident_kv.reset(private_cache);
+#endif
         const auto& g = m->g;
         for (size_t l = 0; l < conv.size(); ++l) {
             if (conv[l]) CK(cudaMemsetAsync(conv[l], 0, (size_t) g.ssm_conv_channels * (g.ssm_d_conv - 1) * 4, st));
@@ -2861,6 +2910,18 @@ struct Engine {
                 rs.ksc = d_ksc_tab ? d_ksc_tab + li * n_sess : nullptr;
                 rs.vsc = d_vsc_tab ? d_vsc_tab + li * n_sess : nullptr;
             }
+#ifdef STRATA_RESIDENT_CUDA
+            if (resident) {
+                if (rows_mode || graph_mode || verify || mtab_now || map_on)
+                    throw std::logic_error("resident KV cannot fork, speculate or rewind");
+                k_attn_prep<float,float,true><<<dim3(H + HKV,T),kThreads,0,st>>>(
+                    qg,kx,vx,L.q_norm,L.k_norm,q,gate,kx,vx,H,HKV,HD,m->n_rot,dpos,ctx,
+                    m->rope_base,m->eps,d_delta,nullptr,rs);
+                resident_kv.apply(li,p0,T,q,kx,vx,att);
+                k_gate_mul<<<grid1((int64_t)T*H*HD),kThreads,0,st>>>(att,gate,(int64_t)T*H*HD);
+            } else
+#endif
+            {
             if (kv_mode == KV_FP32 || kv_mode == KV_FP16) {
                 with_kv_types([&](auto k_type, auto v_type) {
                     k_attn_prep<decltype(k_type), decltype(v_type)><<<dim3(H + HKV, T), kThreads, 0, st>>>(qg, kx, vx, L.q_norm, L.k_norm, q, gate, rows_mode ? nullptr : kc[li],
@@ -2963,6 +3024,7 @@ struct Engine {
                                                                                n_chunk, pacc, pm, pl, rs);
                     k_attn_merge<<<nt * H, HD, 0, st>>>(pacc, pm, pl, gate, dpos, t0, H, n_chunk, att, rs);
                 }
+            }
             }
             mm(L.wo, att, y, T);
             if (hotspot_on) {
@@ -4000,6 +4062,9 @@ struct Engine {
             rows_deferred = false;
             CK(cudaMemcpyAsync(hlast, hmain, (size_t) N * 4, cudaMemcpyDeviceToDevice, st));
             pos += 1;
+#ifdef STRATA_RESIDENT_CUDA
+            if (resident) resident_kv.finish(pos);
+#endif
             after_rows(1);
             ckpt_maybe();   // (a decode step crossed a multiple of the checkpoint interval)
             on_chunk(1);
@@ -4024,7 +4089,11 @@ struct Engine {
             }
             CK(cudaMemcpyAsync(hlast, hmain + (size_t) (T - 1) * N, (size_t) N * 4, cudaMemcpyDeviceToDevice, st));
             pos += T;
-            CK(cudaStreamSynchronize(st));
+#ifdef STRATA_RESIDENT_CUDA
+            if (resident) resident_kv.finish(pos);
+            else
+#endif
+                CK(cudaStreamSynchronize(st));
             ckpt_maybe();   // (a prompt chunk crossed a multiple of the checkpoint interval)
             mtab_now = nullptr;
             map_on = false;
@@ -6053,6 +6122,11 @@ int strata::qwen35::run(int argc, char** argv) {
     if (argc == 2 && std::strcmp(argv[1], "--help") == 0) {
         std::puts("strata-q36: --cache-type-k f32|f16 --cache-type-v f32|f16 (default f32)");
         std::puts("            --kv fp32|fp16|int8|fp4 (symmetric; compressed modes require both axes)");
+#ifdef STRATA_RESIDENT_CUDA
+        std::puts("            --resident-kv all|rotate256 (experimental sparse decode, 2048..131072, HD=256)");
+        std::puts("            all scores every closed eligible page, rotate256 probes up to 256 per KV head");
+        std::puts("            approximate, text only, one session, no graph, no MTP, no cache rollback");
+#endif
         std::puts("            --peer-device N [--peer-slots N] [--peer-reserve-mib N]");
         std::puts("            --expert-profile PATH --dump-expert-profile PATH");
         std::puts(strata::qwen35::q36_kv_capabilities);
@@ -6074,6 +6148,8 @@ int strata::qwen35::run(int argc, char** argv) {
     std::string memory_mode = "legacy";
     std::string expert_slots_arg;
     int kv_mode = KV_FP32;   // --kv: fp32 (the default), fp16, fp8 (int8) or fp4 (q4_0, rotated)
+    std::string resident_policy;
+    bool unsupported_mtp = false;
     bool kv_explicit = false, k_explicit = false, v_explicit = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
@@ -6113,8 +6189,11 @@ int strata::qwen35::run(int argc, char** argv) {
             // a number of drafts; Flash-Next's "--mtp <draft layer dir>" means nothing for this family
             const std::string v = next();
             if (!v.empty() && std::isdigit((unsigned char) v[0])) mtp_d = std::atoi(v.c_str());
-            else std::fprintf(stderr, "strata-q36: ignoring --mtp %s (this family's MTP is the GGUF's own block: --mtp N "
-                                      "drafts)\n", v.c_str());
+            else {
+                unsupported_mtp = true;
+                std::fprintf(stderr, "strata-q36: ignoring --mtp %s (this family's MTP is the GGUF's own block: --mtp N "
+                                     "drafts)\n", v.c_str());
+            }
         }
         else if (a == "--draft-vocab") draft_vocab = std::atoi(next().c_str());   // the MTP drafts pick among the first N token ids
         else if (a == "--vision") vision = true;                                  // pictures (GENI): the encoder is strata-vision's
@@ -6159,6 +6238,14 @@ int strata::qwen35::run(int argc, char** argv) {
                 return 2;
             }
             seen = true;
+        }
+        else if (a == "--resident-kv" || a.rfind("--resident-kv=", 0) == 0) {
+            const auto mode = a == "--resident-kv" ? next() : a.substr(sizeof("--resident-kv=")-1);
+            if (!resident_policy.empty() || (mode != "all" && mode != "rotate256")) {
+                std::fprintf(stderr,"strata-q36: --resident-kv needs a single all or rotate256 policy\n");
+                return 2;
+            }
+            resident_policy = mode;
         }
         else if (a == "--vram-reserve-mib" || a.rfind("--vram-reserve-mib=", 0) == 0) {
             // Never let the serve compatibility fallback pretend this reserve was applied.
@@ -6211,6 +6298,26 @@ int strata::qwen35::run(int argc, char** argv) {
         cache_type_k = cache_type_v = scalar;
     } else if (cache_type_k == "f16" && cache_type_v == "f16") {
         kv_mode = KV_FP16;
+    }
+    if (!resident_policy.empty()) {
+#ifndef STRATA_RESIDENT_CUDA
+        std::fprintf(stderr,"strata-q36: resident KV requires the native CUDA build\n");
+        return 2;
+#else
+        if (ctx < SR_HOT || ctx > SR_MAX_CONTEXT || mtp_d || unsupported_mtp || batch < 0 || batch > 1 ||
+            batch_mtp || vision || !emb_file.empty() || peer_device >= 0 || draft_vocab >= 0 ||
+            (kv_explicit && kv_mode != KV_FP16) || (k_explicit && cache_type_k != "f16") ||
+            (v_explicit && cache_type_v != "f16")) {
+            std::fprintf(stderr,"strata-q36: resident KV requires text, one GPU/session, no MTP, "
+                                "f16 hot rows and context 2048..131072\n");
+            return 2;
+        }
+        kv_mode = KV_FP16;
+        cache_type_k = cache_type_v = "f16";
+        graph = false;
+        std::fprintf(stderr,"strata-q36: experimental approximate resident KV (%s), eager, no GDN rollback\n",
+                     resident_policy.c_str());
+#endif
     }
     if (expert_store != "legacy" && expert_store != "mapped-pack") {
         std::fprintf(stderr, "strata-q36: --q36-expert-store takes legacy or mapped-pack\n");
@@ -6289,6 +6396,10 @@ int strata::qwen35::run(int argc, char** argv) {
     }
     if (!projection.load((int)m.g.n_embd, (int)m.layers.size(), true)) return 2;
     Engine E;
+#ifdef STRATA_RESIDENT_CUDA
+    E.resident = !resident_policy.empty();
+    E.rotate_bounds = resident_policy == "rotate256";
+#endif
     E.kv_k_f16 = cache_type_k == "f16";
     E.kv_v_f16 = cache_type_v == "f16";
     E.private_cache = private_prompt && private_conversation;
@@ -6301,6 +6412,9 @@ int strata::qwen35::run(int argc, char** argv) {
     E.peer_reserve_mib = peer_reserve;
     E.expert_profile = expert_profile;
     E.use_graph = graph;
+    // The sparse path consumes causal panels of 128 rows, without the
+    // legacy context-sized GEMM workspace. Keep auto prefill bounded, too.
+    if (E.resident && chunk == 0) chunk = 128;
     if (chunk == 0) {
         // auto: the largest chunk (4096 .. 1024) that fits beside every expert in VRAM; 2048 when they will not all fit (a prompt chunk streams every layer's
         // experts over PCIe once, so a bigger chunk pays that once for more tokens)
@@ -6350,7 +6464,12 @@ int strata::qwen35::run(int argc, char** argv) {
             std::fprintf(stderr, "strata-q36: chunk rule: free %.2f GiB (raw %.2f, with %.2f packed), main experts %.2f GiB, chunk %d\n",
                          fr / 1073741824.0, fr_raw / 1073741824.0, packed / 1073741824.0, experts / 1073741824.0, chunk);
     }
-    E.init(m, ctx, chunk, batch, vision);
+    try {
+        E.init(m, ctx, chunk, batch, vision);
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "strata-q36: initialization failed: %s\n", e.what());
+        return 1;
+    }
     E.startup_effective(warm ? "pending" : "off", expert_store.c_str(), false, graph);
     if (!place_experts(m, E, expert_vram, cpu_threads, hybrid_rows, expert_slots, err, expert_store, model)) {
         std::fprintf(stderr, "strata-q36: %s\n", err.c_str());

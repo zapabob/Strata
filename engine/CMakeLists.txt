@@ -1102,6 +1102,25 @@ if(STRATA_BUILD_TESTS)
   add_test(NAME knapsack_profile_test COMMAND knapsack_profile_test)
 endif()
 
+
+# A fixed resident slab with either a full bound index or a bounded scan.
+# Keep the C reference runnable on a host without a CUDA toolkit.
+if(STRATA_ENABLE_CUDA OR STRATA_BUILD_TESTS)
+  enable_language(C)
+  add_library(strata_resident_ref STATIC src/core/resident.c)
+  target_compile_features(strata_resident_ref PRIVATE c_std_17)
+  target_include_directories(strata_resident_ref PUBLIC include)
+  if(NOT MSVC AND NOT APPLE)
+    target_link_libraries(strata_resident_ref PUBLIC m)
+  endif()
+  if(STRATA_BUILD_TESTS)
+    add_executable(resident_ref_test tests/kv/resident_ref_test.c)
+    target_compile_features(resident_ref_test PRIVATE c_std_17)
+    target_link_libraries(resident_ref_test PRIVATE strata_resident_ref)
+    add_test(NAME resident_ref_test COMMAND resident_ref_test)
+  endif()
+endif()
+
 # ---- strata_core (GPU runtime) ---------------------------------------------
 # Only built when a GPU backend is on, so the Phase 1 targets keep working without a toolkit.
 strata_gpu_engine()
