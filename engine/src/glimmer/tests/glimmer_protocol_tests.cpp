@@ -28,6 +28,57 @@ void check(bool cond, const char* msg, int line) {
 
 #define CHECK(c, m) check((c), (m), __LINE__)
 
+void test_tp2_device_budgets() {
+    // Simulate mixed cards, 13 global layers, 39 rings and a resident DFlash
+    // on the tail. Total free memory alone cannot certify a legal placement.
+    GlimmerPlacementRequest r;
+    r.layer_non_ffn_bytes.fill(44 * kMiB);
+    r.layer_ffn_bytes.fill(78 * 3 * kMiB);
+    r.head_and_norms_bytes = 960 * kMiB;
+    GlimmerTp2Budget b;
+    b.usable = {9650 * kMiB, 14 * kGiB};
+    b.workspace = 320 * kMiB;
+    b.draft_on_tail = 1900 * kMiB;
+    b.swa_bytes = 2 * kMiB;
+    b.global_bytes = 5 * kMiB;
+    for (int i = 0; i < kGlimmerLayers; ++i) b.sliding[i] = i % 4 != 3;
+    const auto short_ctx = plan_glimmer_tp2(r, b, 52, false, 0);
+    CHECK(short_ctx.fits && short_ctx.groups == 52 && short_ctx.split == 24,
+          "preserve the 8K bandwidth plan when both cards fit");
+    CHECK(short_ctx.bytes[0] == (52*156 + 24*44 + 18*2 + 6*5 + 320) * kMiB,
+          "account global KV and SWA by actual owner");
+    CHECK(short_ctx.bytes[1] == (26*156 + 28*44 + 21*2 + 7*5 + 320 + 960 + 1900) * kMiB,
+          "only the tail holds the output projection and drafter");
+
+    b.workspace = 704 * kMiB;
+    b.global_bytes = 256 * kMiB;
+    const auto long_ctx = plan_glimmer_tp2(r, b, 52, false, 0);
+    CHECK(long_ctx.fits && long_ctx.bytes[0] <= b.usable[0] && long_ctx.bytes[1] <= b.usable[1],
+          "fit both GPUs without reducing the requested KV capacity");
+    CHECK(long_ctx.split != 24 || long_ctx.groups != 52, "detect the 262144 OOM regression");
+    const auto manual = plan_glimmer_tp2(r, b, 52, true, 24);
+    CHECK(!manual.fits && manual.groups == 52 && manual.split == 24, "honor explicit user constraints");
+    CHECK(plan_glimmer_tp2(r, b, 52, false, 24).split == 24, "fixed split is binding");
+    CHECK(plan_glimmer_tp2(r, b, 38, true, 0).groups == 38, "fixed FFN group count is binding");
+
+    std::swap(b.usable[0], b.usable[1]);
+    const auto reversed = plan_glimmer_tp2(r, b, 29, false, 0);
+    CHECK(reversed.fits && reversed.bytes[0] <= b.usable[0] && reversed.bytes[1] <= b.usable[1],
+          "smaller tail must fit the head, DFlash and KV together");
+    CHECK(reversed.groups > 29, "reduce the FFN share on the memory-constrained tail");
+    b.usable = {0, 0};
+    CHECK(!plan_glimmer_tp2(r, b, 29, false, 0).fits, "impossible budgets have a distinct diagnostic");
+    b.usable = {16 * kGiB, 16 * kGiB};
+    b.resident_globals = 1;
+    std::swap(b.sliding[0], b.sliding[3]);
+    const auto mapped = plan_glimmer_tp2(r, b, 39, true, 1);
+    CHECK(mapped.bytes[0] == (39*156 + 44 + 256 + 704) * kMiB,
+          "count the first resident global even for a nonstandard window pattern");
+    CHECK(mapped.bytes[1] == (39*156 + 51*44 + 39*2 + 704 + 960 + 1900) * kMiB,
+          "exclude mapped history from the tail budget");
+    std::printf("[PASS] test_tp2_device_budgets\n");
+}
+
 void test_solo_routes_and_placement() {
     // All combinations of resident, eligible TP2, mapped fallback and peer access.
     for (int bits = 0; bits != 16; ++bits) {
@@ -237,6 +288,7 @@ void test_dflash_rollback_and_swa_ring_policy() {
 } // namespace
 
 int main() {
+    test_tp2_device_budgets();
     test_solo_routes_and_placement();
     test_byield_command();
     test_image_hash_and_bf16();

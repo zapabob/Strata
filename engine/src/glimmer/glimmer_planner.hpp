@@ -15,6 +15,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 
@@ -344,6 +345,71 @@ struct GlimmerPlacementRequest {
     bool selective_cpu_split = false;  // when true, concentrate CPU FFN groups on fewer layers
     GlimmerArchClass arch_override = GlimmerArchClass::Unknown;
 };
+
+// A TP2 group lives on the same device across all layers. Attention, its
+// history and the LM head follow the pipeline cut instead. An aggregate VRAM
+// check cannot determine whether those two assignments fit simultaneously.
+struct GlimmerTp2Budget {
+    std::array<uint64_t, 2> usable{};
+    std::array<bool, kGlimmerLayers> sliding{};
+    uint64_t workspace = 0;       // Per device, including prefill and draft taps.
+    uint64_t draft_on_tail = 0;
+    uint64_t draft_on_first = 0;  // Nonzero only for an explicit device override.
+    uint64_t global_bytes = 0;    // One layer of K and V, already in the requested format.
+    uint64_t swa_bytes = 0;
+    int resident_globals = kGlimmerGlobalLayers;
+};
+
+struct GlimmerTp2Plan {
+    std::array<uint64_t, 2> bytes{};
+    int groups = 0;
+    int split = 0;
+    bool fits = false;
+};
+
+inline GlimmerTp2Plan plan_glimmer_tp2(const GlimmerPlacementRequest& req,
+                                       const GlimmerTp2Budget& budget, int preferred_groups,
+                                       bool fixed_groups, int fixed_split) noexcept {
+    constexpr int min_groups = 16;  // Preserve the established TP2 kernel range.
+    constexpr int max_groups = kGlimmerFfnGroups - min_groups;
+    constexpr int default_cut = 24;
+    const int target = std::clamp(preferred_groups, min_groups, max_groups);
+    const int cut = fixed_split > 0 ? std::min(fixed_split, kGlimmerLayers - 1) : default_cut;
+    uint64_t per_group = 0;
+    std::array<uint64_t, kGlimmerLayers + 1> prefix{};
+    int global_index = 0;
+    for (int i = 0; i < kGlimmerLayers; ++i) {
+        const uint64_t ffn = req.layer_ffn_bytes[i];
+        per_group += ffn / kGlimmerFfnGroups + (ffn % kGlimmerFfnGroups != 0);
+        const uint64_t kv = budget.sliding[i] ? budget.swa_bytes :
+            (global_index++ < budget.resident_globals ? budget.global_bytes : 0);
+        prefix[i+1] = prefix[i] + req.layer_non_ffn_bytes[i] + kv;
+    }
+    const uint64_t first = budget.workspace + budget.draft_on_first +
+        (budget.draft_on_first ? req.head_and_norms_bytes : 0);
+    const uint64_t tail = budget.workspace + budget.draft_on_tail + req.head_and_norms_bytes;
+    GlimmerTp2Plan best{};
+    uint64_t best_excess = 0;
+    int best_distance = 0;
+    // First fit both devices. Among feasible plans preserve the bandwidth ratio,
+    // then minimize changes to layer ownership. If the scratch estimate is too
+    // conservative, keep the least-overcommitted plan and report that explicitly.
+    for (int g = fixed_groups ? target : min_groups; g <= (fixed_groups ? target : max_groups); ++g) {
+        for (int s = fixed_split > 0 ? cut : 1; s <= (fixed_split > 0 ? cut : kGlimmerLayers-1); ++s) {
+            const uint64_t a = first + per_group * g + prefix[s];
+            const uint64_t b = tail + per_group * (kGlimmerFfnGroups - g) + (prefix.back() - prefix[s]);
+            const uint64_t excess = std::max(a - std::min(a, budget.usable[0]),
+                                             b - std::min(b, budget.usable[1]));
+            const int distance = std::abs(g - target) * kGlimmerLayers + std::abs(s - cut);
+            if (!best.groups || excess < best_excess || (excess == best_excess && distance < best_distance)) {
+                best = {{a,b}, g, s, excess == 0};
+                best_excess = excess;
+                best_distance = distance;
+            }
+        }
+    }
+    return best;
+}
 
 struct GlimmerPlacementPlan {
     GlimmerArchClass arch = GlimmerArchClass::Unknown;

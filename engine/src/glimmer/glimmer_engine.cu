@@ -1202,7 +1202,14 @@ struct DeviceWorkspace {
         GLIMMER_CUDA_CHECK(cudaSetDevice(dev));
         T* p = nullptr;
         const size_t bytes = count * sizeof(T);
-        GLIMMER_CUDA_CHECK(cudaMalloc(&p, bytes));
+        const cudaError_t alloc_status = cudaMalloc(&p, bytes);
+        if (alloc_status != cudaSuccess) {
+            size_t free = 0, total = 0;
+            (void)cudaMemGetInfo(&free, &total);
+            std::fprintf(stderr, "[glimmer] workspace dev=%d requested=%zu bytes free=%zu total=%zu allocated=%zu\n",
+                         dev, bytes, free, total, alloc_bytes);
+            cuda_check(alloc_status, "cudaMalloc(&p, bytes)", __LINE__);
+        }
         alloc_bytes += bytes;
         ptrs_.push_back(p);
         return p;
@@ -1328,11 +1335,17 @@ int32_t sample_from_logits(const float* logits, int vocab, const SampleOptions& 
 
 // Pre-scan GGUF tensor byte counts so plan_glimmer_placement() gets exact per-layer sizes before GPU upload.
 void prescan_gguf_for_planner(const std::string& target_gguf, const std::string& draft_gguf,
-                              GlimmerPlacementRequest& req, bool& out_selector_bf16_ok) {
+                              GlimmerPlacementRequest& req, bool& out_selector_bf16_ok,
+                              GlimmerTp2Budget& tp2, int& window) {
     out_selector_bf16_ok = false;
     auto gm = GgufReader::open(target_gguf);
     const int n_layers = gm.get_i32("muse-glimmer.block_count", kGlimmerLayers);
     const int lim = std::min(n_layers, kGlimmerLayers);
+    window = gm.get_i32("muse-glimmer.attention.sliding_window", kGlimmerSwaWindow);
+    if (n_layers == kGlimmerLayers) {
+        const auto pattern = glimmer_sliding_pattern(gm, n_layers);
+        std::copy(pattern.begin(), pattern.end(), tp2.sliding.begin());
+    }
     uint64_t total_active = 0;
 
     auto tbytes = [&](const GgufReader& r, const std::string& name) -> uint64_t {
@@ -1817,6 +1830,12 @@ struct GlimmerEngine::Impl {
         return false;
     }
 
+    static int target_ring_slack(int chunk, int slots, bool auto_gpu_chunk, int sw) noexcept {
+        const int writes = std::max(chunk, kMaxDraft);
+        return (auto_gpu_chunk && chunk >= 512 && sw >= 256 && slots == 1)
+                   ? std::max(writes, 2048) : writes;
+    }
+
     static void compute_compact_ring_caps(int max_ctx_v, int sw_win, int max_write_t,
                                           int& out_alloc_cap, int& out_ring_cap) noexcept {
         if (sw_win <= 0 || sw_win >= max_ctx_v) {
@@ -1937,6 +1956,8 @@ struct GlimmerEngine::Impl {
         }
 
         GlimmerPlacementRequest preq{};
+        GlimmerTp2Budget tp2_budget{};
+        int prescan_window = 0;
         preq.n_gpus = opts.gpus;
         preq.requested_ctx = max_ctx;
         preq.requested_parallel = parallel_slots;
@@ -1985,6 +2006,10 @@ struct GlimmerEngine::Impl {
                 mem_clk_khz > 0 && bus_bits > 0) {
                 preq.mem_bw_gbs[d] = 2.0 * (static_cast<double>(mem_clk_khz) * 1e-6) * (static_cast<double>(bus_bits) / 8.0);
             }
+            // The aggregate planner may include reclaimable VRAM. Also leave
+            // the existing minimum driver reserve against live WDDM pressure.
+            const uint64_t live_reserve = glimmer_vram_safety_reserve(0, false);
+            tp2_budget.usable[d] = free_b > live_reserve ? free_b - live_reserve : 0;
             const uint64_t res_b = glimmer_vram_safety_reserve(static_cast<uint64_t>(total_b), prop.integrated != 0);
             uint64_t eff_total = std::min<uint64_t>(
                 static_cast<uint64_t>(total_b),
@@ -2020,7 +2045,8 @@ struct GlimmerEngine::Impl {
         }
 
         bool selector_bf16_ok = false;
-        prescan_gguf_for_planner(opts.target_gguf, opts.draft_gguf, preq, selector_bf16_ok);
+        prescan_gguf_for_planner(opts.target_gguf, opts.draft_gguf, preq, selector_bf16_ok,
+                                  tp2_budget, prescan_window);
 #ifdef STRATA_RESIDENT_CUDA
         if (resident) {
             // This backend validates the 52-layer 128-wide layout after load.
@@ -2165,24 +2191,52 @@ struct GlimmerEngine::Impl {
         const char* env_pp2p = std::getenv("GLIMMER_PSEUDO_P2P");
         solo_route = plan_glimmer_solo(resident, want_sli, !env_pp2p || std::atoi(env_pp2p) != 0);
         if (solo_route.tp2) {
-            // Weight SM86 slightly higher (+12%) to reflect sm86_tiled Q4_K effective bandwidth advantage over SM120.
+            // Keep the calibrated SM86 preference before applying the two memory constraints.
             const double raw_bw0 = (preq.mem_bw_gbs[0] > 1.0) ? preq.mem_bw_gbs[0] : 1.0;
             const double raw_bw1 = (preq.mem_bw_gbs[1] > 1.0) ? preq.mem_bw_gbs[1] : 1.0;
             const double bw0 = (preq.sm_major == 8 && preq.sm_minor == 6) ? (raw_bw0 * 1.15) : raw_bw0;
             const double bw1 = raw_bw1;
             int g0 = static_cast<int>(std::llround(static_cast<double>(kGlimmerFfnGroups) * (bw0 / (bw0 + bw1))));
-            if (const char* env_g0 = std::getenv("GLIMMER_PSEUDO_SLI_DEV0_GROUPS"); env_g0 && *env_g0) {
-                g0 = std::atoi(env_g0);
-            }
-            // Clamp dev0 FFN groups so GPU 0 stays comfortably within usable VRAM alongside ~24 Attention layers.
-            g0 = std::clamp(g0, 16, kGlimmerFfnGroups - 16);
-            load_opts.tp2_ffn_dev0_groups = g0;
-            if (opts.split_layer <= 0) {
-                split_override = 24;
-            }
+            const char* env_g0 = std::getenv("GLIMMER_PSEUDO_SLI_DEV0_GROUPS");
+            const bool fixed_groups = env_g0 && *env_g0;
+            if (fixed_groups) g0 = std::atoi(env_g0);
+            if (opts.split_layer >= kGlimmerLayers)
+                throw std::invalid_argument("Glimmer TP2 needs at least one attention layer on each GPU");
+
+            // The captured split path collects taps on the tail. Placing the drafter
+            // there also aliases the LM head and avoids another full projection.
+            const char* draft_env = std::getenv("GLIMMER_DRAFT_DEVICE");
+            const bool draft_first = draft_env && std::strcmp(draft_env, "0") == 0;
+            load_opts.tp2_draft_device = draft_first ? 0 : 1;
+            const auto draft = preq.draft_bytes + (load_opts.host_selector ? 0 : preq.selector_bytes);
+            if (draft_first) tp2_budget.draft_on_first = draft;
+            else tp2_budget.draft_on_tail = draft;
+
+            for (int d = 0; d < 2; ++d)
+                tp2_budget.usable[d] = std::min(plan.usable_vram_bytes[d], tp2_budget.usable[d]);
+            tp2_budget.workspace = estimate_prefill_scratch_bytes(kMaxChunk);
+            tp2_budget.resident_globals = kv_resident_layers;
+            int swa_alloc = 0, swa_ring = 0;
+            const int sw = std::min(max_ctx, prescan_window);
+            const int slack = target_ring_slack(kMaxChunk, parallel_slots,
+                                                opts.prefill_chunk == 0, sw);
+            compute_compact_ring_caps(max_ctx, sw, slack, swa_alloc, swa_ring);
+            tp2_budget.swa_bytes = 2ull * swa_alloc *
+                kv_row_bytes_for_mode(swa_kv_mode, kGlimmerKvHeads, kGlimmerHeadDim);
+            tp2_budget.global_bytes = 2ull * max_ctx *
+                kv_row_bytes_for_mode(global_kv_mode, kGlimmerKvHeads, kGlimmerHeadDim);
+
+            const auto tp = plan_glimmer_tp2(preq, tp2_budget, g0, fixed_groups, opts.split_layer);
+            load_opts.tp2_ffn_dev0_groups = tp.groups;
+            split_override = tp.split;
             std::fprintf(stderr,
                          "[glimmer] pseudo_sli_tp2: enabled (FFN groups dev0=%d dev1=%d of %d, bw=%.0f/%.0f GB/s, attn_split=%d)\n",
-                         g0, kGlimmerFfnGroups - g0, kGlimmerFfnGroups, raw_bw0, raw_bw1, split_override);
+                         tp.groups, kGlimmerFfnGroups - tp.groups, kGlimmerFfnGroups, raw_bw0, raw_bw1, split_override);
+            std::fprintf(stderr,
+                         "[glimmer] tp2_budget: need_mib=%.1f/%.1f usable_mib=%.1f/%.1f draft_device=%d estimate=%s\n",
+                         double(tp.bytes[0])/kMiB, double(tp.bytes[1])/kMiB,
+                         double(tp2_budget.usable[0])/kMiB, double(tp2_budget.usable[1])/kMiB,
+                         draft ? load_opts.tp2_draft_device : -1, tp.fits ? "fits" : "overcommitted");
         }
 
         // 3. Load optional CPU vision encoder & image caches.
@@ -2367,10 +2421,9 @@ struct GlimmerEngine::Impl {
         }
 
         // 7. Compute compact modulo SWA & draft KV ring capacities (NO power-of-2 4096 rounding!).
-        const int max_write_t = std::max(kMaxChunk, kMaxDraft);
         target_sw_win = (cfg.sliding_window > 0) ? std::min(max_ctx, cfg.sliding_window) : 0;
         const bool ample_swa_headroom = (opts.prefill_chunk == 0 && !has_cpu_ffn && kMaxChunk >= 512 && target_sw_win >= 256);
-        const int swa_slack = (ample_swa_headroom && parallel_slots == 1) ? std::max(max_write_t, 2048) : max_write_t;
+        const int swa_slack = target_ring_slack(kMaxChunk, parallel_slots, ample_swa_headroom, target_sw_win);
         compute_compact_ring_caps(max_ctx, target_sw_win, swa_slack,
                                   target_swa_alloc_cap, target_swa_ring_cap);
         if (model.df_cfg.enabled) {

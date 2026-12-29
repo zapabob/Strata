@@ -150,11 +150,21 @@ struct HostEmbedding {
     size_t row_bytes = 0;
 };
 
+inline std::vector<uint8_t> glimmer_sliding_pattern(const GgufReader& gm, int layers) {
+    const auto pat = gm.get_bool_array("muse-glimmer.attention.sliding_window_pattern");
+    std::vector<uint8_t> sliding(static_cast<size_t>(layers));
+    const bool use_header = static_cast<int>(pat.size()) == layers;
+    for (int i = 0; i < layers; ++i)
+        sliding[i] = use_header ? (pat[i] ? 1 : 0) : (i % 4 != 3);
+    return sliding;
+}
+
 struct GlimmerLoadOptions {
     bool host_selector = false;     // keep DFlash-2 pred/succ tables in pinned host RAM
     int cpu_ffn_groups[52] = {};    // per-layer FFN intermediate groups (x256) kept on CPU before upload
     bool pack_q4k_sm70 = true;      // GLIMMER_PACK_Q4K (read in GlimmerEngine::Impl init list)
     bool tiles70_sm70 = true;       // GLIMMER_TILES70 (read in GlimmerEngine::Impl init list)
+    int tp2_draft_device = -1;      // TP2 has already budgeted the drafter and its head.
     int tp2_ffn_dev0_groups = 0;    // Pseudo-SLI Asymmetric FFN TP2: GPU 0 groups (x256); 0 = off
 };
 
@@ -821,13 +831,7 @@ public:
         cfg.eos_id         = gm.get_i32("tokenizer.ggml.eos_token_id", 200001);
         cfg.eot_id         = gm.get_i32("tokenizer.ggml.eot_token_id", 200008);
 
-        cfg.sw_pattern.resize(static_cast<size_t>(cfg.n_layers), 1);
-        const auto pat = gm.get_bool_array("muse-glimmer.attention.sliding_window_pattern");
-        if (static_cast<int>(pat.size()) == cfg.n_layers) {
-            for (int i = 0; i < cfg.n_layers; ++i) cfg.sw_pattern[i] = pat[i] ? 1 : 0;
-        } else {
-            for (int i = 0; i < cfg.n_layers; ++i) cfg.sw_pattern[i] = (i % 4 != 3) ? 1 : 0;
-        }
+        cfg.sw_pattern = glimmer_sliding_pattern(gm, cfg.n_layers);
 
         // Load token_embd into host RAM (saves ~740 MiB VRAM on 16 GiB GPUs)
         {
@@ -921,7 +925,8 @@ public:
                                  opts.pack_q4k_sm70, opts.tiles70_sm70);
 
         if (!draft_gguf.empty()) {
-            const int chosen_draft_dev = pick_draft_device(draft_gguf, gm, tail_dev, opts.host_selector);
+            const int chosen_draft_dev = opts.tp2_draft_device >= 0 ? opts.tp2_draft_device :
+                pick_draft_device(draft_gguf, gm, tail_dev, opts.host_selector);
             if (chosen_draft_dev != tail_dev) {
                 output_weight_draft = load_mat(gm, out_name, chosen_draft_dev, cfg.n_embd, cfg.vocab_size,
                                                true, max_pack_elems, opts.pack_q4k_sm70, opts.tiles70_sm70);
