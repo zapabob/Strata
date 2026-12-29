@@ -7714,9 +7714,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "universal_gguf",
+   "note": "CPU dispatch detects available instructions. Use scalar or avx2 to restrict it. (engine/src/universal_gguf/universal_cpu_isa.c:222)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -9279,7 +9279,7 @@
    "reads": [
     {
      "file": "engine/src/dsv41/ds4_model.cu",
-     "line": 4486,
+     "line": 4661,
      "backend": "hip",
      "fn": "env_tri"
     }
@@ -9293,9 +9293,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "rollback",
+   "owner": "dsv41",
+   "note": "The RDNA3 dense prefill GEMM precedes hipBLAS outside the 0.2.6 profile. Set 0 to disable it. (engine/src/dsv41/ds4_model.cu:4661)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -11586,6 +11586,62 @@
    "retired_in": ""
   },
   {
+   "name": "STRATA_DFLY_CONF_THRESH",
+   "backends": [
+    "metal"
+   ],
+   "reads": [
+    {
+     "file": "engine/metal/src/hy4flash_gguf/dfly.cpp",
+     "line": 115,
+     "backend": "metal",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "float",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "default",
+   "owner": "metal/engine",
+   "note": "Metal DFly confidence threshold. Unset uses 0. (engine/metal/src/hy4flash_gguf/dfly.cpp:115)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_DFLY_NO_ADAPTIVE",
+   "backends": [
+    "metal"
+   ],
+   "reads": [
+    {
+     "file": "engine/metal/src/hy4flash_gguf/dfly.cpp",
+     "line": 124,
+     "backend": "metal",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "int",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "rollback",
+   "owner": "metal/engine",
+   "note": "Adaptive DFly drafting is enabled unless this is a nonzero integer. (engine/metal/src/hy4flash_gguf/dfly.cpp:124)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
    "name": "STRATA_DF_BRANCH",
    "backends": [
     "cuda-hip"
@@ -12598,7 +12654,7 @@
    "reads": [
     {
      "file": "engine/src/dsv41/ds4_model.cu",
-     "line": 4311,
+     "line": 4486,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -12612,9 +12668,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "dsv41",
+   "note": "Override the automatic attention slab size in MiB. An explicit value is at least 1. (engine/src/dsv41/ds4_model.cu:4486)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -12626,13 +12682,13 @@
    "reads": [
     {
      "file": "engine/src/dsv41/ds4_model.cu",
-     "line": 7374,
+     "line": 7634,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/dsv41/ds4_model.cu",
-     "line": 7397,
+     "line": 7657,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -12646,9 +12702,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "dsv41",
+   "note": "Select a CPU pool configuration by name. Setting it bypasses automatic lane tuning. (engine/src/dsv41/ds4_model.cu:7634)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -12660,7 +12716,7 @@
    "reads": [
     {
      "file": "engine/src/dsv41/ds4_model.cu",
-     "line": 1577,
+     "line": 1703,
      "backend": "cuda-hip",
      "fn": "env_f"
     }
@@ -12674,9 +12730,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "research",
+   "owner": "dsv41",
+   "note": "Nonzero enables feedback only with a positive disk skip weight. Skipping can change answers. (engine/src/dsv41/ds4_model.cu:1703)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -12688,7 +12744,7 @@
    "reads": [
     {
      "file": "engine/src/dsv41/ds4_model.cu",
-     "line": 1580,
+     "line": 1706,
      "backend": "cuda-hip",
      "fn": "env_f"
     }
@@ -12702,9 +12758,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "research",
+   "owner": "dsv41",
+   "note": "Disk skip controller budget, normally 512 with a minimum of 1. (engine/src/dsv41/ds4_model.cu:1706)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -12716,7 +12772,7 @@
    "reads": [
     {
      "file": "engine/src/dsv41/ds4_model.cu",
-     "line": 1546,
+     "line": 1672,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -12730,9 +12786,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "research",
+   "owner": "dsv41",
+   "note": "First layer eligible for experimental disk expert skipping, normally 0. (engine/src/dsv41/ds4_model.cu:1672)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -12744,7 +12800,7 @@
    "reads": [
     {
      "file": "engine/src/dsv41/ds4_model.cu",
-     "line": 1579,
+     "line": 1705,
      "backend": "cuda-hip",
      "fn": "env_f"
     }
@@ -12758,9 +12814,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "research",
+   "owner": "dsv41",
+   "note": "Disk skip controller settling interval, normally 64 with a minimum of 4. (engine/src/dsv41/ds4_model.cu:1705)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -12772,7 +12828,7 @@
    "reads": [
     {
      "file": "engine/src/dsv41/ds4_model.cu",
-     "line": 1534,
+     "line": 1660,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -12786,9 +12842,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "research",
+   "owner": "dsv41",
+   "note": "Positive thresholds omit small routed contributions on disk misses. Off at 0. Answers can change. (engine/src/dsv41/ds4_model.cu:1660)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -12800,7 +12856,7 @@
    "reads": [
     {
      "file": "engine/src/dsv41/ds4_model.cu",
-     "line": 1578,
+     "line": 1704,
      "backend": "cuda-hip",
      "fn": "env_f"
     }
@@ -12814,9 +12870,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "research",
+   "owner": "dsv41",
+   "note": "Disk skip controller window, normally 32 with a minimum of 4. (engine/src/dsv41/ds4_model.cu:1704)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -12842,9 +12898,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "dsv41",
+   "note": "Cumulative draft confidence cutoff. The newer gfx12 profile uses 0.5 and other profiles use 0. (engine/src/dsv41/ds4_main.cpp:250)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -12882,9 +12938,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "research",
+   "owner": "dsv41",
+   "note": "Override automatic selection of the HIP expert kernel for comparisons on supported devices. (engine/src/dsv41/ds4_iq_hip.inc:274)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -12896,7 +12952,7 @@
    "reads": [
     {
      "file": "engine/src/dsv41/ds4_model.cu",
-     "line": 7353,
+     "line": 7613,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -12910,9 +12966,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "dsv41",
+   "note": "Leave two logical CPUs free when the lane would use all CPUs and no thread count was supplied. (engine/src/dsv41/ds4_model.cu:7613)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -12924,7 +12980,7 @@
    "reads": [
     {
      "file": "engine/src/dsv41/ds4_model.cu",
-     "line": 15663,
+     "line": 16010,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -12938,9 +12994,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "rollback",
+   "owner": "dsv41",
+   "note": "Eligible chunks can capture internal restore points. Set 0 to disable these marks. (engine/src/dsv41/ds4_model.cu:16010)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13005,9 +13061,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "rollback",
+   "owner": "dsv41",
+   "note": "Set 1 to route expert sets through GEMM tiles instead of the light kernel where supported. (engine/src/dsv41/ds4_iq.cu:1513)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13046,9 +13102,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "rollback",
+   "owner": "dsv41",
+   "note": "Set 1 to disable the tensor-core paths that honor this switch. (engine/src/dsv41/ds4_gguf.cu:1086)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13060,13 +13116,13 @@
    "reads": [
     {
      "file": "engine/src/dsv41/ds4_model.cu",
-     "line": 6488,
+     "line": 6734,
      "backend": "cuda-hip",
      "fn": "env_f"
     },
     {
      "file": "engine/src/dsv41/ds4_model.cu",
-     "line": 6493,
+     "line": 6739,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -13080,9 +13136,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "rollback",
+   "owner": "dsv41",
+   "note": "Windows single-GPU pinning defaults to on demand. Set 0 to disable it. (engine/src/dsv41/ds4_model.cu:6734)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13094,7 +13150,7 @@
    "reads": [
     {
      "file": "engine/src/dsv41/ds4_model.cu",
-     "line": 6498,
+     "line": 6744,
      "backend": "cuda-hip",
      "fn": "env_f"
     }
@@ -13108,9 +13164,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "dsv41",
+   "note": "Optional cap for pinned memory in GiB. Unset passes 0 to the pinning policy. (engine/src/dsv41/ds4_model.cu:6744)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13136,9 +13192,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "dsv41",
+   "note": "Memory budget for retained prompt prefixes, normally 2 GiB. (engine/src/dsv41/ds4_main.cpp:936)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13164,9 +13220,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "dsv41",
+   "note": "Keep up to two prefixes when restore points are available. Set 0 to disable retention. (engine/src/dsv41/ds4_main.cpp:935)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13192,9 +13248,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "dsv41",
+   "note": "Shortest retained prefix in tokens, normally 1024. (engine/src/dsv41/ds4_main.cpp:937)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13220,9 +13276,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "research",
+   "owner": "dsv41",
+   "note": "Presence enables the early stop at a retained prefix boundary, including a value of 0. (engine/src/dsv41/ds4_main.cpp:1375)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13234,7 +13290,7 @@
    "reads": [
     {
      "file": "engine/src/dsv41/ds4_model.cu",
-     "line": 13501,
+     "line": 13771,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -13248,9 +13304,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "rollback",
+   "owner": "dsv41",
+   "note": "Eligible prompts use exact skipping in mode 1. Mode 0 disables it and mode 2 can change answers. (engine/src/dsv41/ds4_model.cu:13771)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13262,7 +13318,7 @@
    "reads": [
     {
      "file": "engine/src/dsv41/ds4_model.cu",
-     "line": 1542,
+     "line": 1668,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -13276,9 +13332,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "research",
+   "owner": "dsv41",
+   "note": "Experimental RAM expert skip threshold. Zero disables it. Omitting contributions can change answers. (engine/src/dsv41/ds4_model.cu:1668)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13290,13 +13346,13 @@
    "reads": [
     {
      "file": "engine/src/dsv41/ds4_model.cu",
-     "line": 1526,
+     "line": 1652,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/dsv41/ds4_model.cu",
-     "line": 1526,
+     "line": 1652,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -13310,9 +13366,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "opt-in",
+   "owner": "dsv41",
+   "note": "A nonzero integer requests the optional RAM tier for experts. (engine/src/dsv41/ds4_model.cu:1652)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13338,9 +13394,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "dsv41",
+   "note": "Number of pipeline chunk groups per read piece, normally 1. (engine/src/dsv41/ds4_main.cpp:1670)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13366,9 +13422,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "opt-in",
+   "owner": "dsv41",
+   "note": "A positive value allows piecewise reads when prompt chunking is available. (engine/src/dsv41/ds4_main.cpp:1668)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13394,9 +13450,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "dsv41",
+   "note": "Reader scheduling rounds, normally 1. (engine/src/dsv41/ds4_main.cpp:1672)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13408,7 +13464,7 @@
    "reads": [
     {
      "file": "engine/src/dsv41/ds4_model.cu",
-     "line": 7690,
+     "line": 7950,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -13424,15 +13480,15 @@
    "launch_sets": [
     {
      "file": "terminal/serve/server.py",
-     "line": 1023,
+     "line": 936,
      "value": "4"
     }
    ],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "dsv41",
+   "note": "Default limit of four restore points. Set 0 to disable them. (engine/src/dsv41/ds4_model.cu:7950)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13458,9 +13514,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "rollback",
+   "owner": "dsv41",
+   "note": "Tail snapshots are skipped when rereading costs less. Set 0 to keep every eligible tail. (engine/src/dsv41/ds4_main.cpp:670)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13492,9 +13548,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "rollback",
+   "owner": "dsv41",
+   "note": "Prompt reuse is enabled unless explicitly set to 0. (engine/src/dsv41/ds4_main.cpp:694)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13520,9 +13576,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "dsv41",
+   "note": "Maximum retained conversation slots when enabled, normally 4. (engine/src/dsv41/ds4_main.cpp:695)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13548,9 +13604,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "dsv41",
+   "note": "Retention period for saved conversations, normally seven days. (engine/src/dsv41/ds4_main.cpp:697)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13584,15 +13640,15 @@
    "launch_sets": [
     {
      "file": "terminal/serve/server.py",
-     "line": 6450,
+     "line": 6630,
      "value": "str(Path(log).parent / \"ds4-slots\")"
     }
    ],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "dsv41",
+   "note": "Directory for retained text conversations. The server chooses ds4-slots beside its log. Direct launches use the pack's slots directory. (engine/src/dsv41/ds4_main.cpp:1007)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13620,15 +13676,15 @@
    "launch_sets": [
     {
      "file": "terminal/serve/server.py",
-     "line": 6447,
+     "line": 6627,
      "value": "DS41_SLOT_GB_DEFAULT"
     }
    ],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "dsv41",
+   "note": "Slot folder budget in GiB. The server supplies 2 and direct launches use 16. The newest slot can exceed this limit. (engine/src/dsv41/ds4_main.cpp:698)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13662,15 +13718,15 @@
    "launch_sets": [
     {
      "file": "terminal/serve/server.py",
-     "line": 6446,
+     "line": 6626,
      "value": "DS41_SLOT_KEEP_DEFAULT"
     }
    ],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "rollback",
+   "owner": "dsv41",
+   "note": "The server enables displaced text conversation storage in RAM and on disk. Set 0 to opt out. Direct launches require explicit enablement. (engine/src/dsv41/ds4_main.cpp:693)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13696,9 +13752,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "dsv41",
+   "note": "Minimum conversation length for a saved slot, normally 1024 tokens. (engine/src/dsv41/ds4_main.cpp:696)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13710,7 +13766,7 @@
    "reads": [
     {
      "file": "engine/src/dsv41/ds4_model.cu",
-     "line": 10337,
+     "line": 10607,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -13724,9 +13780,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "opt-in",
+   "owner": "dsv41",
+   "note": "Mode 1 requests the streaming lane. Mode 2 keeps slots without streaming. DS4_STREAM takes precedence. (engine/src/dsv41/ds4_model.cu:10607)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13752,9 +13808,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "research",
+   "owner": "dsv41/sycl",
+   "note": "Presence reports SYCL spill statistics even for zero spills. (engine/src/dsv41/sycl/ds4_sycl_rt.dp.cpp:661)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13780,9 +13836,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "dsv41",
+   "note": "Override Linux transparent huge page selection. An unset value follows the system policy. (engine/src/dsv41/ds4_os.hpp:953)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13808,9 +13864,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "rollback",
+   "owner": "dsv41",
+   "note": "Eligible HIP gate and up tiles read the F16 copy. Set 0 to return to F32 rows. (engine/src/dsv41/ds4_iq_hip_r.inc:219)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13829,7 +13885,7 @@
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 4535,
+     "line": 4620,
      "backend": "cuda",
      "fn": "set_default_env"
     }
@@ -13845,9 +13901,9 @@
    "doc_mentions": [
     "docs/CUDA_MUSE_135.md:400"
    ],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "Hakua",
+   "note": "Windows startup supplies 1 under Hakua evolve when unset. This assignment alone does not establish relay use. (engine/src/dsv41/ds4_main.cpp:2638)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -13859,13 +13915,13 @@
    "reads": [
     {
      "file": "engine/src/dsv41/ds4_model.cu",
-     "line": 3083,
+     "line": 3258,
      "backend": "cuda",
      "fn": "getenv"
     },
     {
      "file": "engine/src/dsv41/ds4_model.cu",
-     "line": 3084,
+     "line": 3259,
      "backend": "cuda",
      "fn": "getenv"
     }
@@ -13879,9 +13935,44 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "research",
+   "owner": "dsv41",
+   "note": "A value other than 0 requests unloading the drafter before the memory audit. (engine/src/dsv41/ds4_model.cu:3258)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_DSV41_ENGRAM_Q8",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/q4lite/q4_main.cpp",
+     "line": 405,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "string",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [
+    "terminal/strata_control/engram_bridge.py"
+   ],
+   "launch_sets": [],
+   "launch_reads": [
+    {
+     "file": "terminal/strata_control/engram_bridge.py",
+     "line": 99
+    }
+   ],
+   "doc_mentions": [],
+   "status": "opt-in",
+   "owner": "q4lite",
+   "note": "Local Engram table path used by Q4lite when the explicit shard and STRATA_MUSE_DSV41_SHARD3 are absent. (engine/src/q4lite/q4_main.cpp:405)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -14314,9 +14405,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "rollback",
+   "owner": "core",
+   "note": "The expert cache allows a fallback when VMM is unavailable. Set 0 to disable it. (engine/src/core/expert_cache.cpp:802)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -14718,9 +14809,9 @@
    "doc_mentions": [
     "docs/GREEDY_READBACK.md:10"
    ],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "research",
+   "owner": "ergo",
+   "note": "Presence requests full logits instead of the greedy ID readback path. (engine/src/ergo/ergo_main.cpp:245)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -16052,9 +16143,331 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "opt-in",
+   "owner": "kernels/cuda",
+   "note": "Set 1 to request the native FA4 decode path when supported. (engine/src/kernels/cuda/native_fa4_decode.cuh:87)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_FAST_WEIGHT_ANCHORS",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/core/fast_weight_kv.cpp",
+     "line": 56,
+     "backend": "cuda-hip",
+     "fn": "env_u32"
+    },
+    {
+     "file": "engine/include/strata/core/o1_kv_budget.hpp",
+     "line": 103,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "string",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [
+    {
+     "file": "engine/src/program/generate.cpp",
+     "line": 4655
+    }
+   ],
+   "engine_defaults": [],
+   "launch_files": [
+    "terminal/strata_control/fast_weight_kv.py"
+   ],
+   "launch_sets": [
+    {
+     "file": "terminal/strata_control/fast_weight_kv.py",
+     "line": 50,
+     "value": "str(int(anchors))"
+    }
+   ],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "default",
+   "owner": "Hakua",
+   "note": "Anchor count. Fast weights default to 512 and the physical KV policy defaults to 128. (engine/src/core/fast_weight_kv.cpp:56)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_FAST_WEIGHT_CHUNK",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/core/fast_weight_kv.cpp",
+     "line": 58,
+     "backend": "cuda-hip",
+     "fn": "env_u32"
+    }
+   ],
+   "parse": "string",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "default",
+   "owner": "Hakua",
+   "note": "Incremental fast-weight prefill chunk in tokens, normally 256 with a range of 32 to 4096. (engine/src/core/fast_weight_kv.cpp:58)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_FAST_WEIGHT_ETA",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/core/fast_weight_kv.cpp",
+     "line": 59,
+     "backend": "cuda-hip",
+     "fn": "env_f32"
+    }
+   ],
+   "parse": "string",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "default",
+   "owner": "Hakua",
+   "note": "Base update rate, normally 0.08 with a range of 0.0001 to 1. (engine/src/core/fast_weight_kv.cpp:59)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_FAST_WEIGHT_KV",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/core/fast_weight_kv.cpp",
+     "line": 47,
+     "backend": "cuda-hip",
+     "fn": "env_lower"
+    },
+    {
+     "file": "engine/include/strata/core/o1_kv_budget.hpp",
+     "line": 94,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "flag",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [
+    {
+     "file": "engine/src/program/generate.cpp",
+     "line": 4647
+    }
+   ],
+   "engine_defaults": [],
+   "launch_files": [
+    "terminal/strata_control/fast_weight_kv.py"
+   ],
+   "launch_sets": [
+    {
+     "file": "terminal/strata_control/fast_weight_kv.py",
+     "line": 46,
+     "value": "norm"
+    }
+   ],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "default",
+   "owner": "Hakua",
+   "note": "Use off, auto or strict. Fast-weight updates default to off while the physical slot policy defaults to auto. (engine/src/core/fast_weight_kv.cpp:47)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_FAST_WEIGHT_KV_MIB",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/core/fast_weight_kv.cpp",
+     "line": 55,
+     "backend": "cuda-hip",
+     "fn": "env_u32"
+    },
+    {
+     "file": "engine/include/strata/core/o1_kv_budget.hpp",
+     "line": 95,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "string",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [
+    {
+     "file": "engine/src/program/generate.cpp",
+     "line": 4651
+    }
+   ],
+   "engine_defaults": [],
+   "launch_files": [
+    "terminal/strata_control/fast_weight_kv.py"
+   ],
+   "launch_sets": [
+    {
+     "file": "terminal/strata_control/fast_weight_kv.py",
+     "line": 48,
+     "value": "str(int(budget_mib))"
+    }
+   ],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "default",
+   "owner": "Hakua",
+   "note": "Budget in MiB. Fast weights default to 32 and the physical slot policy defaults to 1024. Minimum slot counts can override the target. (engine/src/core/fast_weight_kv.cpp:55)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_FAST_WEIGHT_SINKS",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/core/fast_weight_kv.cpp",
+     "line": 57,
+     "backend": "cuda-hip",
+     "fn": "env_u32"
+    }
+   ],
+   "parse": "string",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "default",
+   "owner": "Hakua",
+   "note": "Protected prefix tokens, normally 16 and capped at half the anchor budget. (engine/src/core/fast_weight_kv.cpp:57)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_FAST_WEIGHT_SPILL",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/core/fast_weight_kv.cpp",
+     "line": 62,
+     "backend": "cuda-hip",
+     "fn": "env_lower"
+    }
+   ],
+   "parse": "flag",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [
+    {
+     "file": "engine/src/program/generate.cpp",
+     "line": 4659
+    }
+   ],
+   "engine_defaults": [],
+   "launch_files": [
+    "terminal/strata_control/fast_weight_kv.py"
+   ],
+   "launch_sets": [
+    {
+     "file": "terminal/strata_control/fast_weight_kv.py",
+     "line": 51,
+     "value": "\"1\" if fail_closed_spill else \"0\""
+    }
+   ],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "rollback",
+   "owner": "Hakua",
+   "note": "Fast weights allow fallback to exact KV by default. Setting 0 disables this safety fallback. (engine/src/core/fast_weight_kv.cpp:62)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_FAST_WEIGHT_SPILL_ERR",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/core/fast_weight_kv.cpp",
+     "line": 61,
+     "backend": "cuda-hip",
+     "fn": "env_f32"
+    }
+   ],
+   "parse": "flag",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "default",
+   "owner": "Hakua",
+   "note": "Residual threshold for fast-weight fallback, normally 0.65 with a range of 0.1 to 2. (engine/src/core/fast_weight_kv.cpp:61)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_FAST_WEIGHT_TRUST",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/core/fast_weight_kv.cpp",
+     "line": 60,
+     "backend": "cuda-hip",
+     "fn": "env_f32"
+    }
+   ],
+   "parse": "flag",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "default",
+   "owner": "Hakua",
+   "note": "Update norm limit, normally 1 with a range of 0.05 to 16. (engine/src/core/fast_weight_kv.cpp:60)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -18524,11 +18937,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [
-    "docs/HAKUA_RELEASE.md:53"
+    "docs/HAKUA_RELEASE.md:67"
    ],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "rollback",
+   "owner": "kernels",
+   "note": "Strict GDN FP32 handling is enabled unless the value starts with 0. (engine/include/strata/kernels/hp_control.hpp:120)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -19826,6 +20239,90 @@
    "retired_in": ""
   },
   {
+   "name": "STRATA_GLIMMER_NO_W2_KV5",
+   "backends": [
+    "sycl"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/glimmer/sycl/glimmer_sycl_w2_kv5.hpp",
+     "line": 55,
+     "backend": "sycl",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "flag",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "rollback",
+   "owner": "glimmer/sycl",
+   "note": "Set 1 to bypass the default SYCL W2 KV5 path. (engine/src/glimmer/sycl/glimmer_sycl_w2_kv5.hpp:55)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_GLIMMER_NO_W2_NORM",
+   "backends": [
+    "sycl"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/glimmer/sycl/glimmer_sycl_w2_norm.hpp",
+     "line": 34,
+     "backend": "sycl",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "flag",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "rollback",
+   "owner": "glimmer/sycl",
+   "note": "Set 1 to bypass the default SYCL W2 normalization path. (engine/src/glimmer/sycl/glimmer_sycl_w2_norm.hpp:34)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_GLIMMER_NO_W2_PREFILL",
+   "backends": [
+    "sycl"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/glimmer/sycl/glimmer_sycl_w2_prefill.hpp",
+     "line": 866,
+     "backend": "sycl",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "flag",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "rollback",
+   "owner": "glimmer/sycl",
+   "note": "Set 1 to bypass the default SYCL W2 prefill path. (engine/src/glimmer/sycl/glimmer_sycl_w2_prefill.hpp:866)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
    "name": "STRATA_GLIMMER_SYCL_SPILLS",
    "backends": [
     "sycl"
@@ -19882,6 +20379,34 @@
    "retired_in": ""
   },
   {
+   "name": "STRATA_GLM54_TRACE",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/universal_gguf/universal_gpu.cu",
+     "line": 933,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "flag",
+   "default_state": "off",
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "research",
+   "owner": "universal_gguf",
+   "note": "Set 1 to trace GLM-5.4 execution. (engine/src/universal_gguf/universal_gpu.cu:933)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
    "name": "STRATA_GLM_EXL3_DECODE",
    "backends": [
     "cuda"
@@ -19903,9 +20428,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "dsv41",
+   "note": "CUDA selects legacy kernels below compute capability 8 and new kernels otherwise. Use legacy or new to override. (engine/src/dsv41/vendor/exl3.cu:1287)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -23730,9 +24255,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "research",
+   "owner": "prefill",
+   "note": "Nonzero enables cosine diagnostics for hyper-connections. (engine/src/prefill/kernels.cu:202)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -24267,9 +24792,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "research",
+   "owner": "prefill",
+   "note": "Experimental shrink coefficient. Values outside (0, 1] disable shrinking. (engine/src/prefill/kernels.cu:209)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -26812,7 +27337,7 @@
    "reads": [
     {
      "file": "engine/src/core/layer.cpp",
-     "line": 2029,
+     "line": 2032,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
@@ -26824,37 +27349,43 @@
     },
     {
      "file": "engine/src/glimmer/glimmer_qsa_engram.cuh",
-     "line": 248,
+     "line": 196,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/muse_glimmer/muse_glimmer_gpu.cu",
-     "line": 306,
+     "line": 307,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/muse_glimmer/muse_glimmer_gpu.cu",
-     "line": 2241,
+     "line": 2299,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/muse_glimmer/muse_glimmer_gpu.cu",
-     "line": 3387,
+     "line": 3499,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 4537,
+     "line": 4622,
      "backend": "cuda",
      "fn": "set_default_env"
     },
     {
+     "file": "engine/src/universal_gguf/universal_gpu.cu",
+     "line": 928,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    },
+    {
      "file": "engine/include/strata/dsv41/ds4_hp_lightcone_mhc.cuh",
-     "line": 55,
+     "line": 60,
      "backend": "cuda-hip",
      "fn": "env_flag_on"
     },
@@ -26866,29 +27397,30 @@
     }
    ],
    "parse": "flag",
-   "default_state": null,
+   "default_state": "on",
    "code_default": null,
    "engine_sets": [],
    "engine_defaults": [],
    "launch_files": [
-    "terminal/serve/server.py",
     "terminal/strata_cli/launch/cmd.py",
-    "terminal/strata_cli/launch/runner.py"
+    "terminal/strata_cli/launch/runner.py",
+    "terminal/strata_control/speed_switches.py"
    ],
    "launch_sets": [
     {
-     "file": "terminal/serve/server.py",
-     "line": 6551,
+     "file": "terminal/strata_control/speed_switches.py",
+     "line": 232,
      "value": "\"1\""
     }
    ],
    "launch_reads": [],
    "doc_mentions": [
+    "docs/glm54-engine.md:44",
     "docs/MUSE_MOE4.md:237"
    ],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "rollback",
+   "owner": "Hakua",
+   "note": "Compatible QSA layers use light-cone selection by default. Use --hp-lightcone off or set 0. Control preserves explicit overrides. (engine/include/strata/kernels/hp_control.hpp:131)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -26907,13 +27439,19 @@
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 4536,
+     "line": 4621,
      "backend": "cuda",
      "fn": "set_default_env"
     },
     {
+     "file": "engine/src/universal_gguf/universal_gpu.cu",
+     "line": 924,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    },
+    {
      "file": "engine/include/strata/dsv41/ds4_hp_lightcone_mhc.cuh",
-     "line": 38,
+     "line": 43,
      "backend": "cuda-hip",
      "fn": "env_flag_on"
     },
@@ -26924,18 +27462,30 @@
      "fn": "getenv"
     }
    ],
-   "parse": "string",
-   "default_state": null,
+   "parse": "flag",
+   "default_state": "on",
    "code_default": null,
    "engine_sets": [],
    "engine_defaults": [],
-   "launch_files": [],
-   "launch_sets": [],
+   "launch_files": [
+    "terminal/strata_cli/launch/cmd.py",
+    "terminal/strata_cli/launch/runner.py",
+    "terminal/strata_control/speed_switches.py"
+   ],
+   "launch_sets": [
+    {
+     "file": "terminal/strata_control/speed_switches.py",
+     "line": 233,
+     "value": "\"1\""
+    }
+   ],
    "launch_reads": [],
-   "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "doc_mentions": [
+    "docs/glm54-engine.md:42"
+   ],
+   "status": "rollback",
+   "owner": "Hakua",
+   "note": "Compatible four-stream layers use doubly stochastic residual mixing by default. Use --hp-residual off or set 0 independently of light-cone selection. (engine/include/strata/kernels/hp_control.hpp:138)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -26961,9 +27511,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "rollback",
+   "owner": "Hakua",
+   "note": "The CUDA residual guard is on by default. Set 0 to disable the guard independently of mixing. (engine/include/strata/kernels/hp_control.hpp:146)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -26976,7 +27526,7 @@
    "reads": [
     {
      "file": "engine/include/strata/dsv41/ds4_hp_lightcone_mhc.cuh",
-     "line": 44,
+     "line": 49,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
@@ -26996,11 +27546,11 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [
-    "docs/HAKUA_RELEASE.md:51"
+    "docs/HAKUA_RELEASE.md:65"
    ],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "Hakua",
+   "note": "Mixing numerator defaults to 1. The CUDA Q4 helper clamps to 1 through 256 and DSV4.1 accepts 0 through 256. (engine/include/strata/dsv41/ds4_hp_lightcone_mhc.cuh:49)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -28041,6 +28591,34 @@
    "status": "unsure",
    "owner": "hy4-flash",
    "note": "added with the Hy4-Flash GGUF engine (f-hy4-e2e); not classified yet",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_HY4_FLASH_DENSE_Q8",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/hy4flash_gguf/forward.cu",
+     "line": 4512,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "int",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "default",
+   "owner": "hy4-flash",
+   "note": "Override automatic dense BF16 to Q8_0 conversion at load time. An explicit engine option takes precedence. (engine/src/hy4flash_gguf/forward.cu:4512)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -29443,6 +30021,34 @@
    "retired_in": ""
   },
   {
+   "name": "STRATA_HY4_FLASH_MTP_Q8",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/hy4flash_gguf/mtp.cu",
+     "line": 306,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "int",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "default",
+   "owner": "hy4-flash",
+   "note": "Override automatic quantization of BF16 MTP experts. The automatic path requires device experts. (engine/src/hy4flash_gguf/mtp.cu:306)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
    "name": "STRATA_HY4_FLASH_NO_REUSE",
    "backends": [
     "cuda-hip"
@@ -29702,6 +30308,34 @@
    "retired_in": ""
   },
   {
+   "name": "STRATA_HY4_FLASH_PREFILL_BORROW_MIN_TOKENS",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/hy4flash_gguf/forward.cu",
+     "line": 368,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "int",
+   "default_state": null,
+   "code_default": "1024",
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "default",
+   "owner": "hy4-flash",
+   "note": "Minimum prompt length for prefill borrowing, normally 1024 tokens. (engine/src/hy4flash_gguf/forward.cu:368)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
    "name": "STRATA_HY4_FLASH_PREFILL_CHUNK",
    "backends": [
     "cuda-hip"
@@ -29934,6 +30568,40 @@
    "status": "unsure",
    "owner": "hy4-flash",
    "note": "added with the Hy4-Flash GGUF engine (f-hy4-e2e); not classified yet",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_HY4_FLASH_PREFILL_LM_PINGPONG",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/hy4flash_gguf/forward.cu",
+     "line": 3803,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    },
+    {
+     "file": "engine/src/hy4flash_gguf/forward.cu",
+     "line": 6192,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "flag",
+   "default_state": "on",
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "rollback",
+   "owner": "hy4-flash",
+   "note": "Eligible layer-major prefill can use alternating buffers. Set 0 to disable this path. (engine/src/hy4flash_gguf/forward.cu:6192)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -30574,6 +31242,34 @@
    "retired_in": ""
   },
   {
+   "name": "STRATA_HY4_FLASH_SORT_SAMPLE",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/hy4flash_gguf/gpu_sampler.cu",
+     "line": 325,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "int",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "research",
+   "owner": "hy4-flash",
+   "note": "Force the sort-based GPU sampler with a nonzero value. (engine/src/hy4flash_gguf/gpu_sampler.cu:325)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
    "name": "STRATA_HY4_FLASH_SPLIT_CHECK",
    "backends": [
     "cuda-hip"
@@ -30603,6 +31299,34 @@
    "status": "unsure",
    "owner": "hy4-flash",
    "note": "added with the Hy4-Flash GGUF engine (f-hy4-e2e); not classified yet",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_HY4_FLASH_SWA_RING",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/hy4flash_gguf/kv_cache.cu",
+     "line": 278,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "int",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "rollback",
+   "owner": "hy4-flash",
+   "note": "Sliding window attention uses a ring by default. Set 0 to disable it. (engine/src/hy4flash_gguf/kv_cache.cu:278)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -30914,6 +31638,34 @@
    "status": "unsure",
    "owner": "hy4-flash",
    "note": "added with the Hy4-Flash GGUF engine (f-hy4-e2e); not classified yet",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_HY4_FLASH_VERIFY_SHARD2",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/hy4flash_gguf/engram_io.cpp",
+     "line": 329,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "int",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "opt-in",
+   "owner": "hy4-flash",
+   "note": "A nonzero value requests a full hash check of the second shard. (engine/src/hy4flash_gguf/engram_io.cpp:329)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -35235,9 +35987,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "opt-in",
+   "owner": "inkling2/cuda",
+   "note": "Set 1 to enable the Inkling elastic KV PHOTON patch. (engine/src/inkling2/cuda/ink_elastic_kv_photon_patch.cuh:54)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -37588,9 +38340,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "inkling2/cuda",
+   "note": "Epsilon for the Inkling PHOTON patch, normally 0.0001. (engine/src/inkling2/cuda/ink_elastic_kv_photon_patch.cuh:59)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -44312,6 +45064,34 @@
    "retired_in": ""
   },
   {
+   "name": "STRATA_JULIETTA_GPU_CONTROL",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/universal_gguf/universal_gpu.cu",
+     "line": 257,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "flag",
+   "default_state": "on",
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "rollback",
+   "owner": "Hakua",
+   "note": "Universal GGUF enables GPU monitoring only for batched drafts without suffix or verify-only mode. Set 0 to disable monitoring. This switch does not load a drafter. (engine/src/universal_gguf/universal_gpu.cu:257)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
    "name": "STRATA_K256_CPASYNC",
    "backends": [
     "cuda-hip"
@@ -44624,7 +45404,7 @@
    "reads": [
     {
      "file": "engine/src/dsv41/ds4_main.cpp",
-     "line": 2886,
+     "line": 2893,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -44640,9 +45420,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "opt-in",
+   "owner": "dsv41",
+   "note": "Set 1 to allow refreshing an existing Windows placement profile. (engine/src/dsv41/ds4_main.cpp:2893)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -47280,9 +48060,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "rollback",
+   "owner": "kernels/cuda",
+   "note": "Certified KV mode is enabled by default. Set 0 to disable it. (engine/src/kernels/cuda/kv_stream.cu:285)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -51943,12 +52723,12 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 11807,
+     "line": 12030,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
    ],
-   "parse": "flag",
+   "parse": "string",
    "default_state": null,
    "code_default": null,
    "engine_sets": [],
@@ -51961,9 +52741,9 @@
     "docs/GSQ_DEPLOYMENT.md:170",
     "docs/LOGIT_BIAS.md:80"
    ],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "opt-in",
+   "owner": "program",
+   "note": "Local logit bias file used when no explicit path was given. (engine/src/program/generate.cpp:12030)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -52391,20 +53171,20 @@
    "launch_sets": [
     {
      "file": "app/host/server/native-serving-policy.mjs",
-     "line": 168,
+     "line": 175,
      "value": "LOOP_ADAPTER_SPEC.defaultCudaCfg"
     },
     {
      "file": "app/host/server/native-serving-policy.mjs",
-     "line": 170,
+     "line": 177,
      "value": "'baseline'"
     }
    ],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "kernels/cuda",
+   "note": "Override the loop adapter CUDA kernel configuration. The host can supply a preset. (engine/src/kernels/cuda/loop_adapter.cu:326)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -52591,7 +53371,7 @@
    "reads": [
     {
      "file": "engine/src/dsv41/ds4_model.cu",
-     "line": 3097,
+     "line": 3272,
      "backend": "cuda",
      "fn": "getenv"
     }
@@ -52605,9 +53385,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "research",
+   "owner": "dsv41",
+   "note": "Presence makes a failed memory audit fatal. Unset it to disable strict checks. (engine/src/dsv41/ds4_model.cu:3272)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -53150,6 +53930,34 @@
    "status": "research",
    "owner": "metal/engine",
    "note": "[auto] not documented for users; code default not readable from the call",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_METAL_DENSE_Q8",
+   "backends": [
+    "metal"
+   ],
+   "reads": [
+    {
+     "file": "engine/metal/src/hy4flash_gguf/model.cpp",
+     "line": 150,
+     "backend": "metal",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "int",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "default",
+   "owner": "metal/engine",
+   "note": "Override automatic dense BF16 to Q8_0 conversion on memory-constrained Macs. (engine/metal/src/hy4flash_gguf/model.cpp:150)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -54929,7 +55737,7 @@
    "reads": [
     {
      "file": "engine/src/dsv41/ds4_model.cu",
-     "line": 5554,
+     "line": 5729,
      "backend": "metal",
      "fn": "getenv"
     }
@@ -54943,9 +55751,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "rollback",
+   "owner": "dsv41",
+   "note": "The Mac expert budget accounts for other applications by default. Set 0 to ignore this memory pressure. (engine/src/dsv41/ds4_model.cu:5729)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -56736,6 +57544,34 @@
    "status": "rollback",
    "owner": "metal/kernels",
    "note": "Default ON on Apple Silicon (0 disables): enables lossless Q8 bitplane vhead kernel.",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_METAL_VRAM_RESERVE_MIB",
+   "backends": [
+    "metal"
+   ],
+   "reads": [
+    {
+     "file": "engine/metal/src/hy4flash_gguf/experts.cpp",
+     "line": 69,
+     "backend": "metal",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "float",
+   "default_state": null,
+   "code_default": "0.0",
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "default",
+   "owner": "metal/engine",
+   "note": "Override Metal memory headroom in MiB. Automatic selection reserves 2048 or 0 depending on physical memory. The CLI option wins. (engine/metal/src/hy4flash_gguf/experts.cpp:69)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -58999,9 +59835,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "opt-in",
+   "owner": "core",
+   "note": "Set 1 to request two draft steps together on eligible high-confidence windows. (engine/src/core/mtp.cpp:3184)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -60019,7 +60855,7 @@
    "reads": [
     {
      "file": "engine/src/muse_glimmer/muse_attention.cuh",
-     "line": 627,
+     "line": 661,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -60038,9 +60874,9 @@
    "since": "v0.13.3",
    "last_commit": "39d376d069",
    "last_date": "2026-12-22",
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "research",
+   "owner": "Hakua",
+   "note": "Set 1 to use FP32 attention for comparison. (engine/src/muse_glimmer/muse_attention.cuh:661)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -60085,12 +60921,24 @@
    "reads": [
     {
      "file": "engine/src/muse_glimmer/muse_glimmer_gpu.cu",
-     "line": 566,
+     "line": 475,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    },
+    {
+     "file": "engine/src/muse_glimmer/muse_glimmer_gpu.cu",
+     "line": 577,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    },
+    {
+     "file": "engine/src/muse_glimmer/muse_log_kv.cuh",
+     "line": 19,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
    ],
-   "parse": "flag",
+   "parse": "string",
    "default_state": null,
    "code_default": null,
    "engine_sets": [],
@@ -60104,9 +60952,9 @@
    "since": "v0.13.3",
    "last_commit": "f21de71849",
    "last_date": "2026-12-22",
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "opt-in",
+   "owner": "Hakua",
+   "note": "Local DFlash2 sidecar file for compatible CUDA runs. (engine/src/muse_glimmer/muse_glimmer_gpu.cu:577)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -60118,7 +60966,7 @@
    "reads": [
     {
      "file": "engine/src/muse_glimmer/muse_glimmer_gpu.cu",
-     "line": 1179,
+     "line": 1213,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -60137,9 +60985,9 @@
    "since": "v0.13.3",
    "last_commit": "f21de71849",
    "last_date": "2026-12-22",
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "Hakua",
+   "note": "Confidence floor for DFlash2 drafts, normally 0.5. (engine/src/muse_glimmer/muse_glimmer_gpu.cu:1213)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -60240,7 +61088,7 @@
    "reads": [
     {
      "file": "engine/src/muse_glimmer/muse_glimmer_gpu.cu",
-     "line": 542,
+     "line": 553,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -60259,9 +61107,9 @@
    "since": "v0.13.3",
    "last_commit": "48cd0fa973",
    "last_date": "2026-12-22",
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "research",
+   "owner": "Hakua",
+   "note": "Local down-projection overlay for a model using sparse routing. (engine/src/muse_glimmer/muse_glimmer_gpu.cu:553)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -60273,7 +61121,7 @@
    "reads": [
     {
      "file": "engine/src/muse_glimmer/muse_glimmer_gpu.cu",
-     "line": 1239,
+     "line": 1273,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -60292,9 +61140,9 @@
    "since": "v0.13.3",
    "last_commit": "39d376d069",
    "last_date": "2026-12-22",
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "Hakua",
+   "note": "Draft confidence floor, normally 0. (engine/src/muse_glimmer/muse_glimmer_gpu.cu:1273)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -60319,18 +61167,15 @@
    "launch_files": [],
    "launch_sets": [],
    "launch_reads": [],
-   "doc_mentions": [
-    "README.md:100",
-    "README.md:104"
-   ],
+   "doc_mentions": [],
    "first_commit": "39d376d069",
    "first_date": "2026-12-22",
    "since": "v0.13.3",
    "last_commit": "39d376d069",
    "last_date": "2026-12-22",
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "research",
+   "owner": "Hakua",
+   "note": "Set 1 to allow the DSE1 bigram path. (engine/src/muse_glimmer/muse_dse1.hpp:80)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -60341,30 +61186,34 @@
    ],
    "reads": [
     {
-     "file": "engine/src/glimmer/glimmer_engine.cu",
-     "line": 2371,
+     "file": "engine/src/muse_glimmer/muse_glimmer_gpu.cu",
+     "line": 601,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
-     "file": "engine/src/muse_glimmer/muse_glimmer_gpu.cu",
-     "line": 590,
+     "file": "engine/src/q4lite/q4_main.cpp",
+     "line": 404,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
    ],
-   "parse": "flag",
+   "parse": "string",
    "default_state": null,
    "code_default": null,
    "engine_sets": [],
    "engine_defaults": [],
    "launch_files": [
     "app/host/server/muse-bench.mjs",
-    "app/host/server/native-control.mjs",
-    "terminal/strata_cli/muse_bench.py"
+    "terminal/strata_cli/muse_bench.py",
+    "terminal/strata_control/engram_bridge.py"
    ],
    "launch_sets": [],
    "launch_reads": [
+    {
+     "file": "terminal/strata_control/engram_bridge.py",
+     "line": 98
+    },
     {
      "file": "terminal/strata_cli/muse_bench.py",
      "line": 143
@@ -60372,23 +61221,17 @@
     {
      "file": "terminal/strata_cli/muse_bench.py",
      "line": 144
-    },
-    {
-     "file": "app/host/server/native-control.mjs",
-     "line": 948
     }
    ],
-   "doc_mentions": [
-    "README.md:81"
-   ],
+   "doc_mentions": [],
    "first_commit": "eff1e44d16",
    "first_date": "2026-12-22",
    "since": "v0.13.3",
    "last_commit": "eff1e44d16",
    "last_date": "2026-12-22",
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "opt-in",
+   "owner": "Hakua",
+   "note": "Local Engram shard path. Remote reads require explicit hf-q8 selection. (engine/src/muse_glimmer/muse_glimmer_gpu.cu:601)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -60399,30 +61242,46 @@
    ],
    "reads": [
     {
-     "file": "engine/src/glimmer/glimmer_engine.cu",
-     "line": 2366,
+     "file": "engine/src/muse_glimmer/muse_glimmer_gpu.cu",
+     "line": 476,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/muse_glimmer/muse_glimmer_gpu.cu",
-     "line": 585,
+     "line": 596,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    },
+    {
+     "file": "engine/src/muse_glimmer/muse_glimmer_main.cpp",
+     "line": 875,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    },
+    {
+     "file": "engine/src/muse_glimmer/muse_log_kv.cuh",
+     "line": 19,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
    ],
-   "parse": "flag",
+   "parse": "string",
    "default_state": null,
    "code_default": null,
    "engine_sets": [],
    "engine_defaults": [],
    "launch_files": [
     "app/host/server/muse-bench.mjs",
-    "app/host/server/native-control.mjs",
-    "terminal/strata_cli/muse_bench.py"
+    "terminal/strata_cli/muse_bench.py",
+    "terminal/strata_control/engram_bridge.py"
    ],
    "launch_sets": [],
    "launch_reads": [
+    {
+     "file": "terminal/strata_control/engram_bridge.py",
+     "line": 91
+    },
     {
      "file": "terminal/strata_cli/muse_bench.py",
      "line": 139
@@ -60430,24 +61289,17 @@
     {
      "file": "terminal/strata_cli/muse_bench.py",
      "line": 140
-    },
-    {
-     "file": "app/host/server/native-control.mjs",
-     "line": 948
     }
    ],
-   "doc_mentions": [
-    "README.md:81",
-    "README.md:256"
-   ],
+   "doc_mentions": [],
    "first_commit": "eff1e44d16",
    "first_date": "2026-12-22",
    "since": "v0.13.3",
    "last_commit": "eff1e44d16",
    "last_date": "2026-12-22",
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "opt-in",
+   "owner": "Hakua",
+   "note": "Local Muse Engram correction adapter. Explicit off disables this fallback. A compatible table is required. (engine/src/muse_glimmer/muse_glimmer_gpu.cu:596)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -60620,7 +61472,7 @@
    "reads": [
     {
      "file": "engine/src/muse_glimmer/muse_glimmer_gpu.cu",
-     "line": 984,
+     "line": 998,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -60633,18 +61485,15 @@
    "launch_files": [],
    "launch_sets": [],
    "launch_reads": [],
-   "doc_mentions": [
-    "README.md:100",
-    "README.md:104"
-   ],
+   "doc_mentions": [],
    "first_commit": "39d376d069",
    "first_date": "2026-12-22",
    "since": "v0.13.3",
    "last_commit": "39d376d069",
    "last_date": "2026-12-22",
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "opt-in",
+   "owner": "Hakua",
+   "note": "Set 1 to request fused Muse operations. (engine/src/muse_glimmer/muse_glimmer_gpu.cu:998)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -60859,7 +61708,7 @@
    "reads": [
     {
      "file": "engine/src/muse_glimmer/muse_glimmer_gpu.cu",
-     "line": 986,
+     "line": 1000,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -60872,18 +61721,15 @@
    "launch_files": [],
    "launch_sets": [],
    "launch_reads": [],
-   "doc_mentions": [
-    "README.md:97",
-    "README.md:104"
-   ],
+   "doc_mentions": [],
    "first_commit": "39d376d069",
    "first_date": "2026-12-22",
    "since": "v0.13.3",
    "last_commit": "39d376d069",
    "last_date": "2026-12-22",
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "opt-in",
+   "owner": "Hakua",
+   "note": "Set 1 to request grouped-query Muse attention. (engine/src/muse_glimmer/muse_glimmer_gpu.cu:1000)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -61069,12 +61915,18 @@
    "reads": [
     {
      "file": "engine/src/muse_glimmer/muse_glimmer_gpu.cu",
-     "line": 578,
+     "line": 476,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    },
+    {
+     "file": "engine/src/muse_glimmer/muse_glimmer_gpu.cu",
+     "line": 589,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
    ],
-   "parse": "flag",
+   "parse": "string",
    "default_state": null,
    "code_default": null,
    "engine_sets": [],
@@ -61088,9 +61940,9 @@
    "since": "v0.13.3",
    "last_commit": "f21de71849",
    "last_date": "2026-12-22",
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "opt-in",
+   "owner": "Hakua",
+   "note": "Local Muse logit correction sidecar. (engine/src/muse_glimmer/muse_glimmer_gpu.cu:589)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -61138,6 +61990,34 @@
    "retired_in": ""
   },
   {
+   "name": "STRATA_MUSE_MIXED_BATCH",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/muse_glimmer/muse_glimmer_gpu.cu",
+     "line": 1002,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "flag",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "opt-in",
+   "owner": "Hakua",
+   "note": "Set 1 to request mixed batch kernels with IMMA on SM 86 or 120. (engine/src/muse_glimmer/muse_glimmer_gpu.cu:1002)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
    "name": "STRATA_MUSE_NGRAM_OVERLAP",
    "backends": [
     "cuda-hip"
@@ -61145,7 +62025,7 @@
    "reads": [
     {
      "file": "engine/src/muse_glimmer/muse_glimmer_main.cpp",
-     "line": 419,
+     "line": 424,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -61164,9 +62044,9 @@
    "since": "v0.13.3",
    "last_commit": "39d376d069",
    "last_date": "2026-12-22",
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "rollback",
+   "owner": "Hakua",
+   "note": "Eligible Muse n-gram runs overlap prewarming by default. Set 0 to disable overlap. (engine/src/muse_glimmer/muse_glimmer_main.cpp:424)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -61226,18 +62106,15 @@
    "launch_files": [],
    "launch_sets": [],
    "launch_reads": [],
-   "doc_mentions": [
-    "README.md:98",
-    "README.md:104"
-   ],
+   "doc_mentions": [],
    "first_commit": "39d376d069",
    "first_date": "2026-12-22",
    "since": "v0.13.3",
    "last_commit": "39d376d069",
    "last_date": "2026-12-22",
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "opt-in",
+   "owner": "Hakua",
+   "note": "Set 1 to request Muse programmatic dependent launch on supported devices. (engine/src/muse_glimmer/muse_pdl.cuh:107)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -61268,9 +62145,9 @@
    "since": "v0.13.3",
    "last_commit": "39d376d069",
    "last_date": "2026-12-22",
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "research",
+   "owner": "Hakua",
+   "note": "Set 1 to request the separate SM 86 compatibility path. (engine/src/muse_glimmer/muse_pdl.cuh:115)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -61282,7 +62159,7 @@
    "reads": [
     {
      "file": "engine/src/muse_glimmer/muse_glimmer_main.cpp",
-     "line": 542,
+     "line": 552,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -61301,9 +62178,9 @@
    "since": "v0.13.3",
    "last_commit": "39d376d069",
    "last_date": "2026-12-22",
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "Hakua",
+   "note": "Pipeline threshold for multi-tile verification. Values outside 3 through 32 use 16. (engine/src/muse_glimmer/muse_glimmer_main.cpp:552)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -61422,7 +62299,7 @@
    "reads": [
     {
      "file": "engine/src/muse_glimmer/muse_glimmer_gpu.cu",
-     "line": 1551,
+     "line": 1600,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -61441,9 +62318,9 @@
    "since": "v0.13.3",
    "last_commit": "39d376d069",
    "last_date": "2026-12-22",
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "research",
+   "owner": "Hakua",
+   "note": "Set 1 to collect Muse GPU profiling information. (engine/src/muse_glimmer/muse_glimmer_gpu.cu:1600)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -61455,12 +62332,12 @@
    "reads": [
     {
      "file": "engine/src/muse_glimmer/muse_glimmer_gpu.cu",
-     "line": 596,
+     "line": 609,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
    ],
-   "parse": "flag",
+   "parse": "string",
    "default_state": null,
    "code_default": null,
    "engine_sets": [],
@@ -61468,17 +62345,15 @@
    "launch_files": [],
    "launch_sets": [],
    "launch_reads": [],
-   "doc_mentions": [
-    "README.md:255"
-   ],
+   "doc_mentions": [],
    "first_commit": "eff1e44d16",
    "first_date": "2026-12-22",
    "since": "v0.13.3",
    "last_commit": "eff1e44d16",
    "last_date": "2026-12-22",
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "opt-in",
+   "owner": "Hakua",
+   "note": "Local token map for the Muse Engram bridge. An explicit map in the placement takes precedence. (engine/src/muse_glimmer/muse_glimmer_gpu.cu:609)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -61523,7 +62398,7 @@
    "reads": [
     {
      "file": "engine/src/muse_glimmer/muse_glimmer_gpu.cu",
-     "line": 988,
+     "line": 1005,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -61536,18 +62411,15 @@
    "launch_files": [],
    "launch_sets": [],
    "launch_reads": [],
-   "doc_mentions": [
-    "README.md:96",
-    "README.md:104"
-   ],
+   "doc_mentions": [],
    "first_commit": "39d376d069",
    "first_date": "2026-12-22",
    "since": "v0.13.3",
    "last_commit": "39d376d069",
    "last_date": "2026-12-22",
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "opt-in",
+   "owner": "Hakua",
+   "note": "Set 1 to request Q4 TC32 with IMMA on SM 86 or 120. (engine/src/muse_glimmer/muse_glimmer_gpu.cu:1005)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -61559,7 +62431,7 @@
    "reads": [
     {
      "file": "engine/src/muse_glimmer/muse_glimmer_gpu.cu",
-     "line": 1248,
+     "line": 1282,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -61572,17 +62444,15 @@
    "launch_files": [],
    "launch_sets": [],
    "launch_reads": [],
-   "doc_mentions": [
-    "README.md:100"
-   ],
+   "doc_mentions": [],
    "first_commit": "39d376d069",
    "first_date": "2026-12-22",
    "since": "v0.13.3",
    "last_commit": "39d376d069",
    "last_date": "2026-12-22",
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "research",
+   "owner": "Hakua",
+   "note": "Set 1 to allow indexed QSA drafts when the index and enough history are available. (engine/src/muse_glimmer/muse_glimmer_gpu.cu:1282)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -61688,6 +62558,34 @@
    "retired_in": ""
   },
   {
+   "name": "STRATA_MUSE_QSA_STATS",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/glimmer/glimmer_qsa_engram.cuh",
+     "line": 278,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "flag",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "research",
+   "owner": "Hakua",
+   "note": "Set 1 to collect Glimmer QSA statistics. (engine/src/glimmer/glimmer_qsa_engram.cuh:278)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
    "name": "STRATA_MUSE_ROOFLINE",
    "backends": [
     "cuda-hip"
@@ -61733,7 +62631,7 @@
    "reads": [
     {
      "file": "engine/src/muse_glimmer/muse_glimmer_gpu.cu",
-     "line": 507,
+     "line": 518,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -61752,9 +62650,9 @@
    "since": "v0.13.3",
    "last_commit": "f21de71849",
    "last_date": "2026-12-22",
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "research",
+   "owner": "Hakua",
+   "note": "Local router weights for a model using sparse routing. (engine/src/muse_glimmer/muse_glimmer_gpu.cu:518)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -61923,6 +62821,68 @@
    "retired_in": ""
   },
   {
+   "name": "STRATA_MUSE_SINGLE_STAGE",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/muse_glimmer/muse_glimmer_gpu.cu",
+     "line": 470,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "flag",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "research",
+   "owner": "Hakua",
+   "note": "Set 1 to use one staging slot. Requires a single dense GPU placement without sidecars. (engine/src/muse_glimmer/muse_glimmer_gpu.cu:470)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_MUSE_STORAGE_METRICS",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/muse_glimmer/muse_glimmer_gpu.cu",
+     "line": 2566,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    },
+    {
+     "file": "engine/src/muse_glimmer/muse_glimmer_main.cpp",
+     "line": 594,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "flag",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "research",
+   "owner": "Hakua",
+   "note": "Presence reports storage and decode counters, including a value of 0. (engine/src/muse_glimmer/muse_glimmer_gpu.cu:2566)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
    "name": "STRATA_MUSE_TOP_K",
    "backends": [
     "cuda-hip"
@@ -61930,7 +62890,7 @@
    "reads": [
     {
      "file": "engine/src/muse_glimmer/muse_glimmer_gpu.cu",
-     "line": 496,
+     "line": 507,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -61949,9 +62909,9 @@
    "since": "v0.13.3",
    "last_commit": "f21de71849",
    "last_date": "2026-12-22",
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "Hakua",
+   "note": "Override the number of selected experts. The model can supply a sparse default for four experts. (engine/src/muse_glimmer/muse_glimmer_gpu.cu:507)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -62222,7 +63182,7 @@
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 4538,
+     "line": 4623,
      "backend": "cuda",
      "fn": "set_default_env"
     }
@@ -62236,9 +63196,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "rollback",
+   "owner": "Hakua",
+   "note": "Eligible paths use the native QSA indexer by default. Set 0 to disable it. (engine/src/dsv41/ds4_main.cpp:2639)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -62363,9 +63323,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "opt-in",
+   "owner": "nemochonk",
+   "note": "Request the NemoChonk CUDA backend where available. (engine/src/nemochonk/nemochonk_gpu.cu:1187)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -62397,9 +63357,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "nemochonk",
+   "note": "Device ordinal for NemoChonk CUDA, normally 0. (engine/src/nemochonk/nemochonk_gpu.cu:496)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -62425,9 +63385,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "nemochonk",
+   "note": "Override the NemoChonk CUDA cache budget in MiB. (engine/src/nemochonk/nemochonk_gpu.cu:577)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -62452,12 +63412,10 @@
    "launch_files": [],
    "launch_sets": [],
    "launch_reads": [],
-   "doc_mentions": [
-    "README.md:269"
-   ],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "doc_mentions": [],
+   "status": "research",
+   "owner": "nemochonk",
+   "note": "Presence disables the greedy ID-only fast path and requests full logits. (engine/src/nemochonk/nemochonk_main.cpp:332)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -64409,6 +65367,62 @@
    "retired_in": ""
   },
   {
+   "name": "STRATA_O1_HOST_RAM_MIB",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/include/strata/core/o1_kv_budget.hpp",
+     "line": 99,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "int",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "default",
+   "owner": "Hakua",
+   "note": "Cold ring budget in MiB, normally 2048. The policy accepts 0 through 65536. (engine/include/strata/core/o1_kv_budget.hpp:99)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_O1_REFRESH_INTERVAL",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/include/strata/core/o1_kv_budget.hpp",
+     "line": 107,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "int",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "default",
+   "owner": "Hakua",
+   "note": "Cold recall refresh interval, normally 16. The policy accepts 1 through 256. (engine/include/strata/core/o1_kv_budget.hpp:107)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
    "name": "STRATA_OLD_GROUPED",
    "backends": [
     "cuda-hip",
@@ -66225,12 +67239,10 @@
    "launch_files": [],
    "launch_sets": [],
    "launch_reads": [],
-   "doc_mentions": [
-    "README.md:98"
-   ],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "doc_mentions": [],
+   "status": "research",
+   "owner": "kernels",
+   "note": "Set 1 to request the SM 86 launch compatibility path. (engine/include/strata/kernels/pdl.hpp:40)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -67003,9 +68015,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "research",
+   "owner": "prefill",
+   "note": "Set 1 to enable the row path for dense FP4 prefill. (engine/src/prefill/dense_fp4_tc.cu:524)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -71276,9 +72288,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "rollback",
+   "owner": "kernels/cuda",
+   "note": "Compatible paths enable PHOTON KV by default. Set 0 to disable it independently of light-cone selection. (engine/src/kernels/cuda/qsa_select.cu:9323)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -71313,9 +72325,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "research",
+   "owner": "kernels/cuda",
+   "note": "Positive values set a routing tolerance. The default is 0. (engine/src/kernels/cuda/qsa_select.cu:9418)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -78588,7 +79600,7 @@
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 4533,
+     "line": 4618,
      "backend": "cuda",
      "fn": "set_default_env"
     }
@@ -78606,9 +79618,9 @@
     "docs/CUDA_MUSE_135.md:400",
     "docs/MUSE_MOE4.md:431"
    ],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "Hakua",
+   "note": "Windows startup supplies 1 under Hakua evolve when unset. This assignment alone does not establish peer transfer support. (engine/src/dsv41/ds4_main.cpp:2636)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -78627,19 +79639,19 @@
     },
     {
      "file": "engine/src/dsv41/ds4_main.cpp",
-     "line": 2790,
+     "line": 2797,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/dsv41/ds4_main.cpp",
-     "line": 2897,
+     "line": 2904,
      "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 4534,
+     "line": 4619,
      "backend": "cuda",
      "fn": "set_default_env"
     }
@@ -78656,9 +79668,9 @@
     "docs/CUDA_MUSE_135.md:194",
     "docs/MUSE_MOE4.md:430"
    ],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "rollback",
+   "owner": "Hakua",
+   "note": "With Windows pseudo-P2P support, DSV4.1 can discover multiple devices automatically. Set 0 to disable automatic discovery. (engine/src/dsv41/ds4_main.cpp:2904)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -83538,7 +84550,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 2000,
+     "line": 2021,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -83554,9 +84566,9 @@
    "doc_mentions": [
     "docs/QWEN4_ADAPTIVE_VERIFY.md:11"
    ],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "opt-in",
+   "owner": "program",
+   "note": "Set 1 to request early graph capture on eligible Qwen4 runs. (engine/src/program/generate.cpp:2021)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -84357,9 +85369,9 @@
    "doc_mentions": [
     "docs/QWEN4_ADAPTIVE_VERIFY.md:73"
    ],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "opt-in",
+   "owner": "core",
+   "note": "Set 1 to request compact PLE verification when the stage is ready. (engine/src/core/verify.cpp:1496)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -99597,7 +100609,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 17100,
+     "line": 17464,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -99613,9 +100625,9 @@
    "doc_mentions": [
     "docs/QWEN4_ADAPTIVE_VERIFY.md:28"
    ],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "opt-in",
+   "owner": "program",
+   "note": "Set 1 to allow an adaptive verification window within the configured maximum. (engine/src/program/generate.cpp:17464)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -102540,7 +103552,7 @@
    "reads": [
     {
      "file": "engine/src/program/generate.cpp",
-     "line": 35519,
+     "line": 35970,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -102554,9 +103566,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "research",
+   "owner": "program",
+   "note": "Set 1 to trace stop decisions. (engine/src/program/generate.cpp:35970)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -105586,9 +106598,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "research",
+   "owner": "dsv41",
+   "note": "Fault injection for tests only. The default of 0 leaves it disabled. (engine/src/dsv41/ds4_main.cpp:1541)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -108095,6 +109107,34 @@
    "retired_in": ""
   },
   {
+   "name": "STRATA_UNIFIED_STARTUP",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/program/generate.cpp",
+     "line": 13793,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "flag",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "rollback",
+   "owner": "program",
+   "note": "Eligible single-GPU resident expert loads use a unified fill. Set 0 to restore the previous sequence. (engine/src/program/generate.cpp:13793)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
    "name": "STRATA_USAGE_DUMP",
    "backends": [
     "sycl"
@@ -108896,6 +109936,34 @@
    "retired_in": ""
   },
   {
+   "name": "STRATA_VERIFY_ENGRAM_SHA",
+   "backends": [
+    "metal"
+   ],
+   "reads": [
+    {
+     "file": "engine/metal/src/hy4flash_gguf/engram.cpp",
+     "line": 173,
+     "backend": "metal",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "int",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "opt-in",
+   "owner": "metal/engine",
+   "note": "A nonzero integer requests full Engram hash verification on Metal. (engine/metal/src/hy4flash_gguf/engram.cpp:173)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
    "name": "STRATA_VERIFY_FIND",
    "backends": [
     "sycl"
@@ -109686,7 +110754,7 @@
    "reads": [
     {
      "file": "engine/src/glimmer/glimmer_vision.cpp",
-     "line": 121,
+     "line": 125,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -109700,9 +110768,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [],
-   "status": "",
-   "owner": "",
-   "note": "",
+   "status": "default",
+   "owner": "glimmer",
+   "note": "Glimmer vision detects SIMD support. Select scalar or a supported avx2 or avx512 path to override. (engine/src/glimmer/glimmer_vision.cpp:125)",
    "retire_after": "",
    "retired_in": ""
   },
@@ -109850,6 +110918,34 @@
    "status": "default",
    "owner": "engine/src/inkling2",
    "note": "Hakua implementation at engine/src/inkling2/inkling2_engine.cu:3812.",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_W2_B70",
+   "backends": [
+    "sycl"
+   ],
+   "reads": [
+    {
+     "file": "engine/sycl/src/kernels/cuda/b70_xmx_esimd.dp.cpp",
+     "line": 1006,
+     "backend": "sycl",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "flag",
+   "default_state": "on",
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "status": "rollback",
+   "owner": "sycl/kernels",
+   "note": "The B70 W2 kernel is enabled by default. Set 0 to disable it. (engine/sycl/src/kernels/cuda/b70_xmx_esimd.dp.cpp:1006)",
    "retire_after": "",
    "retired_in": ""
   },
