@@ -1472,7 +1472,6 @@ class StrataEngine:
         # retry_args: the arguments to start again with, once, when this start ends before the engine is ready (an Auto start that picked DFlash2: mtp_retry_args)
         # retry_vram_args: the same start with no drafter (nodraft_retry_args), used instead when the engine ended because a card ran out of memory: swapping DFlash2 for
         # the MTP takes MORE memory from a card that is already short, so that direction is never taken then
-        self.spawn = (exe, list(args), cwd, log, env, False, cpus)   # to start it again after it died (issue #27)
         # the all-cards split engine (sFNX, strata-split-N[-arch]): its GEN parser accepts fewer keys than Strata's engine (tests/split/test_split_gen_keys.py pins them)
         self.split_engine = os.path.basename(str(exe)).startswith("strata-split")
         # Keep the requested family across lazy start, restart and retry. The
@@ -1481,7 +1480,11 @@ class StrataEngine:
         self.glm54_engine = self._native_family == glm54_kind.FAMILY or glm54_kind.is_glm54_exe(exe)
         self._shape_universal = universal
         self.universal_engine = universal or universal_kind.is_universal_exe(exe)
-        selector = engine_component.family_args(exe, self._native_family)
+        if self._native_family == muse_kind.ARCH or (muse and not self._native_family):
+            selector, args = muse_kind.serve_dispatch(exe, args)
+        else:
+            selector = engine_component.family_args(exe, self._native_family)
+        self.spawn = (exe, list(args), cwd, log, env, False, cpus)   # repeat the same protocol on restart
         if self.glm54_engine and not selector and Path(exe).name.lower() in ("strata", "strata.exe"):
             raise ValueError("Selected Strata engine does not advertise --family glm54.")
         if self._native_family == "ncx" and not selector and Path(exe).name.lower() in ("strata", "strata.exe"):
@@ -14315,8 +14318,12 @@ def _autocorrect_shape_config(cfg: dict) -> None:
     elif muse_kind.is_muse_model_path(model_val):
         if cfg.get("arch") != muse_kind.ARCH:
             cfg["arch"] = muse_kind.ARCH
-        if generic_exe:
-            cfg["exe"] = muse_kind.REFERENCE
+        # Keep explicit executables and the original research reader. Saved
+        # desktop profiles use the same component selection as a fresh launch.
+        if not exe:
+            cfg["exe"] = muse_kind.REFERENCE if engine_component.muse_research_args(args) else "component:strata-glimmer"
+        elif exe == "component:strata-engine" and not engine_component.muse_research_args(args):
+            cfg["exe"] = "component:strata-glimmer"
     elif ("inkling" in base and (base.endswith(".strata") or base.endswith(".gguf"))) or "--dspark" in args:
         if cfg.get("arch") != inkling_kind.ARCH:
             cfg["arch"] = inkling_kind.ARCH
@@ -14412,7 +14419,8 @@ def _ensure_shape_tokenizer(cfg: dict, tpath: Path) -> bool:
                 var = "PATH" if os.name == "nt" else ("DYLD_LIBRARY_PATH" if sys.platform == "darwin" else "LD_LIBRARY_PATH")
                 dirs = [str(exe.resolve().parent)] + [str(d) for d in (resolved.get("lib_dirs") or []) if Path(d).is_dir()]
                 env[var] = os.pathsep.join(dirs + ([env[var]] if env.get(var) else []))
-                done = subprocess.run([str(exe), "--export-tokenizer", str(model_path), str(tpath)],
+                selector = engine_component.glimmer_image_args(exe)
+                done = subprocess.run([str(exe), *selector, "--export-tokenizer", str(model_path), str(tpath)],
                                       capture_output=True, text=True, errors="replace", timeout=120, env=env)
                 if done.returncode == 0 and (tpath / "vocab.json").is_file():
                     print(f"[strata] exported missing tokenizer via {exe.name} -> {tpath}", flush=True)

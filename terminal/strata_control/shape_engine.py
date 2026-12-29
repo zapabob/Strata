@@ -10,7 +10,8 @@ built for Flash-Next. A Qwen4 model of a different shape therefore ships with it
 * feed: member ``shape_engines`` (the same entry as ``engine``, plus ``shape``). A Control from before this member ignores it, and ignores the models of those shapes too (their
   family is one it does not know);
 * use: the run config of a model of that shape says ``"exe": "component:strata-q4-lite"``. Every start asks ``engine_component.expand``, which resolves it in the shape's folder
-  (checks every file's SHA-256 and the signature, as for the Strata engine). If no dedicated package fits, the selected main component
+  (checks every file's SHA-256 and the signature, as for the Strata engine). A verified shared Glimmer image reader takes precedence over
+  its unpinned standalone counterpart. If no dedicated package fits, the selected main component
   can supply a family when both its advertised set and the explicit family selector agree. Extra programs still need their own package;
 * fetch: setup (the app's Download and the Terminal's launch) fetches the shape's engine through the signed feed when the model is chosen, as it does for DeepSeek's. An explicit
   `strata update` brings an installed shape engine up to date. Starting a model never downloads anything.
@@ -245,10 +246,34 @@ def newest_version(shape: str, components: Path | None = None) -> str | None:
     return found[-1].version if found else None
 
 
+def _shared_glimmer(components: Path | None, backend: str | None, cuda_devices=None, *, full: bool = False,
+                    shared: ec.EngineComponent | None = None, research: bool = False) -> ec.EngineComponent | None:
+    """Prefer the verified shared image handler while respecting a manual shape rollback."""
+    if backend not in (None, "cuda") or ec.pinned_folder(root(GLIMMER_SHAPE, components)):
+        return None
+    try:
+        main = shared or ec.resolve(components, backend=backend, full=full, cuda_devices=cuda_devices)
+    except ec.EngineIntegrityError:
+        raise
+    except ec.EngineMissing:
+        return None
+    if main.backend != "cuda" or ec._version_key(main.version) < (0, 20, 0):
+        return None
+    bundle = ec.checked_glimmer_bundle(main, full=full)
+    selector = (ec.family_args(main.exe, "muse-glimmer", bundle=bundle) if research
+                else ec.glimmer_image_args(main.exe, bundle=bundle))
+    return main if selector else None
+
+
 def find(shape: str, components: Path | None = None, *, backend: str | None = None, full: bool = False,
          title: str | None = None, cuda_devices=None, allow_unified: bool = True, cfg: dict | None = None,
          program: str | None = None) -> ec.EngineComponent:
     """The engine of `shape` for this PC (`ShapeEngineMissing` / `EngineIntegrityError` when there is none that can start)."""
+    if shape == GLIMMER_SHAPE and allow_unified and not program:
+        shared = _shared_glimmer(components, backend, cuda_devices, full=full,
+                                 research=ec.muse_research_args((cfg or {}).get("args") or []))
+        if shared:
+            return shared
     try:
         return ec.resolve(root(shape, components), backend=backend, full=full, component_id=component_id(shape),
                           cuda_devices=cuda_devices, program=program)
@@ -294,18 +319,31 @@ class ShapeEngineMissing(ec.EngineMissing):
         self.command = "strata launch"
 
 
-def status(components: Path | None = None) -> list[dict]:
-    """The shape engines installed here, for `strata components engine` and the app: one row per shape with its packages. Empty when there are none (a PC that
-    never had a model of another shape reports exactly what it did before)."""
+def status(components: Path | None = None, *, shared: ec.EngineComponent | None = None, full: bool = False) -> list[dict]:
+    """The installed shape engines and any confirmed shared Glimmer handler."""
     rows = []
-    for shape in installed_shapes(components):
+    shapes = installed_shapes(components)
+    if (GLIMMER_SHAPE not in shapes and shared and shared.backend == "cuda"
+            and ec._version_key(shared.version) >= (0, 20, 0)):
+        shapes = sorted([*shapes, GLIMMER_SHAPE])
+    for shape in shapes:
         row = {"shape": shape, "component": component_id(shape), "installed": [item.to_dict() for item in installed(shape, components)], "usable": False, "engine": None}
         try:
-            chosen = find(shape, components)
+            if shape == GLIMMER_SHAPE:
+                chosen = _shared_glimmer(components, None, full=full, shared=shared)
+                if chosen:
+                    row["glimmer_image"] = True
+                elif row["installed"]:
+                    chosen = find(shape, components, allow_unified=False)
+                else:
+                    continue
+            else:
+                chosen = find(shape, components)
             row["engine"], row["usable"] = chosen.to_dict(), True
         except ec.EngineMissing as exc:
             row["notice"] = str(exc)
-        rows.append(row)
+        if row["installed"] or row.get("glimmer_image"):
+            rows.append(row)
     return rows
 
 
@@ -730,6 +768,12 @@ def ensure(shape: str, source: str, *, components: Path | None = None, hardware:
     hw = hardware or updater.detect_hardware()
     have = newest_version(shape, components)
     name = shown(shape, title)
+    if have and shape == GLIMMER_SHAPE:
+        # Both setup and an automatic launch use the available shared build.
+        # Explicit shape updates remain the updater's responsibility.
+        shared = _shared_glimmer(components, hw.get("backend"))
+        if shared:
+            return shared.exe
     if automatic and have and str(os.environ.get("STRATA_NO_AUTO_UPDATE") or "").strip().lower() in ("1", "true", "yes"):
         # #10274: explicit opt-out from automatic launch-time shape engine updates (keeps installed engine offline).
         try:

@@ -72,13 +72,53 @@ def is_muse_model_path(path) -> bool:
     return bool(_MUSE_MODEL_RE.fullmatch(name))
 
 
+def serve_dispatch(exe: str, args: list[str]) -> tuple[list[str], list[str]]:
+    """Select the reader before --serve and keep saved selectors out of the model arguments."""
+    from strata_control import engine_component as ec
+
+    clean = []
+    image_requested = False
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        i += 1
+        if arg == "--family":
+            if i >= len(args) or args[i] != ARCH:
+                raise ValueError("Invalid Muse family selector")
+            i += 1
+        elif arg.startswith("--family="):
+            if arg != "--family=" + ARCH:
+                raise ValueError("Invalid Muse family selector")
+        elif arg == "--glimmer-image":
+            image_requested = True
+        elif arg.startswith("--glimmer-image=") or arg in ("--families", "--serve-stdio"):
+            raise ValueError("Invalid Muse server selector")
+        elif arg != "--serve":
+            clean.append(arg)
+    if _base(exe) not in ("strata", "strata.exe"):
+        return [], clean
+    if ec.muse_research_args(clean):
+        if image_requested:
+            raise ValueError("The Glimmer image selector conflicts with Muse research arguments")
+    else:
+        image = ec.glimmer_image_args(exe)
+        if image:
+            return image, clean
+        if image_requested:
+            raise ValueError("The engine does not support the Glimmer image selector")
+    return ec.family_args(exe, ARCH), clean
+
+
 def engine_args(cfg: dict, exe: str | None = None, *, announce: bool = True) -> list[str]:
     """The arguments of a Muse Glimmer start: the config's and the options the person set by hand over them, plus optional DSV4.1 Engram & QSA Indexer."""
-    from strata_control import user_args
+    from strata_control import engine_component, user_args
     args = list(cfg["args"])
     mine = user_args.capture(cfg)
     if mine:
-        args = user_args.merge(args, mine)
+        merged = user_args.merge(args, mine)
+        if engine_component.muse_research_args(args) != engine_component.muse_research_args(merged):
+            raise ValueError("User options cannot switch the Muse reader selector")
+        args = merged
     if cfg.get("ui_vision_enabled") is False:
         from serve.server_parts.http_api import strip_vision_flags
         args = strip_vision_flags(args)

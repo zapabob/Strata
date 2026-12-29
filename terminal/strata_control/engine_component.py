@@ -1573,27 +1573,34 @@ def reference_arch(reference: str) -> str | None:
     """Keep older shape-only configs identifiable once their reference becomes a shared executable path."""
     from strata_control import shape_engine
     shape = shape_engine.shape_of_component(reference_component(reference))
+    if shape == shape_engine.GLIMMER_SHAPE:
+        return "muse-glimmer"
     return next((arch for arch, family in NATIVE_FAMILY.items() if family == shape), None)
 
 
-@lru_cache(maxsize=32)
-def _native_families(path: Path, size: int, mtime_ns: int, inode: int, family: str = "") -> frozenset[str]:
-    """Ask this build once. The file identity and timestamp invalidate a previous answer on update."""
+def _native_query(path: Path, *args: str) -> str:
+    """Run a stateless capability query with the component's own runtime libraries."""
     from strata_control.childenv import quiet_crash_env
     env = quiet_crash_env(dict(os.environ))
     key = "PATH" if os.name == "nt" else "LD_LIBRARY_PATH"
     env[key] = os.pathsep.join(package_lib_dirs(path.parent) + ([env[key]] if env.get(key) else []))
-    selector = ["--family", family] if family else []
-    done = subprocess.run([str(path), *selector, "--families"], cwd=str(path.parent), env=env, stdin=subprocess.DEVNULL,
+    done = subprocess.run([str(path), *args], cwd=str(path.parent), env=env, stdin=subprocess.DEVNULL,
                           capture_output=True, text=True, errors="replace", timeout=10,
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    line = done.stdout.strip()
-    if done.returncode or not re.fullmatch(r"[a-z][a-z0-9_-]*(?:[ \t]+[a-z][a-z0-9_-]*)*", line):
+    return "" if done.returncode else done.stdout.strip()
+
+
+@lru_cache(maxsize=32)
+def _native_families(path: Path, size: int, mtime_ns: int, inode: int, family: str = "", bundle: tuple = ()) -> frozenset[str]:
+    """Ask this build once. The file identity and timestamp invalidate a previous answer on update."""
+    selector = ["--family", family] if family else []
+    line = _native_query(path, *selector, "--families")
+    if not re.fullmatch(r"[a-z][a-z0-9_-]*(?:[ \t]+[a-z][a-z0-9_-]*)*", line):
         return frozenset()
     return frozenset(line.split())
 
 
-def family_args(exe, family: str | None) -> list[str]:
+def family_args(exe, family: str | None, *, bundle: tuple = ()) -> list[str]:
     """Native dispatcher arguments only for an advertised family. Leave standalone runners alone."""
     if not family or not exe or Path(exe).name.lower() not in ("strata", "strata.exe"):
         return []
@@ -1601,14 +1608,92 @@ def family_args(exe, family: str | None) -> list[str]:
         path = Path(exe).absolute()
         st = path.stat()
         identity = (path, st.st_size, st.st_mtime_ns, st.st_ino)
-        families = _native_families(*identity)
+        families = _native_families(*identity, bundle=bundle)
         # Older automatic dispatchers listed some of the same GGUF families
         # without supporting --family. Check the selector itself as well.
-        if family in families and _native_families(*identity, family) == families:
+        if family in families and _native_families(*identity, family, bundle=bundle) == families:
             return ["--family", family]
     except (OSError, subprocess.SubprocessError):
         pass
     return []
+
+
+@lru_cache(maxsize=32)
+def _glimmer_image_available(path: Path, size: int, mtime_ns: int, inode: int, bundle: tuple) -> bool:
+    # Both Muse readers advertise muse-glimmer. Only the desktop handler
+    # identifies itself this way after consuming the explicit image selector.
+    reply = _native_query(path, "--family", "muse-glimmer", "--glimmer-image", "--version")
+    return re.fullmatch(r"strata-glimmer \d+\.\d+\.\d+(?:[-+][\w.-]+)? \(muse-glimmer\)", reply) is not None
+
+
+_GLIMMER_VERIFIED: set[tuple] = set()
+
+
+def _glimmer_identity(package: EngineComponent) -> tuple:
+    """Include every library that a cached image capability answer depends on."""
+    folder = longpath.long_path(package.root)
+    files = []
+    for rel, digest, size in package.files:
+        path = folder / rel
+        st = path.lstat()
+        files.append((str(path.resolve()), digest, size, st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_dev, st.st_ino))
+    return tuple(files)
+
+
+def checked_glimmer_bundle(package: EngineComponent, *, full: bool) -> tuple:
+    """A listing may reuse a complete check. Starts always pass through resolve(full=True)."""
+    try:
+        key = _glimmer_identity(package)
+        if not full and key not in _GLIMMER_VERIFIED:
+            verify(package, full=True)
+            if key != _glimmer_identity(package):
+                raise IntegrityProblem("Glimmer package changed during verification")
+        if len(_GLIMMER_VERIFIED) >= 16:
+            _GLIMMER_VERIFIED.clear()
+        _GLIMMER_VERIFIED.add(key)
+        return key
+    except (OSError, ComponentProblem) as exc:
+        raise EngineIntegrityError(str(exc), package.root) from exc
+
+
+def glimmer_image_args(exe, *, bundle: tuple | None = None) -> list[str]:
+    """The explicit desktop selector, only for a proven in-process image handler."""
+    if not exe or Path(exe).name.lower() not in ("strata", "strata.exe"):
+        return []
+    path = Path(exe).absolute()
+    if bundle is None:
+        bundle = ()
+        if (path.parent / MANIFEST).is_file():
+            try:
+                package = read_manifest_any(path.parent)
+                if package.exe.absolute() != path:
+                    return []
+                verify_signature(package)
+                bundle = checked_glimmer_bundle(package, full=False)
+            except ComponentProblem as exc:
+                raise EngineIntegrityError(str(exc), path.parent) from exc
+    selector = family_args(exe, "muse-glimmer", bundle=bundle)
+    if selector:
+        try:
+            st = path.stat()
+            if _glimmer_image_available(path, st.st_size, st.st_mtime_ns, st.st_ino, bundle):
+                return [*selector, "--glimmer-image"]
+        except (OSError, subprocess.SubprocessError):
+            return []
+    return []
+
+
+def muse_research_args(args) -> bool:
+    """The research runner takes device ordinals. Glimmer takes a device count."""
+    for i, arg in enumerate(args):
+        flag, sep, value = str(arg).partition("=")
+        if flag in ("--device", "--ram-budget-mib"):
+            return True
+        if flag == "--gpus":
+            ids = value if sep else str(args[i + 1]) if i + 1 < len(args) else ""
+            if "," in ids:
+                return True
+    return False
 
 
 def expand(value: str, cfg: dict | None = None, *, root: Path | None = None, full: bool = True) -> str:
@@ -1686,6 +1771,7 @@ def status(root: Path | None = None, *, backend: str | None = None, full: bool =
               "engine": None, "usable": False, "notice": None, "acquires": False,
               "pinned": pinned_folder(base), "previous": previous_folder(base), "update_notice": cached_notice(base),
               "update_available": app_offers(base)}
+    chosen = None
     try:
         chosen = resolve(base, backend=backend, full=full)
         report["engine"] = chosen.to_dict()
@@ -1694,7 +1780,7 @@ def status(root: Path | None = None, *, backend: str | None = None, full: bool =
         report["notice"] = getattr(exc, "driver_notice", None) or getattr(exc, "plain_notice", None) or str(exc)
     try:                                              # the engines of model shapes (strata_control/shape_engine.py): reported only when this PC has one
         from strata_control import shape_engine
-        shapes = shape_engine.status(root)
+        shapes = shape_engine.status(base, shared=chosen, full=full)
         if shapes:
             report["shapes"] = shapes
     except Exception:                                 # noqa: BLE001 - informational only

@@ -11370,6 +11370,8 @@ def shape_engine_step(a, gpu, vision, *, hip: bool = False, cuda_tk=None):
     if found is None:
         return llama, home() / "engine", {"version": "99.0.0", "source": "local", "component": "missing"}, [], gpu, "none"
     eng, meta = Path(found.root), {"version": found.version, "backend": found.backend, "source": "local", "shape": shape}
+    if shape == "glimmer" and found.id == engine_component.COMPONENT_ID:
+        meta["glimmer_program"] = str(found.exe)
     if vision != "none":
         if (eng / VEXE).is_file():
             ok(f"image encoder: {eng / VEXE} (carried by the engine component)")
@@ -18376,7 +18378,8 @@ def glimmer_tokenizer_dir(model: Path, dst: Path, engine: Path | None, folder: P
                 else:
                     tmp_out = Path(tempfile.mkdtemp(prefix="strata-tok-"))
                     dst_arg = str(tmp_out)
-            run([str(engine), "--export-tokenizer", model_arg, dst_arg])
+            selector = engine_component.glimmer_image_args(engine)
+            run([str(engine), *selector, "--export-tokenizer", model_arg, dst_arg])
             if tmp_out is not None:
                 for item in tmp_out.iterdir():
                     if item.is_file():
@@ -18487,7 +18490,7 @@ def install_glimmer(a, family, gpu, hip, amd, cuda_tk, multi, port, ram, adopted
     SHAPE_ENGINE.clear()
     SHAPE_ENGINE["shape"], SHAPE_ENGINE["title"] = glimmer_family.SHAPE, fam["title"]
     _llama, eng, meta, lib_dirs, gpu, _vision = engine_step(a, gpu, hip, amd, cuda_tk, "none")
-    engine_program = None if meta.get("component") == "missing" else (Path(eng) / glimmer_family.EXE)
+    engine_program = None if meta.get("component") == "missing" else Path(meta.get("glimmer_program") or Path(eng) / glimmer_family.EXE)
     if engine_program is not None:
         ok(f"engine: {engine_program}")
 
