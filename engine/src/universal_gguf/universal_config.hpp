@@ -242,7 +242,39 @@ inline void validate_universal_directory(const std::vector<TensorInfo>& tensors,
     }
 }
 
+// The common reader accepts legacy partial split metadata. Universal requires
+// the same typed, complete set as the independent audit when a split is claimed.
+inline void validate_universal_split(const GgufModel& model) {
+    const auto& head = model.meta();
+    if (model.size() == 1 && !head.get("split.no") && !head.get("split.count") &&
+        !head.get("split.tensors.count")) return;
+    constexpr uint64_t max_split_tensors = 1ull << 24;
+    uint64_t expected = 0, listed = 0;
+    for (size_t i = 0; i < model.size(); ++i) {
+        const auto& file = model.shard(i);
+        const auto* no = file.get("split.no");
+        const auto* count = file.get("split.count");
+        const auto* total = file.get("split.tensors.count");
+        if (!no || no->type != MetaType::U16 || no->u != i)
+            throw std::runtime_error("universal_gguf: invalid split.no in shard " + std::to_string(i));
+        if (!count || count->type != MetaType::U16 || count->u != model.size())
+            throw std::runtime_error("universal_gguf: invalid split.count in shard " + std::to_string(i));
+        if (!total || total->type != MetaType::I32 || !total->u || total->u > max_split_tensors ||
+            (i && total->u != expected))
+            throw std::runtime_error("universal_gguf: invalid split.tensors.count in shard " + std::to_string(i));
+        expected = total->u;
+        // Count original on-disk entries. Qwen4 may expand a merged projection
+        // into several views, and its first shard may carry metadata alone.
+        if (file.listed_tensors() > expected - listed)
+            throw std::runtime_error("universal_gguf: more tensors than split.tensors.count");
+        listed += file.listed_tensors();
+    }
+    if (listed != expected)
+        throw std::runtime_error("universal_gguf: fewer tensors than split.tensors.count");
+}
+
 inline void validate_universal_storage(const GgufModel& model) {
+    validate_universal_split(model);
     const std::string arch = meta_str(model.meta(), "general.architecture");
     for (size_t i = 0; i < model.size(); ++i) {
         const auto& file = model.shard(i);

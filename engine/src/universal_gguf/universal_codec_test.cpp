@@ -1,5 +1,8 @@
 // CPU contract for the Universal raw codec. No model, GPU, or network needed.
 #include "universal_ple.hpp"
+#include "../../tests/core/gguf_fixture.hpp"
+#include <chrono>
+#include <filesystem>
 #include <iterator>
 #include <cmath>
 #include <cstdio>
@@ -67,6 +70,54 @@ void directory() {
     reject({{"unknown", {128}, UINT32_MAX, 0}}, 128, 32, "unsupported");
     for (uint32_t t = 144; t <= 149; ++t)
         reject({{"rotated", {128}, t, 0}}, 128, 32, "Gyro");
+}
+
+void split_directory() {
+    namespace fs = std::filesystem;
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path dir = "universal-gguf-test-" + std::to_string(stamp);
+    check(fs::create_directory(dir), "cannot create fixture directory");
+    const auto first = dir / "head.gguf", second = dir / "body.gguf";
+    const fixture::Tensor table{"per_layer_token_embd.weight", {32, 2}, 43, 1, 0, {}};
+    const auto run = [&](std::vector<fixture::Kv> head, const std::vector<fixture::Kv>& body,
+                         const char* rejected_key = nullptr) {
+        head.push_back(fixture::str("general.architecture", "fixture"));
+        std::vector<std::string> paths{first.string()};
+        if (body.empty()) {
+            fixture::write(first, head, {table});
+        } else {
+            fixture::write(first, head, {}); // Metadata only. The second shard omits architecture.
+            fixture::write(second, body, {table});
+            paths.push_back(second.string());
+        }
+        try {
+            strata::universal::validate_universal_storage(strata::GgufModel(paths));
+        } catch (const std::runtime_error& ex) {
+            if (!rejected_key || std::string(ex.what()).find(rejected_key) == std::string::npos) throw;
+            return;
+        }
+        check(!rejected_key, "accepted malformed split metadata");
+    };
+    auto head = fixture::split_keys(0, 2, 1);
+    auto body = fixture::split_keys(1, 2, 1);
+    run({}, {});
+    run(fixture::split_keys(0, 1, 1), {});
+    run(head, body);
+    run({fixture::u16("split.no", 1)}, {}, "split");
+    run(fixture::split_keys(1, 1, 1), {}, "split.no");
+    run(fixture::split_keys(0, 0, 1), {}, "split.count");
+    run(fixture::split_keys(0, 1, 2), {}, "split.tensors.count");
+    run(fixture::split_keys(0, 2, 2), body, "split.tensors.count");
+    for (size_t i = 0; i < body.size(); ++i) {
+        auto wrong = body;
+        wrong[i] = fixture::u32(body[i].key, body[i].u);
+        run(head, wrong, body[i].key.c_str());
+    }
+    head.pop_back();
+    run(head, body, "split.tensors.count");
+    body.pop_back();
+    run(head, body, "split.tensors.count");
+    check(fs::remove(first) && fs::remove(second) && fs::remove(dir), "fixture cleanup");
 }
 
 void fp8() {
@@ -152,11 +203,13 @@ int main() try {
     strata_cpu_isa_init();
     geometry();
     directory();
+    split_directory();
     fp8();
     signs_and_trits();
     trellis();
     dot_rows();
-    std::printf("PASS Universal CPU raw formats, directory, 256 FP8 codes and dot (%s)\n", strata_cpu_isa_name());
+    std::printf("PASS Universal CPU raw formats, directory, split metadata, 256 FP8 codes and dot (%s)\n",
+                strata_cpu_isa_name());
     return 0;
 } catch (const std::exception& ex) {
     std::fprintf(stderr, "FAIL %s\n", ex.what());
