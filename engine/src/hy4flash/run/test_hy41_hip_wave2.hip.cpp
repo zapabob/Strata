@@ -205,7 +205,8 @@ static void test_L5_arch_and_parity(int ndev) {
         HCK(hipMalloc(&dw, ref_w.size() * 4));
         HCK(hipMemcpy(dl, h_logits.data(), h_logits.size() * 4, hipMemcpyHostToDevice));
         HCK(hipMemcpy(db, h_bias.data(), h_bias.size() * 4, hipMemcpyHostToDevice));
-        hipLaunchKernelGGL(k_router_topk_w32, dim3(T_rt), dim3(32), 0, 0, dl, db, di, dw, 16, 2.5f);
+        hipLaunchKernelGGL(k_router_topk_w32, dim3(T_rt), dim3(32), 0, 0, dl, db, di, dw, 16, 2.5f,
+                           (const uint4*)nullptr, (uint4*)nullptr, 0.0f, (const uint4*)nullptr);
         HCK(hipDeviceSynchronize());
         std::vector<int32_t> gi(ref_idx.size());
         std::vector<float> gw(ref_w.size());

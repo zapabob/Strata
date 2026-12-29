@@ -23,6 +23,27 @@ def target_host_sources() -> list[str]:
     return names
 
 
+class Hy4RouterLaunch(unittest.TestCase):
+    def test_cuda_function_pointer_gets_all_router_defaults(self):
+        # CUDA forwards through gpu_launch(void (*k)(KP...), ...). A function
+        # pointer has no default arguments, even though a direct HIP call does.
+        run = CMAKE.parent
+        signature = (run / "hy4_kernels.hip.h").read_text(encoding="utf-8")
+        params = re.search(r"\bk_router_topk_w32\(([^)]*)\)", signature)
+        self.assertIsNotNone(params)
+        self.assertEqual([p.split("=")[-1].strip() for p in params[1].split(",")[6:]],
+                         ["nullptr", "nullptr", "0.0f", "nullptr"])
+        for name in ("hy4_mtp.hip.h", "test_hy41_hip_wave2.hip.cpp"):
+            with self.subTest(source=name):
+                text = (run / name).read_text(encoding="utf-8")
+                launches = re.findall(r"hipLaunchKernelGGL\(k_router_topk_w32,\s*([^;]+)\);", text)
+                self.assertTrue(launches)
+                for call in launches:
+                    args = [re.sub(r"\s+", "", item) for item in call.split(",")]
+                    self.assertEqual(len(args), 4 + 10)
+                    self.assertEqual(args[-4:], ["(constuint4*)nullptr", "(uint4*)nullptr", "0.0f", "(constuint4*)nullptr"])
+
+
 class Hy4HandBuildLines(unittest.TestCase):
     def test_the_target_has_the_host_sources_the_test_expects(self):
         names = target_host_sources()
