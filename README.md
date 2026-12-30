@@ -6,17 +6,11 @@ Hakua runs models locally through Strata's desktop app, terminal and HTTP API. U
 
 [Published downloads](https://github.com/zapabob/Strata/releases/latest) | [Hardware and models](docs/AI_REFERENCE.md) | [Troubleshooting](docs/TROUBLESHOOTING.md)
 
-**0.20.1** incorporates the catalogue fix below and upstream 0.2.47. The patch is for 0.20.0 only.
-
-## [Windows v0.20.0 catalogue patch 1 (ZIP)](https://raw.githubusercontent.com/zapabob/Strata/refs/tags/catalog-patch-1-0.20.0/tools/release/catalog-patch/Strata-v0.20.0-Catalog-Patch-1-windows-x64.zip)
-
-If Models fails to open when the catalogue is incomplete, close Strata and extract both scripts beside `strata-desktop.exe`. Run `Strata-Catalog.cmd` and press **A** to apply, **C** to check or **R** to restore. Restart after **PATCHED** appears. This unsigned patch changes one UI file. The original v0.20.0 downloads do not include it.
-
-ZIP SHA-256 `23fcd113c7ee26e9f55b91a1e189c128d1e6dc6c46bb8a4aae7bee6cf1b49c53`
+**Windows x64** · For a new installation, choose the [All-in-One ZIP](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip). It includes the desktop app, CLI and both CUDA engine builds. See [installation and checksum verification](#get-started-on-windows-x64).
 
 ## What changed in 0.20.1
 
-This release integrates [upstream 0.2.47](https://github.com/Niko1221/Strata/releases/tag/v0.2.47).
+This release integrates [upstream 0.2.47](https://github.com/Niko1221/Strata/releases/tag/v0.2.47). During launch planning, Strata reuses catalogue lookups while retaining per-model context limits and GPU roles. The Models page can recover from an incomplete catalogue. The 0.20.0 catalogue fix is already included.
 
 | Workflow | What to expect |
 | --- | --- |
@@ -96,3 +90,9 @@ From the repository root, run `python tools/check`. In `app/host`, run `npm ci`,
 [Terminal](docs/TERMINAL_LAUNCH.md) · [Source setup](docs/SOURCE_INSTALL.md) · [Multiple GPUs](docs/MULTI_GPU.md) · [Upstream Strata](https://github.com/Niko1221/Strata) · [MIT license](LICENSE)
 
 Model weights and bundled dependencies have separate licenses.
+
+## [Windows v0.20.0 catalogue patch 1 (ZIP)](https://raw.githubusercontent.com/zapabob/Strata/refs/tags/catalog-patch-1-0.20.0/tools/release/catalog-patch/Strata-v0.20.0-Catalog-Patch-1-windows-x64.zip)
+
+If Models fails to open when the catalogue is incomplete, close Strata and extract both scripts beside `strata-desktop.exe`. Run `Strata-Catalog.cmd` and press **A** to apply, **C** to check or **R** to restore. Restart after **PATCHED** appears. This unsigned patch changes one UI file. The original v0.20.0 downloads do not include it.
+
+ZIP SHA-256 `23fcd113c7ee26e9f55b91a1e189c128d1e6dc6c46bb8a4aae7bee6cf1b49c53`

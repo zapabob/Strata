@@ -6,15 +6,13 @@
 
 [配布一覧](https://github.com/zapabob/Strata/releases) · [v0.20.1 リリースノート](https://github.com/zapabob/Strata/releases/tag/v0.20.1) · [対応機器とモデル](docs/AI_REFERENCE.md) · [トラブル対処](docs/TROUBLESHOOTING.md)
 
-**アップデートの範囲**　0.20.1では、GUIとCLIから同じ統合エンジンを使えます。Museの画像入力には画像対応の経路を選びます。Juliettaなどの研究用引数を画像用引数と一緒に指定すると、起動時に理由を表示して停止します。
+## 0.20.1の変更点
 
-**0.20.1** は公式 0.2.47 とモデル管理画面の修正を統合しています。以下のパッチは旧版 0.20.0 専用です。
+[公式 0.2.47](https://github.com/Niko1221/Strata/releases/tag/v0.2.47) を統合しました。モデル一覧のデータが一時的に欠けても、モデル管理画面を開いて再取得できます。0.20.0向けの修正パッチは適用不要です。
 
-## [Windows v0.20.0 モデル管理画面の修正パッチ 1（ZIP）](https://raw.githubusercontent.com/zapabob/Strata/refs/tags/catalog-patch-1-0.20.0/tools/release/catalog-patch/Strata-v0.20.0-Catalog-Patch-1-windows-x64.zip)
-
-カタログの一部が欠けているとモデル管理画面が開かない問題を修正します。Strata を終了し、ZIP 内の `Strata-Catalog.cmd` と `catalog-patch.cjs` を `strata-desktop.exe` と同じフォルダーに展開してください。`Strata-Catalog.cmd` を開き、**A** で適用、**C** で状態確認、**R** で復元できます。**PATCHED** と表示されたら Strata を起動してください。未署名の差分パッチで、元の v0.20.0 配布物には含まれません。
-
-ZIP の SHA-256 は `23fcd113c7ee26e9f55b91a1e189c128d1e6dc6c46bb8a4aae7bee6cf1b49c53` です。
+- **起動設定**　モデルごとのコンテキスト上限やGPUの役割指定を維持し、起動プランの作成中にカタログの参照結果を再利用します。
+- **Muse**　画像を添える場合は画像対応の実行経路を選びます。Juliettaなどの研究用引数と画像用引数を同時に指定した場合は、起動時に理由を表示して停止します。
+- **Windows**　GUIとCLIは同じエンジンを使います。初めて導入する場合は、FlashとQ4 Liteの両方を含むAll-in-One ZIPを選んでください。
 
 ## Windows x64で使い始める
 
@@ -85,3 +83,9 @@ strata launch --plan --family glimmer --parallel 1 --engram-dtype hf-q8 --engram
 [Terminal](docs/TERMINAL_LAUNCH.md) · [ソースからの導入](docs/SOURCE_INSTALL.md) · [複数GPUの設定](docs/MULTI_GPU.md) · [上流のStrata](https://github.com/Niko1221/Strata) · [MITライセンス](LICENSE)
 
 モデルの重みと同梱ライブラリにはそれぞれのライセンスが適用されます。
+
+## [Windows v0.20.0 モデル管理画面の修正パッチ 1（ZIP）](https://raw.githubusercontent.com/zapabob/Strata/refs/tags/catalog-patch-1-0.20.0/tools/release/catalog-patch/Strata-v0.20.0-Catalog-Patch-1-windows-x64.zip)
+
+カタログの一部が欠けているとモデル管理画面が開かない問題を修正します。Strata を終了し、ZIP 内の `Strata-Catalog.cmd` と `catalog-patch.cjs` を `strata-desktop.exe` と同じフォルダーに展開してください。`Strata-Catalog.cmd` を開き、**A** で適用、**C** で状態確認、**R** で復元できます。**PATCHED** と表示されたら Strata を起動してください。未署名の差分パッチで、元の v0.20.0 配布物には含まれません。
+
+ZIP の SHA-256 は `23fcd113c7ee26e9f55b91a1e189c128d1e6dc6c46bb8a4aae7bee6cf1b49c53` です。
