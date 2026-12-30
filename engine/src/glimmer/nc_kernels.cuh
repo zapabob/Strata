@@ -134,18 +134,18 @@ __host__ __device__ inline size_t glimmer_qtype_row_bytes(int qtype, int K) noex
     }
 }
 
-inline int nc_device_sm_version(int dev_id) {
+static inline int nc_device_sm_version(int dev_id) {
     int maj = 0, min = 0;
     cudaDeviceGetAttribute(&maj, cudaDevAttrComputeCapabilityMajor, dev_id);
     cudaDeviceGetAttribute(&min, cudaDevAttrComputeCapabilityMinor, dev_id);
     return maj * 10 + min;
 }
 
-inline bool nc_device_has_bf16_tc(int dev_id) {
+static inline bool nc_device_has_bf16_tc(int dev_id) {
     return nc_device_sm_version(dev_id) >= 80;
 }
 
-inline bool nc_use_fp32_prefill(int dev_id) {
+static inline bool nc_use_fp32_prefill(int dev_id) {
     // Volta (sm_70) has FP16 Tensor Cores: use FP16 cuBLAS TC prefill without altering sm_72/sm_75.
     // Credit: @merbanan (merbanan/project-maya feat/glimmer-volta, 4bc134dd7), @cobra91.
     const int sm = nc_device_sm_version(dev_id);
