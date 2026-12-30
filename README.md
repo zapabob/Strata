@@ -6,9 +6,15 @@ Hakua runs models locally through Strata's desktop app, terminal and HTTP API. U
 
 [Published downloads](https://github.com/zapabob/Strata/releases/latest) | [Hardware and models](docs/AI_REFERENCE.md) | [Troubleshooting](docs/TROUBLESHOOTING.md)
 
-## What changes in the 0.20.0 candidate
+## [Windows v0.20.0 catalogue patch 1 (ZIP)](https://raw.githubusercontent.com/zapabob/Strata/refs/tags/catalog-patch-1-0.20.0/tools/release/catalog-patch/Strata-v0.20.0-Catalog-Patch-1-windows-x64.zip)
 
-This branch integrates [upstream 0.2.46](https://github.com/Niko1221/Strata/releases/tag/v0.2.46). Use the published downloads above for a tested package. The filenames below describe the candidate.
+If Models fails to open when the catalogue is incomplete, close Strata and extract both scripts beside `strata-desktop.exe`. Run `Strata-Catalog.cmd` and press **A** to apply, **C** to check or **R** to restore. Restart after **PATCHED** appears. This unsigned patch changes one UI file. The original v0.20.0 downloads do not include it.
+
+ZIP SHA-256 `23fcd113c7ee26e9f55b91a1e189c128d1e6dc6c46bb8a4aae7bee6cf1b49c53`
+
+## What changed in 0.20.0
+
+This release integrates [upstream 0.2.46](https://github.com/Niko1221/Strata/releases/tag/v0.2.46).
 
 | Workflow | What to expect |
 | --- | --- |
