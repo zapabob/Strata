@@ -2,12 +2,15 @@
 // Windows PowerShell said that files are not there. Both are mended or told by the shell patch (app/desktop/scripts/harness-shell-command.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Patched, Shipped, argv, environment, shell, skip } from './helpers/shell-patch.mjs';
+import { ansi, ansiBytes, fallbackBytes } from './helpers/windows-ansi.mjs';
+import { assertShellErrors, whatIfNotice } from './helpers/powershell-assertions.mjs';
 
-const OLD = Buffer.from('M\u00fcller zahlt 5\r\nzweite Zeile\r\n', 'latin1'), NEW = Buffer.from('K\u00e4ufer \u2713\r\nzweite Zeile\r\n');
-const OLD_NOW = 'M\u00fcller zahlt 5\r\ndritte Zeile\r\n', NEW_NOW = 'K\u00e4ufer \u2713\r\ndritte Zeile\r\n';
+const oldText = ansi.first + '\r\nzweite Zeile\r\n';
+const OLD = ansiBytes(oldText), NEW = Buffer.from('K\u00e4ufer \u2713\r\nzweite Zeile\r\n');
+const OLD_NOW = oldText.replace('zweite', 'dritte'), NEW_NOW = 'K\u00e4ufer \u2713\r\ndritte Zeile\r\n';
 /** A shell with files; `text`: a file as UTF-8 without its mark. */
 function rig(t, files = {}) {
   const s = shell(t, Patched), at = f => join(s.top, f), put = (f, bytes) => { mkdirSync(dirname(at(f)), { recursive: true }); writeFileSync(at(f), bytes); };
@@ -15,7 +18,7 @@ function rig(t, files = {}) {
   return { ...s, at, put, bytes: f => readFileSync(at(f)), text: f => readFileSync(at(f), 'utf8').replace('\ufeff', '') };
 }
 /** What stands in the result when the code page of the file lacks a letter. */
-const NO_LETTER = (c, f, then) => `[${f}: the old Windows code page of this file has no '${c}'. ${then}]`, LOST = 'Another sign stands there now. To keep it, read the file, then write the whole text with Set-Content -Encoding utf8.', NO_ARROW = f => NO_LETTER('\u2192', f, LOST);
+const NO_LETTER = (c, f, then) => `[${f}: the old Windows code page of this file has no '${c}'. ${then}]`, LOST = 'Another sign stands there now. To keep it, read the file, then write the whole text with Set-Content -Encoding utf8.', NO_SIGN = f => NO_LETTER(ansi.missing, f, LOST);
 const change = "(Get-Content $_.FullName) -replace 'zweite','dritte' | Set-Content $_.FullName -Encoding utf8";
 
 test('patched: a file in the old code page keeps its letters, however the command names and writes it', { skip }, t => {
@@ -31,8 +34,8 @@ test('patched: files in the old code page and in UTF-8 in one command: each keep
   const r = s.run("(Get-Content a.txt) -replace 'zweite','dritte' | Set-Content a.txt -Encoding utf8; (Get-Content \"b's.txt\") -replace 'zweite','dritte' | Set-Content \"b's.txt\" -Encoding utf8; cd src; (Get-Content README.md) -replace 'zweite','dritte' | Set-Content README.md -Encoding utf8");
   assert.deepEqual([r.code, r.out], [0, '']); assert.deepEqual([s.text('a.txt'), s.text("b's.txt"), s.text('src/README.md')], [OLD_NOW, NEW_NOW, NEW_NOW]); assert.deepEqual(s.bytes('README.md'), OLD);
   s.put('a.txt', OLD); for (const f of ["b's.txt", 'src/README.md']) s.put(f, NEW);   // without the mark that the change wrote
-  assert.equal(s.run('Get-Content a.txt, src/README.md -TotalCount 1').out, 'M\u00fcller zahlt 5\nK\u00e4ufer \u2713');
-  assert.equal(s.run('Get-Content *.* -Include a.txt, b*.txt -TotalCount 1').out, 'M\u00fcller zahlt 5\nK\u00e4ufer \u2713', 'one pattern for both, and only what it names');
+  assert.equal(s.run('Get-Content a.txt, src/README.md -TotalCount 1').out, ansi.first + '\nK\u00e4ufer \u2713');
+  assert.equal(s.run('Get-Content *.* -Include a.txt, b*.txt -TotalCount 1').out, ansi.first + '\nK\u00e4ufer \u2713', 'one pattern for both, and only what it names');
 });
 for (const [name, list] of [['by a pattern', 'Get-ChildItem src -Recurse -Filter *.cs'], ['without a pattern', 'Get-ChildItem src -Recurse -File'], ['by the extension', "Get-ChildItem -Recurse | Where-Object Extension -eq '.cs'"]])
   test(`patched: a change of many files ${name}: each keeps its letters`, { skip }, t => {
@@ -45,17 +48,17 @@ test('patched: the last of 1,200 files is looked at too', { skip }, t => {
   assert.equal(s.run("Get-ChildItem src -Filter *.cs | ForEach-Object { $t = Get-Content $_.FullName -Raw; if ($t -match 'zweite') { Set-Content $_.FullName ($t -replace 'zweite','dritte') -Encoding utf8 -NoNewline } }").code, 0); assert.equal(s.text('src/zz.cs'), OLD_NOW);
 });
 test('patched: what counts as the old code page: half of the letters are no UTF-8; a UTF-8 file with a broken byte stays UTF-8', { skip }, t => {
-  const cut = Buffer.concat([NEW, Buffer.from([0xc3]), Buffer.from(' Ende\r\n')]), s = rig(t, { 'cut.log': cut, 'late.txt': Buffer.concat([Buffer.alloc(3 << 20, 0x61), Buffer.from([0xfc, 0x62])]), 'far.txt': Buffer.concat([NEW, Buffer.alloc(3 << 20, 0x61), Buffer.from([0xc3, 0x62])]), 'quote.txt': Buffer.from('\x84Spa\xdf\x93', 'latin1'), 'wide.txt': Buffer.from('\ufeff\u00e9', 'utf16le'), 'wide2.txt': Buffer.from('\ufeff\u00e9', 'utf16le').swap16() });
-  assert.deepEqual(s.run("(gc late.txt).Substring(3145728); gc far.txt -First 1; gc quote.txt; gc wide.txt; gc wide2.txt; gc cut.log").out.split('\n'), ['\u00fcb', 'K\u00e4ufer \u2713', '\u201eSpa\u00df\u201c', '\u00e9', '\u00e9', 'K\u00e4ufer \u2713', 'zweite Zeile', '\ufffd Ende']);
+  const cut = Buffer.concat([NEW, Buffer.from([0xc3]), Buffer.from(' Ende\r\n')]), s = rig(t, { 'cut.log': cut, 'late.txt': Buffer.concat([Buffer.alloc(3 << 20, 0x61), ansiBytes(ansi.letter + 'b')]), 'far.txt': Buffer.concat([NEW, Buffer.alloc(3 << 20, 0x61), Buffer.from([0xc3, 0x62])]), 'quote.txt': ansiBytes(ansi.quoted), 'wide.txt': Buffer.from('\ufeff\u00e9', 'utf16le'), 'wide2.txt': Buffer.from('\ufeff\u00e9', 'utf16le').swap16() });
+  assert.deepEqual(s.run("(gc late.txt).Substring(3145728); gc far.txt -First 1; gc quote.txt; gc wide.txt; gc wide2.txt; gc cut.log").out.split('\n'), [ansi.letter + 'b', 'K\u00e4ufer \u2713', ansi.quoted, '\u00e9', '\u00e9', 'K\u00e4ufer \u2713', 'zweite Zeile', '\ufffd Ende']);
   s.run("(Get-Content cut.log) -replace 'zweite','dritte' | Set-Content cut.log -Encoding utf8"); assert.equal(s.text('cut.log'), NEW_NOW + '\ufffd Ende\r\n');
 });
-test('patched: as many good letters as broken ones: a cut UTF-8 log stays UTF-8, a sharp s before an end quote does not make one', { skip }, t => {
-  const cut = Buffer.concat([Buffer.from('ok \u2713 zweite\r\n'), Buffer.from([0xe2, 0x9c])]), quote = Buffer.from('\x84Spa\xdf\x93\r\n', 'latin1'), smile = Buffer.concat([Buffer.from('gut f\u00fcr\r\n'), Buffer.from([0xf0, 0x9f, 0x98])]);
+test('patched: as many good letters as broken ones: a cut UTF-8 log stays UTF-8, an accidental UTF-8 pair in a legacy file does not make one', { skip }, t => {
+  const cut = Buffer.concat([Buffer.from('ok \u2713 zweite\r\n'), Buffer.from([0xe2, 0x9c])]), quote = ansiBytes(ansi.quoted + '\r\n'), smile = Buffer.concat([Buffer.from('gut f\u00fcr\r\n'), Buffer.from([0xf0, 0x9f, 0x98])]);
   const s = rig(t, { 'cut.log': cut, 'smile.log': smile, 'quote.txt': quote, 'more.txt': quote, 'on.log': cut, 'pl.log': Buffer.concat([Buffer.from('Pawe\u0142\r\n'), Buffer.from([0xc5, 13, 10])]) });
   assert.equal(s.run('gc pl.log -First 1').out, 'Pawe\u0142');
-  assert.deepEqual(s.run("gc cut.log -First 1; gc smile.log -First 1; gc quote.txt; (gc cut.log) -replace 'zweite','dritte' | sc cut.log -Encoding utf8").out.split('\n'), ['ok \u2713 zweite', 'gut f\u00fcr', '\u201eSpa\u00df\u201c']); assert.match(s.text('cut.log'), /^ok \u2713 dritte\r\n/);   // PowerShell itself drops the cut letter at the very end
-  s.run("'\u00e9' >> more.txt"); assert.deepEqual(s.bytes('more.txt'), Buffer.concat([quote, Buffer.from([0xe9, 13, 10])])); s.run("'\u00e9' >> on.log"); assert.deepEqual(s.bytes('on.log'), Buffer.concat([cut, Buffer.from('\u00e9\r\n')]));
-  s.put('on.log', cut); for (const c of ['(gc on.log -First 1) -eq "ok $([char]0x2713) zweite"', '(gc quote.txt)[0] -eq [char]0x201e']) assert.equal(s.run(c, undefined, true).out, 'True', 'in Plan too');
+  assert.deepEqual(s.run("gc cut.log -First 1; gc smile.log -First 1; gc quote.txt; (gc cut.log) -replace 'zweite','dritte' | sc cut.log -Encoding utf8").out.split('\n'), ['ok \u2713 zweite', 'gut f\u00fcr', ansi.quoted]); assert.match(s.text('cut.log'), /^ok \u2713 dritte\r\n/);   // PowerShell itself drops the cut letter at the very end
+  s.run("'" + ansi.extra + "' >> more.txt"); assert.deepEqual(s.bytes('more.txt'), Buffer.concat([quote, ansiBytes(ansi.extra + '\r\n')])); s.run("'\u00e9' >> on.log"); assert.deepEqual(s.bytes('on.log'), Buffer.concat([cut, Buffer.from('\u00e9\r\n')]));
+  s.put('on.log', cut); for (const c of ['(gc on.log -First 1) -eq "ok $([char]0x2713) zweite"', '(gc quote.txt)[0] -eq [char]' + ansi.quoted.charCodeAt(0)]) assert.equal(s.run(c, undefined, true).out, 'True', 'in Plan too');
 });
 test('patched: what the command does with the lines of Get-Content is its own: continue, break, throw and a line that fails', { skip }, t => {
   const s = rig(t, { 'keep.txt': 'x\r\nKEEP\r\n', 'gone.txt': 'x\r\n', 'n.txt': '10\r\n20\r\nn/a\r\n30\r\n40\r\n' }), eachLine = then => `foreach ($f in 'keep.txt','gone.txt') { Get-Content $f | ForEach-Object { if ($_ -eq 'KEEP') { ${then} } }; Remove-Item $f; "removed $f" }; 'end'`;
@@ -86,27 +89,31 @@ test('patched: Set-Content without -Encoding keeps the letters of what was read,
 test('patched: Set-Content and Add-Content without -Encoding save every sign, and a file keeps its encoding', { skip }, t => {
   const MARK = Buffer.from('\ufeffK\u00e4se\r\n'), WIDE = Buffer.from('\ufeff\u00fc\r\n', 'utf16le'), s = rig(t, { 'new.js': NEW, 'old.cs': OLD, 'sign.cs': OLD, 'mark.txt': MARK, 'wide.txt': WIDE, 'log.txt': 'a\r\n', 'd/1.txt': OLD, 'd/2.txt': NEW });
   const change = (f, to) => `(Get-Content ${f}) -replace 'zweite','${to}' | Set-Content ${f}`;
-  const r = s.run(["Set-Content page.html 'Gr\u00fc\u00dfe \u2713 5 \u20ac \u2192'", "@('a \u2713', 'b') | sc list.txt", "node -e \"console.log('\u2713')\" | Set-Content said.txt", change('new.js', '\u00fcbrig'), change('old.cs', 'dr\u00fcb'), change('sign.cs', '\u2192'),
-    '(gc mark.txt) | sc mark.txt', '(gc wide.txt) | sc wide.txt', "ac log.txt '\u00fc \u2713'", "ac old.cs '\u00e9'", "ac wide.txt '\u00e9'", "Get-ChildItem d/*.txt | Set-Content -Value 'n\u00fc'", "[pscustomobject]@{ n = 'J\u00fcrgen \u2713' } | Export-Csv list.csv -NoTypeInformation"].join('\n'));
-  assert.deepEqual([r.code, r.out, r.err], [0, NO_ARROW('sign.cs'), '']);
+  const r = s.run(["Set-Content page.html 'Gr\u00fc\u00dfe \u2713 5 \u20ac \u2192'", "@('a \u2713', 'b') | sc list.txt", "node -e \"console.log('\u2713')\" | Set-Content said.txt", change('new.js', '\u00fcbrig'), change('old.cs', 'dr' + ansi.letter + 'b'), change('sign.cs', ansi.missing),
+    '(gc mark.txt) | sc mark.txt', '(gc wide.txt) | sc wide.txt', "ac log.txt '\u00fc \u2713'", "ac old.cs '" + ansi.extra + "'", "ac wide.txt '\u00e9'", "Get-ChildItem d/*.txt | Set-Content -Value 'n" + ansi.letter + "'", "[pscustomobject]@{ n = 'J\u00fcrgen \u2713' } | Export-Csv list.csv -NoTypeInformation"].join('\n'));
+  assert.deepEqual([r.code, r.out, r.err], [0, NO_SIGN('sign.cs'), '']);
   assert.deepEqual(['page.html', 'list.txt', 'said.txt', 'new.js', 'log.txt'].map(f => s.bytes(f).toString()), ['Gr\u00fc\u00dfe \u2713 5 \u20ac \u2192\r\n', 'a \u2713\r\nb\r\n', '\u2713\r\n', 'K\u00e4ufer \u2713\r\n\u00fcbrig Zeile\r\n', 'a\r\n\u00fc \u2713\r\n'], 'UTF-8 without a mark');
-  const arrow = Buffer.from(s.run('[Convert]::ToBase64String([Text.Encoding]::Default.GetBytes([char]0x2192))').out, 'base64').toString('latin1');
-  assert.equal(s.bytes('old.cs').toString('latin1'), 'M\u00fcller zahlt 5\r\ndr\u00fcb Zeile\r\n\u00e9\r\n'); assert.equal(s.bytes('sign.cs').toString('latin1'), `M\u00fcller zahlt 5\r\n${arrow} Zeile\r\n`, 'a sign that the code page lacks is told, for the line was written already');
-  assert.deepEqual(s.bytes('mark.txt'), MARK); assert.equal(s.bytes('wide.txt').toString('utf16le'), '\ufeff\u00fc\r\n\u00e9\r\n'); assert.deepEqual([s.bytes('d/1.txt').toString('latin1'), s.text('d/2.txt'), s.text('list.csv')], ['n\u00fc\r\n', 'n\u00fc\r\n', '"n"\r\n"J\u00fcrgen \u2713"\r\n']);
+  assert.deepEqual(s.bytes('old.cs'), ansiBytes(ansi.first + '\r\ndr' + ansi.letter + 'b Zeile\r\n' + ansi.extra + '\r\n'));
+  assert.deepEqual(s.bytes('sign.cs'), Buffer.concat([ansiBytes(ansi.first + '\r\n'), fallbackBytes(ansi.missing), Buffer.from(' Zeile\r\n')]), 'a sign that the code page lacks is told, for the line was written already');
+  assert.deepEqual(s.bytes('mark.txt'), MARK); assert.equal(s.bytes('wide.txt').toString('utf16le'), '\ufeff\u00fc\r\n\u00e9\r\n'); assert.deepEqual([s.bytes('d/1.txt'), s.text('d/2.txt'), s.text('list.csv')], [ansiBytes('n' + ansi.letter + '\r\n'), 'n' + ansi.letter + '\r\n', '"n"\r\n"J\u00fcrgen \u2713"\r\n']);
 });
 test('patched: Set-Content does what the one of PowerShell does: errors, values, bytes, a named encoding, a script that 5.1 can read', { skip }, t => {
   const s = rig(t, { 'keep.txt': NEW, 'locked.txt': 'a' });
   const all = ["sc no/x.txt 'x' 2>$null; \"$?\"", "try { sc no/x.txt 'x' -ErrorAction Stop } catch [IO.DirectoryNotFoundException] { 'caught' }", "sc p.txt '\u00fc' -PassThru | % { $_.Length }", 'sc b.bin ([byte[]](1,2,255)) -Encoding Byte; (gc b.bin -Encoding Byte) -join 1', "sc a.txt '\u00fc' -Encoding ascii; gc a.txt",
     "@('a', $null, 1.5, [char]0xfc) | sc v.txt; (gc v.txt) -join ','", 'sc e.txt $null; (Get-Item e.txt).Length', "sc x.ps1 \"'\u00fc'.Length\"; ./x.ps1", "sc w.txt 'x' -WhatIf | Out-Null; Test-Path w.txt", "$env:X='1'; sc env:X '22'; $env:X", 'try { gc keep.txt | sc keep.txt } catch { }; (gc keep.txt)[0]'];
-  assert.deepEqual(s.run(all.join('\n')).out.split('\n').filter(l => !l.startsWith('What if')), ['False', 'caught', '1', '1121255', '?', 'a,1.5,\u00fc', '0', '1', 'False', '22', 'K\u00e4ufer \u2713']);
-  const r = s.run("'before'; Set-Content no/x.txt 'x'"); assert.deepEqual([r.code, r.out], [1, 'before']); assert.match(r.err, /Could not find a part[\s\S]*\+ .*'before'; Set-Content no\/x\.txt/); assert.doesNotMatch(r.err, /function|PSCmdlet/); assert.equal(r.err.split('FullyQualifiedErrorId').length, 2, 'one error');
+  const notice = whatIfNotice(t, s, 'Set-Content w.txt x -WhatIf', 'w.txt');
+  assert.deepEqual(s.run(all.join('\n')).out.split('\n'), ['False', 'caught', '1', '1121255', '?', 'a,1.5,\u00fc', '0', '1', notice, 'False', '22', 'K\u00e4ufer \u2713']);
+  assert.equal(existsSync(s.at('w.txt')), false);
+  const r = s.run("'before'; Set-Content no/x.txt 'x'"); assert.deepEqual([r.code, r.out], [1, 'before']);
+  assertShellErrors(r.err, 'GetContentWriterDirectoryNotFoundError,Set-Content', 'ObjectNotFound', 'DirectoryNotFoundException', "'before'; Set-Content no/x.txt 'x'", s.at('no/x.txt'));
+  assert.doesNotMatch(r.err, /function|PSCmdlet/);
 });
 test('patched: whatever writes what was read, no letter is lost', { skip }, t => {
   const both = { 'a.cs': NEW, 'b.cs': OLD }, s = rig(t, { ...both, 'x.ps1': '(gc a.cs) | sc a.cs; (gc b.cs) | sc b.cs' });
   for (const c of ['foreach ($f in "a.cs","b.cs") { $t = gc $f\n$u = $t -replace 1,2\nsc $f $u }', "$p=@{Path='a.cs'}; (gc a.cs) | sc @p; $t = if (1) { gc b.cs }; sc b.cs $t", 'function W($f, $t) { sc $f $t }; W a.cs (gc a.cs); W b.cs (gc b.cs)', "$e='utf8'; (gc b.cs) | sc c.cs -Encoding $e; (gc a.cs) | sc a.cs; (gc b.cs) | sc b.cs", 'iex (gc x.ps1 -Raw)', '. ./x.ps1; ./x.ps1', '$do = [scriptblock]::Create((gc x.ps1 -Raw)); & $do', "(gc b.cs) | sc b.cs -Encoding Default"]) {
     const r = s.run(c); assert.deepEqual([r.code, r.err], [0, ''], c); for (const [f, bytes] of Object.entries(both)) assert.deepEqual(s.bytes(f), bytes, f + ': ' + c);
   }
-  assert.equal(s.text('c.cs'), OLD.toString('latin1'));
+  assert.equal(s.text('c.cs'), oldText);
   const r = s.run(`Get-ChildItem [ab].cs | ForEach-Object { ${change}; Add-Content changes.log "changed $($_.Name)" }; Set-Content done.txt ok`); assert.deepEqual([r.code, r.out], [0, ''], r.err);
   assert.deepEqual([s.text('a.cs'), s.text('b.cs'), s.text('changes.log'), s.text('done.txt')], [NEW_NOW, OLD_NOW, 'changed a.cs\r\nchanged b.cs\r\n', 'ok\r\n']);
 });
@@ -116,15 +123,17 @@ test('patched: a change with -Encoding utf8 stays right beside any note without 
   assert.deepEqual(each(s, steps, NEW), allAre(steps, '\ufeff' + NEW_NOW));
 });
 test('patched: Set-Content decides for each file: old stays old, a mark stays, a new one is UTF-8, no letter becomes a question mark', { skip }, t => {
-  const s = rig(t, { 'a.cs': NEW, 'b.cs': NEW, 'old.cs': OLD, 'old2.cs': OLD, 'old3.cs': OLD, 'old4.cs': OLD, 'mark.cs': Buffer.from('\ufeff' + NEW), 'wide.cs': Buffer.from('\ufeff' + NEW, 'utf16le'), 'plain.txt': 'x' });
-  const r = s.run("foreach ($f in 'a.cs','b.cs') { $t = (Get-Content $f -Raw) -replace 'zweite','dritte'; if ($f -eq 'a.cs') { Set-Content $f $t -NoNewline } else { Set-Content $f $t -NoNewline -Encoding utf8 } }; foreach ($f in 'old.cs','mark.cs','wide.cs') { (gc $f) -replace 'zweite','dritte' | sc $f }; ac old2.cs '\u00e9'; ac mark.cs '\u00e9'; gc old.cs, a.cs | sc both.txt; sc old3.cs (gc a.cs)");
-  assert.deepEqual([r.code, r.err], [0, '']); assert.equal(s.bytes('a.cs').toString('utf8'), NEW_NOW); assert.equal(s.bytes('b.cs').toString('utf8'), '\ufeff' + NEW_NOW); assert.equal(s.bytes('old.cs').toString('latin1'), OLD_NOW); assert.equal(s.bytes('mark.cs').toString('utf8'), '\ufeff' + NEW_NOW + '\u00e9\r\n');
-  assert.equal(s.bytes('wide.cs').toString('utf16le'), '\ufeff' + NEW_NOW); assert.deepEqual(s.bytes('old2.cs'), Buffer.concat([OLD, Buffer.from([0xe9, 13, 10])])); assert.equal(s.bytes('both.txt').toString('utf8'), OLD_NOW + NEW_NOW); assert.equal(s.bytes('old3.cs').toString('utf8'), NEW_NOW, 'a whole UTF-8 text over an old file');
+  // Keep the prefix representable so the first unsupported character is still the check mark.
+  const source = Buffer.from('K' + ansi.second + 'ufer \u2713\r\nzweite Zeile\r\n'), changed = source.toString('utf8').replace('zweite', 'dritte');
+  const s = rig(t, { 'a.cs': source, 'b.cs': source, 'old.cs': OLD, 'old2.cs': OLD, 'old3.cs': OLD, 'old4.cs': OLD, 'mark.cs': Buffer.from('\ufeff' + source), 'wide.cs': Buffer.from('\ufeff' + source, 'utf16le'), 'plain.txt': 'x' });
+  const r = s.run("foreach ($f in 'a.cs','b.cs') { $t = (Get-Content $f -Raw) -replace 'zweite','dritte'; if ($f -eq 'a.cs') { Set-Content $f $t -NoNewline } else { Set-Content $f $t -NoNewline -Encoding utf8 } }; foreach ($f in 'old.cs','mark.cs','wide.cs') { (gc $f) -replace 'zweite','dritte' | sc $f }; ac old2.cs '" + ansi.extra + "'; ac mark.cs '\u00e9'; gc old.cs, a.cs | sc both.txt; sc old3.cs (gc a.cs)");
+  assert.deepEqual([r.code, r.err], [0, '']); assert.equal(s.bytes('a.cs').toString('utf8'), changed); assert.equal(s.bytes('b.cs').toString('utf8'), '\ufeff' + changed); assert.deepEqual(s.bytes('old.cs'), ansiBytes(OLD_NOW)); assert.equal(s.bytes('mark.cs').toString('utf8'), '\ufeff' + changed + '\u00e9\r\n');
+  assert.equal(s.bytes('wide.cs').toString('utf16le'), '\ufeff' + changed); assert.deepEqual(s.bytes('old2.cs'), Buffer.concat([OLD, ansiBytes(ansi.extra + '\r\n')])); assert.equal(s.bytes('both.txt').toString('utf8'), OLD_NOW + changed); assert.equal(s.bytes('old3.cs').toString('utf8'), changed, 'a whole UTF-8 text over an old file');
   assert.equal(r.out, NO_LETTER('\u2713', 'old3.cs', 'It is UTF-8 now.'));
-  assert.equal(s.run("'\u00e9', '\u2713', '\u2713' | ac old4.cs; gc old4.cs | select -Last 1").out, NO_LETTER('\u2713', 'old4.cs', LOST) + '\n?', 'one line'); assert.equal(s.bytes('old4.cs').toString('latin1'), OLD.toString('latin1') + '\u00e9\r\n?\r\n?\r\n', 'what stood there stays');
+  assert.equal(s.run("'" + ansi.extra + "', '\u2713', '\u2713' | ac old4.cs; gc old4.cs | select -Last 1").out, NO_LETTER('\u2713', 'old4.cs', LOST) + '\n?', 'one line'); assert.deepEqual(s.bytes('old4.cs'), ansiBytes(oldText + ansi.extra + '\r\n?\r\n?\r\n'), 'what stood there stays');
   s.run("$null = gc plain.txt; sc n.txt '\u00fc'; ac n.txt '\u2713'"); assert.equal(s.bytes('n.txt').toString('utf8'), '\u00fc\r\n\u2713\r\n');
-  s.put('old.cs', OLD); s.run('$t = gc old.cs -Raw; sc old.cs "$t \u2713" -NoNewline; gc old2.cs | sc copy.cs; gc old2.cs | sc plain.txt'); assert.equal(s.bytes('old.cs').toString('utf8'), OLD.toString('latin1') + ' \u2713'); for (const f of ['copy.cs', 'plain.txt']) assert.equal(s.bytes(f).toString('utf8'), s.bytes('old2.cs').toString('latin1'), 'a new file and one with plain ASCII');
-  s.put('b.cs', NEW); s.run('gc b.cs -Encoding utf8 | sc given.txt -Encoding Default'); assert.equal(s.bytes('given.txt').toString('latin1'), 'K\u00e4ufer ?\r\nzweite Zeile\r\n', 'who names both encodings gets them');
+  s.put('old.cs', OLD); s.run('$t = gc old.cs -Raw; sc old.cs "$t \u2713" -NoNewline; gc old2.cs | sc copy.cs; gc old2.cs | sc plain.txt'); assert.equal(s.bytes('old.cs').toString('utf8'), oldText + ' \u2713'); for (const f of ['copy.cs', 'plain.txt']) assert.equal(s.bytes(f).toString('utf8'), oldText + ansi.extra + '\r\n', 'a new file and one with plain ASCII');
+  s.put('b.cs', source); s.run('gc b.cs -Encoding utf8 | sc given.txt -Encoding Default'); assert.deepEqual(s.bytes('given.txt'), ansiBytes('K' + ansi.second + 'ufer ?\r\nzweite Zeile\r\n'), 'who names both encodings gets them');
 });
 test('patched: text that stands in a script file with a mark, as the write tool makes it, is written right, text of the command that a script or module writes too', { skip }, t => {
   const save = 'Set-Content $p $t -NoNewline', s = rig(t, { 'a.cs': NEW, 'plain.txt': 'x', 'out.txt': NEW, 'made.ps1': "\ufeffGet-Content a.cs; '\u00c4rger \u2713'", 'mix.ps1': "\ufeffSet-Content mix.txt ((Get-Content a.cs -Raw) + '\u00c4rger \u2713')", 'save.ps1': 'param($p, $t) ' + save, 'lib.ps1': 'function Save-Lib($p, $t) { ' + save + ' }', 'mod.psm1': 'function Save-Mod($p, $t) { ' + save + ' }' }), want = NEW + '\u00c4rger \u2713\r\n';
@@ -135,12 +144,15 @@ test('patched: text that stands in a script file with a mark, as the write tool 
 });
 test('patched: a new script of PowerShell gets a mark, so 5.1 reads it right, any other file none', { skip }, t => {
   const s = rig(t, { 'plain.ps1': "'x'\r\n", 'marked.ps1': Buffer.from("\ufeff'\u00fc'\r\n") }), MARK = '\ufeff';
-  assert.equal(s.run("'# a', \"'\u00fc\u2713'.Length\", '# \u00e9' | sc x.ps1; ./x.ps1; ac y.psm1 '# a'; ac plain.ps1 '# \u00fc'; ac plain.ps1 '# \u00e9'; ./plain.ps1; ac marked.ps1 '# \u00e9'; sc z.txt '\u00fc'").out, '2\nx');
-  assert.equal(s.bytes('plain.ps1').toString('latin1'), "'x'\r\n# \u00fc\r\n# \u00e9\r\n", 'lines for a plain one: only the old code page is read right');
+  assert.equal(s.run("'# a', \"'\u00fc\u2713'.Length\", '# \u00e9' | sc x.ps1; ./x.ps1; ac y.psm1 '# a'; ac plain.ps1 '# " + ansi.letter + "'; ac plain.ps1 '# " + ansi.extra + "'; ./plain.ps1; ac marked.ps1 '# \u00e9'; sc z.txt '\u00fc'").out, '2\nx');
+  assert.deepEqual(s.bytes('plain.ps1'), ansiBytes("'x'\r\n# " + ansi.letter + "\r\n# " + ansi.extra + "\r\n"), 'lines for a plain one: only the old code page is read right');
   assert.deepEqual(['x.ps1', 'y.psm1', 'marked.ps1', 'z.txt'].map(f => s.bytes(f).toString()), [MARK + "# a\r\n'\u00fc\u2713'.Length\r\n# \u00e9\r\n", MARK + '# a\r\n', MARK + "'\u00fc'\r\n# \u00e9\r\n", '\u00fc\r\n']);
 });
 test('patched: a file that is changed by a program between two writes is looked at again', { skip }, t => {
-  const s = rig(t, { 'w.cjs': "require('fs').writeFileSync('a.txt', Buffer.from('Stra\\u00dfe\\r\\n', 'latin1'))" }); s.run("ac a.txt '\u00e9'; gc a.txt; node w.cjs; ac a.txt '\u00e9'"); assert.equal(s.bytes('a.txt').toString('latin1'), 'Stra\u00dfe\r\n\u00e9\r\n');
+  const rewritten = ansiBytes(ansi.rewritten + '\r\n');
+  const s = rig(t, { 'w.cjs': "require('fs').writeFileSync('a.txt', Buffer.from('" + rewritten.toString('hex') + "', 'hex'))" });
+  s.run("ac a.txt '" + ansi.extra + "'; gc a.txt; node w.cjs; ac a.txt '" + ansi.extra + "'");
+  assert.deepEqual(s.bytes('a.txt'), Buffer.concat([rewritten, ansiBytes(ansi.extra + '\r\n')]));
 });
 test('patched: what is no file goes to the Set-Content of PowerShell; the environment of the command and of its programs is as before', { skip }, t => {
   const s = rig(t, { 'n.txt': 'one\r\n', 'env.cjs': "console.log(Object.keys(process.env).filter(k => /strata_shell/i.test(k)).length)" });
@@ -152,13 +164,16 @@ test('patched: Set-Content does what the one of PowerShell does: errors, values,
   const s = rig(t, { 'n.txt': 'one\r\ntwo\r\nthree\r\n' }), lines = ["1, 2.5, $true, @{a=1}, [pscustomobject]@{b=2}, $null, [xml]'<a/>', 'z' | sc 1.txt; (gc 1.txt) -join '|'", "sc 1.txt 1,$null,(2,3); ac 1.txt 'c' -NoNewline; ac 1.txt 'd'; (gc 1.txt) -join '|'", ",@('a','b') | sc 1.txt -PassThru | % { \"p$_\" }; (gc 1.txt).Count", "gc n.txt | select -First 1 | sc 1.txt; gc 1.txt", '1..5 | sc 1.txt -PassThru | select -First 2; (gc 1.txt).Count',
     "sc 1.txt, 2.txt both; 'x' | ac [12].txt; (gc 2.txt) -join '|'", "sc 1.txt, no/such/x.txt, 2.txt v 2>$null; (gc 1.txt, 2.txt) -join '|'; sc 2.txt w -Exclude 2*; gc 2.txt", "sc -LiteralPath 'x[1].txt' lit; gc -LiteralPath 'x[1].txt'", "sc 1.txt ([byte[]](65,66)) -Encoding Byte; gc 1.txt", "'k' | sc 3.txt -Encoding ascii; 'k' | sc 4.txt -Encoding unicode; ((gi 3.txt, 4.txt) | % Length) -join '|'", '@() | sc none.txt; Test-Path none.txt; $null | sc none.txt; (gi none.txt).Length',
     "sc no/such/x.txt 1 -ErrorAction SilentlyContinue; \"$?\"; try { sc no/such/x.txt 1 -ErrorAction Stop } catch [IO.DirectoryNotFoundException] { 'caught' }", "$Error.Clear(); 'x' | sc no/such/x.txt 2>$null; \"$? $($Error.Count)\"", "attrib +r n.txt; sc n.txt x 2>$null; \"$?\"; attrib -r n.txt; gc n.txt | sc n.txt 2>$null; \"$?\"; (gc n.txt).Count", '$WhatIfPreference = $true; sc n.txt x | Out-Null; $WhatIfPreference = $false; (gc n.txt).Count'];
-  assert.deepEqual(s.run(lines.join('\n')).out.split('\n').filter(l => !l.startsWith('What if')), ['1|2.5|True|System.Collections.Hashtable|@{b=2}|System.Xml.XmlDocument|z', '1|2|3|cd', 'pa b', '2', 'one', '1', '2', '2', 'both|x', 'v|v', 'v', 'lit', 'AB', '3|8', 'False', '0', 'False', 'caught', 'False 1', 'False', 'False', '3', '3']);
+  const notice = whatIfNotice(t, s, 'Set-Content n.txt x -WhatIf', 'n.txt');
+  assert.deepEqual(s.run(lines.join('\n')).out.split('\n'), ['1|2.5|True|System.Collections.Hashtable|@{b=2}|System.Xml.XmlDocument|z', '1|2|3|cd', 'pa b', '2', 'one', '1', '2', '2', 'both|x', 'v|v', 'v', 'lit', 'AB', '3|8', 'False', '0', 'False', 'caught', 'False 1', 'False', 'False', '3', notice, '3']);
+  assert.deepEqual(s.bytes('n.txt'), Buffer.from('one\r\ntwo\r\nthree\r\n'));
   for (const [how, then, code] of [['throw "bad"', '', 1], ['exit 3', '', 3], ['break', '', 0]]) { s.run('ri 1.txt -ErrorAction Ignore'); assert.equal(s.run("gc n.txt | % { if ($_ -eq 'three') { " + how + ' }; $_ } | sc 1.txt' + then).code, code, how); assert.equal(s.text('1.txt'), 'one\r\ntwo\r\n', how + ': the lines before it are in the file'); }
   assert.equal(s.run("foreach ($i in 1,2) { gc n.txt | % { if ($_ -eq 'three') { continue }; $_ } | sc 1.txt }; gc 1.txt; [IO.File]::ReadAllText(\"$PWD\\1.txt\").Length; sc 1.txt free; gc 1.txt").out, 'one\ntwo\n10\nfree', 'and the file is free again');
   assert.equal(s.run("foreach ($i in 1) { 'one','two','three' | % { if ($_ -eq 'three') { break }; $_ } | sc 1.txt }; node -p \"require('fs').readFileSync('1.txt','utf8').length\"").out, '10', 'and a program sees all of it at once');
   assert.equal(s.run("sc 1.txt ([datetime]0); (gc 1.txt) -eq ([datetime]0).ToString(); ni 3.txt, 4.txt -Force | sc -Value '\u00fc'; \"$(gc 3.txt)|$(gc 4.txt)\"").out, 'True\n\u00fc|\u00fc');
   assert.equal(s.run("$Error.Clear(); sc no/such/x.txt 1 -EA 0; 'x' | sc no/such/x.txt -EA 0; try { sc no/such/x.txt 1 -EA Stop } catch {}; ac no/such/x.txt 1 -EA 0; sc no/such/x.txt 1 -EA Ignore; sc 1.txt '\u00fc'; $Error.Count").out, '4', 'each error once in $Error');
-  const r = s.run("$null = gc n.txt; 'before'; Set-Content no/such/x.txt 'v'"); assert.deepEqual([r.code, r.out], [1, 'before']); assert.match(r.err, /Could not find a part of the path[\s\S]*\+ .*Set-Content no\/such\/x\.txt 'v'/); assert.equal(r.err.split('FullyQualifiedErrorId').length, 2, 'one error');
+  const r = s.run("$null = gc n.txt; 'before'; Set-Content no/such/x.txt 'v'"); assert.deepEqual([r.code, r.out], [1, 'before']);
+  assertShellErrors(r.err, 'GetContentWriterDirectoryNotFoundError,Set-Content', 'ObjectNotFound', 'DirectoryNotFoundException', "Set-Content no/such/x.txt 'v'", s.at('no/such/x.txt'));
 });
 test('patched: Set-Content and Add-Content write a new file whose path has escaped brackets', { skip }, t => {
   const s = rig(t, { 'app/[id]/page.tsx': 'old\r\n' });
@@ -168,9 +183,9 @@ test('patched: Set-Content and Add-Content write a new file whose path has escap
 });
 test('patched: a path from a script block names a file for each object, and each file gets its own text once', { skip }, t => {
   const s = rig(t, { 'a.cs': OLD, 'b.cs': NEW, 'c.cs': 'x\r\n' });
-  const r = s.run("Get-ChildItem *.cs | Add-Content -LiteralPath { $_.FullName } -Value '// \u00fc'; Get-ChildItem *.cs | Set-Content -Path { $_.FullName + '.bak' } -Value 'saved'; Get-ChildItem *.cs | Set-Content -Path { $_.BaseName + '.md' } -Value 'n' -Encoding ascii");
+  const r = s.run("Get-ChildItem *.cs | Add-Content -LiteralPath { $_.FullName } -Value '// " + ansi.letter + "'; Get-ChildItem *.cs | Set-Content -Path { $_.FullName + '.bak' } -Value 'saved'; Get-ChildItem *.cs | Set-Content -Path { $_.BaseName + '.md' } -Value 'n' -Encoding ascii");
   assert.deepEqual([r.code, r.out, r.err], [0, '', '']);
-  assert.deepEqual(s.bytes('a.cs'), Buffer.concat([OLD, Buffer.from('// \u00fc\r\n', 'latin1')])); assert.deepEqual(s.bytes('b.cs'), Buffer.concat([NEW, Buffer.from('// \u00fc\r\n')])); assert.equal(s.text('c.cs'), 'x\r\n// \u00fc\r\n');
+  assert.deepEqual(s.bytes('a.cs'), Buffer.concat([OLD, ansiBytes('// ' + ansi.letter + '\r\n')])); assert.deepEqual(s.bytes('b.cs'), Buffer.concat([NEW, Buffer.from('// ' + ansi.letter + '\r\n')])); assert.equal(s.text('c.cs'), 'x\r\n// ' + ansi.letter + '\r\n');
   for (const f of ['a', 'b', 'c']) assert.deepEqual([s.text(f + '.cs.bak'), s.text(f + '.md')], ['saved\r\n', 'n\r\n']);
 });
 test('patched: in the Cyrillic code page a word before an end quote stays', { skip }, t => {
@@ -192,20 +207,20 @@ test('patched: the command line is made at once, whatever stands in the command'
 test('patched: a long command keeps all of it: UTF-8 for > and for reading, the exit code, old files and the writers', { skip }, t => {
   const s = rig(t, { 'a.txt': NEW, 'old.txt': OLD }), long = then => "@'\n" + 'export type Row = { id: number; name: string };\n'.repeat(626) + "'@ > types.ts; " + then, r = s.run(long('(gc a.txt)[0]; node seven.cjs'));
   assert.deepEqual([r.code, r.out], [7, 'K\u00e4ufer \u2713\nout']); assert.match(s.text('types.ts'), /^export type Row/); assert.equal(s.bytes('types.ts')[0], 0xef);
-  assert.equal(s.run(long('(gc old.txt)[0]')).out, 'M\u00fcller zahlt 5');
+  assert.equal(s.run(long('(gc old.txt)[0]')).out, ansi.first);
   s.run(long('(gc a.txt) | sc a.txt')); assert.deepEqual(s.bytes('a.txt'), NEW); s.run(long('(gc a.txt) | sc a.txt -Encoding utf8')); assert.equal(s.text('a.txt'), NEW.toString('utf8'));
 });
 test('patched: in Plan a named file in the old code page is shown right, and a UTF-8 file too', { skip }, t => {
   const s = rig(t, { 'src/a.txt': OLD, 'b.txt': NEW }), plan = c => s.run(c, undefined, true);
-  const MUELLER = '"M$([char]0xfc)ller zahlt 5"', KAEUFER = '"K$([char]0xe4)ufer $([char]0x2713)"';   // compared inside PowerShell: the console here is not the one of the sandbox
-  assert.deepEqual(plan('(gc $PWD\\src\\a.txt)[0] -eq ' + MUELLER + '; cd src; (Get-Content a.txt)[0] -eq ' + MUELLER), { code: 0, out: 'True\nTrue', err: '' }); assert.equal(plan('(gc b.txt)[0] -eq ' + KAEUFER).out, 'True');
+  const FIRST = '"' + Array.from(ansi.first, ch => '$([char]' + ch.charCodeAt(0) + ')').join('') + '"', KAEUFER = '"K$([char]0xe4)ufer $([char]0x2713)"';   // compared inside PowerShell: the console here is not the one of the sandbox
+  assert.deepEqual(plan('(gc $PWD\\src\\a.txt)[0] -eq ' + FIRST + '; cd src; (Get-Content a.txt)[0] -eq ' + FIRST), { code: 0, out: 'True\nTrue', err: '' }); assert.equal(plan('(gc b.txt)[0] -eq ' + KAEUFER).out, 'True');
   assert.equal(plan('gc nope.txt').code, 1);
 });
 test('patched: lines added to an old file have its encoding; a new file of the same command is UTF-8', { skip }, t => {
   const s = rig(t, { 'old.log': OLD, 'wide.log': Buffer.from('\ufeffone\r\n', 'utf16le') });
-  s.run("'\u2713 K\u00e4ufer' > new.md; '\u2713' | Out-File next.md; '\u00e9' >> old.log");
-  assert.deepEqual(s.bytes('old.log'), Buffer.concat([OLD, Buffer.from([0xe9, 13, 10])])); assert.equal(s.text('new.md'), '\u2713 K\u00e4ufer\r\n'); assert.equal(s.text('next.md'), '\u2713\r\n');
-  s.put('mixed.log', Buffer.concat([Buffer.from('\ufeffStart\r\n'), Buffer.from('K\u00e4ufer\r\n', 'latin1')])); s.run("'\u2713' >> mixed.log"); assert.match(s.text('mixed.log'), /\r\n\u2713\r\n$/, 'a file with the mark of UTF-8 is one');
+  s.run("'\u2713 K\u00e4ufer' > new.md; '\u2713' | Out-File next.md; '" + ansi.extra + "' >> old.log");
+  assert.deepEqual(s.bytes('old.log'), Buffer.concat([OLD, ansiBytes(ansi.extra + '\r\n')])); assert.equal(s.text('new.md'), '\u2713 K\u00e4ufer\r\n'); assert.equal(s.text('next.md'), '\u2713\r\n');
+  s.put('mixed.log', Buffer.concat([Buffer.from('\ufeffStart\r\n'), ansiBytes('K' + ansi.second + 'ufer\r\n')])); s.run("'\u2713' >> mixed.log"); assert.match(s.text('mixed.log'), /\r\n\u2713\r\n$/, 'a file with the mark of UTF-8 is one');
   s.run("'\u2713' | Tee-Object tee.md; 'x' >> old.log"); assert.equal(s.text('tee.md'), '\u2713\r\n', 'nothing becomes a question mark');
   s.run("'\u2713' > last.md; '\u2713' >> wide.log"); assert.equal(s.bytes('wide.log').toString('utf16le'), '\ufeffone\r\n\u2713\r\n'); assert.equal(s.text('last.md'), '\u2713\r\n');
 });
@@ -220,16 +235,24 @@ test('patched: Get-Content does what the one of PowerShell does: errors, limits,
     "$c='text c'; $p='text p'; gc variable:c; gc variable:p", '$Error.Clear(); gc nope.txt -ErrorAction Ignore; $Error.Count', 'gc n.txt -Wait -Tail 2 | Select-Object -First 2'];
   assert.deepEqual(s.run(all.join('\n')).out.split('\n'), ['one', 'three', '17', 'Object[]', '2,1', '2', 'n.txt', 'one', '1111110', 'of env', 'caught', '3', 'False', 'False', 'one', 'text c', 'text p', '0', 'two', 'three']);
   assert.deepEqual(s.run('Set-StrictMode -Version Latest; gc n.txt -First 1'), { code: 0, out: 'one', err: '' });
-  const two = s.run('Get-Content n.txt -Raw -Tail 1'); assert.equal(two.code, 1); assert.match(two.err, /'Raw' and 'Tail'[\s\S]*\+ .*Get-Content n\.txt -Raw -Tail 1/); assert.equal(two.err.split('FullyQualifiedErrorId').length, 2);
-  s.put('sub/x', ''); assert.match(s.run('Get-Content s*, n.txt -TotalCount 1').err.replace(/\s+/g, ' '), /Access to the path '.*\\\s*s\s*u\s*b' is denied/, 'a folder among the files is told');
-  const r = s.run("'before'; Get-Content nope.txt"); assert.deepEqual([r.code, r.out], [1, 'before']); assert.match(r.err, /Cannot find path[\s\S]*\+ .*'before'; Get-Content nope\.txt/); assert.doesNotMatch(r.err, /function|PSCmdlet/, 'the error quotes the command, not ours');
-  assert.match(s.run('Get-Content n.txt -Encoding klingon').err, /\+ .*Get-Content n\.txt -Encoding klingon/);
+  const two = s.run('Get-Content n.txt -Raw -Tail 1'); assert.equal(two.code, 1);
+  assertShellErrors(two.err, 'InvalidOperation,Get-Content', 'InvalidOperation', 'PSInvalidOperationException', 'Get-Content n.txt -Raw -Tail 1');
+  assert.match(two.err.split('\n+ ')[0], /Raw[\s\S]+Tail/);
+  s.put('sub/x', '');
+  const folder = 'Get-Content s*, n.txt -TotalCount 1';
+  assertShellErrors(s.run(folder).err, 'GetContentReaderUnauthorizedAccessError,Get-Content', 'PermissionDenied', 'UnauthorizedAccessException', folder, s.at('sub'));
+  const r = s.run("'before'; Get-Content nope.txt"); assert.deepEqual([r.code, r.out], [1, 'before']);
+  assertShellErrors(r.err, 'PathNotFound,Get-Content', 'ObjectNotFound', 'ItemNotFoundException', "'before'; Get-Content nope.txt", s.at('nope.txt'));
+  assert.doesNotMatch(r.err, /function|PSCmdlet/, 'the error quotes the command, not ours');
+  const invalid = 'Get-Content n.txt -Encoding klingon';
+  assertShellErrors(s.run(invalid).err, 'ParameterArgumentTransformationError,Get-Content', 'InvalidData', 'ParameterBindingArgumentTransformationException', invalid, 'klingon');
 });
 test('patched: a file that a program writes is looked at too, a locked one gives the error of PowerShell, a hidden one needs -Force', { skip }, t => {
   const s = rig(t, { 'old.log': OLD, 'hidden.log': NEW }), held = (share, then) => s.run(`$f = [IO.File]::Open("$PWD\\old.log", 'Open', 'ReadWrite', '${share}'); ${then}; $f.Dispose()`);
-  assert.deepEqual(held('ReadWrite', 'gc old.log -First 1'), { code: 0, out: 'M\u00fcller zahlt 5', err: '' });
-  const r = held('None', 'gc old.log'); assert.match(r.err, /being\s+used\s+by\s+another\s+process/); assert.equal(r.err.split('FullyQualifiedErrorId').length, 2, 'one error');
-  assert.equal(s.run('attrib +h hidden.log; gc *.log -First 1; "--"; gc *.log -First 1 -Force').out, 'M\u00fcller zahlt 5\n--\nK\u00e4ufer \u2713\nM\u00fcller zahlt 5');
+  assert.deepEqual(held('ReadWrite', 'gc old.log -First 1'), { code: 0, out: ansi.first, err: '' });
+  const r = held('None', 'gc old.log');
+  assertShellErrors(r.err, 'GetContentReaderIOError,Get-Content', 'ReadError', 'IOException', 'gc old.log', s.at('old.log'));
+  assert.equal(s.run('attrib +h hidden.log; gc *.log -First 1; "--"; gc *.log -First 1 -Force').out, ansi.first + '\n--\nK\u00e4ufer \u2713\n' + ansi.first);
 });
 test('patched: in a folder with [ ] PowerShell misses files after -LiteralPath; one line names the way that works, and our functions find them', { skip }, t => {
   const s = rig(t, { 'shop [1]/enc/a.txt': 'text of a', 'made/c.txt': '' }), own = s.at('shop [1]'), NAME = /^\[The name of this folder has \[ \] in it\..+-LiteralPath "\$PWD\\name\.txt"\]/;

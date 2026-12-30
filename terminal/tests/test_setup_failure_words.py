@@ -30,7 +30,7 @@ class SetupFailureWords(unittest.TestCase):
     @unittest.skipIf(sys.platform == "darwin", "the Docker docs are Linux's; a Mac's setup has no --kv")
     def test_setup_accepts_the_kv_format_the_docker_docs_offer(self):
         import subprocess, sys
-        root = Path(__file__).resolve().parents[2]
+        root = Path(__file__).resolve().parents[1]
         done = subprocess.run([sys.executable, str(root / "setup.py"), "--kv", "bogus"], capture_output=True, text=True, cwd=str(root), timeout=120)
         self.assertIn("fp16", done.stderr.splitlines()[-1])                  # the choices line of the argparse error
 

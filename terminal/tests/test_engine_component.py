@@ -316,7 +316,7 @@ class WindowsAmd(unittest.TestCase):
             self.assertEqual(ec.detect_backend({}), ("hip", "display adapters"))
 
     def test_the_arch_table_is_the_one_setup_uses(self):
-        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         import setup as strata_setup
         self.assertEqual({k: v for k, v in strata_setup._WIN_AMD_DID.items() if k not in strata_setup.AMD_IGPU_PCI},
                          ec.WIN_AMD_DEVICE_ARCH)

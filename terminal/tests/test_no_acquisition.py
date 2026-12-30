@@ -28,7 +28,7 @@ import setup
 from strata_cli import cli
 from strata_control import acquisition
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 
 #: Modules the start/serve entry points must never load.
 INSTALLER_MODULES = {"setup", "pip", "ensurepip", "venv", "huggingface_hub", "modelscope", "metal.setup_mac",

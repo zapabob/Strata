@@ -16,7 +16,7 @@ from strata_cli.launch import settings as S
 from strata_cli.launch.runner import LaunchError, NO_ENGINE_STEP, Runner, no_engine_final, no_engine_warning
 from strata_control import engine_component as ec
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 
 WRONG_FAMILY = ec.arch_notice(("gfx1100", "gfx1101", "gfx1102"), ["gfx1201"])
 USABLE = {"usable": True, "engine": {"version": "0.1.45", "backend": "hip"}, "notice": None}

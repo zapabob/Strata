@@ -12,7 +12,7 @@ from unittest import mock
 from strata_control import feed as feedmod, signing
 from tests.terminal import update_fixture as fx
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 RELEASE_KEY_ID = "5d1bc23abbeffd0d"
 HAKUA_RELEASE_KEY_ID = "1daf8588d50b1049"
 TAURI_CONF = ROOT.parent / "app" / "desktop" / "src-tauri" / "tauri.conf.json"

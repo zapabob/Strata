@@ -18,7 +18,7 @@ from strata_cli.launch.runner import derive_config
 from strata_control import acquisition, drafting, drafting_fetch
 from tests.terminal.launch_support import run_cli
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 GYRO = "qwen3.8-flash-next-gyro-gyro-s"
 _HARDWARE = mock.patch.object(drafting, "detect_hardware", return_value=("cuda", ["sm_120"]))
 

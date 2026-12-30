@@ -142,6 +142,7 @@ test('/deepresearch reports limited evidence through the real Harness and exclud
   await r.bridge.researchCommand({ ...r.base('deep1', frame => out.push(frame)), line: 'SCRIPT:echo Limited findings https://a.example/unread', deep: true });
   const research = out.find(frame => frame.type === 'research');
   assert.equal(research.deep,true);
+  assert.ok(r.worker.requests.some(q => q.raw.includes('Deep research task:') && q.raw.includes('Do not change files')));
   assert.deepEqual(research.evidence,{queries:[],urls:[],complete:false});
   assert.deepEqual(research.sources,[]);
   const last = r.worker.requests.at(-1).raw;

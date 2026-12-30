@@ -212,19 +212,29 @@ test('a goal recovers an unfinished pagoda write inside its own next round', { s
   const html = readFileSync(join(r.ws, 'pagoda.html'), 'utf8');
   assert.equal((html.match(/class="roof"/g) ?? []).length, 5);
   assert.match(html.trim(), /^<!doctype html>[\s\S]+<\/html>$/);
-  assert.ok(r.worker.requests.some(q => q.toolNames.includes('update_goal') && /Round: 2\/2/.test(q.raw) && q.raw.includes('first save a minimal runnable version')));
+  const guidance = 'first save a minimal runnable version';
+  const requests = r.worker.requests.filter(q => q.toolNames.includes('update_goal'));
+  assert.ok(requests.some(q => /Round: 1\/2/.test(q.raw) && !q.raw.includes(guidance)));
+  assert.ok(requests.some(q => /Round: 2\/2/.test(q.raw) && q.raw.includes(guidance)));
   assert.equal(out.findLast(f => f.type === 'done').finishReason, 'stop');
-  assert.deepEqual(await r.bridge.goalState('pagoda'), { objective, phase: 'complete', round: 2, maxRounds: 2 });
+  const { id, said, why, ...state } = await r.bridge.goalState('pagoda');
+  assert.match(id, /^goal-[0-9a-f-]+$/);
+  assert.match(why, /Nothing checked it\./);
+  assert.equal(said.map(row => row.text).join(' '), why);
+  assert.deepEqual(state, { objective, phase: 'complete', round: 2, maxRounds: 2 });
 });
 
 test('a goal cut at its round cap cannot start a recovery round', { skip }, async t => {
   const r = await rig(t);
   const out = [];
   await r.bridge.runTurn({ ...r.base('pagoda-limit', f => out.push(f)), goal: { action: 'create', objective: 'SCRIPT:goalpagoda', maxRounds: 1 } });
-  assert.match(words(out), /most steps it was allowed/);
+  // At a token cutoff the driver disarms. Only an explicit resume may grant more work.
+  assert.match(words(out), /The goal is paused: .*length limit while writing pagoda\.html, so that write did not happen\. Type \/goal resume/);
   assert.doesNotMatch(words(out), /Say “continue”|I asked the assistant/);
   assert.equal(out.findLast(f => f.type === 'done').finishReason, 'length');
-  assert.equal((await r.bridge.goalState('pagoda-limit')).phase, 'blocked');
+  const { id, ...state } = await r.bridge.goalState('pagoda-limit');
+  assert.match(id, /^goal-[0-9a-f-]+$/);
+  assert.deepEqual(state, { objective: 'SCRIPT:goalpagoda', phase: 'paused', round: 1, maxRounds: 1 });
   assert.equal(r.worker.requests.some(q => /Round: 2\//.test(q.raw)), false);
   assert.equal(existsSync(join(r.ws, 'pagoda.html')), false);
 });

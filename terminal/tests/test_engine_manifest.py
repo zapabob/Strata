@@ -14,7 +14,7 @@ from unittest import mock
 
 from strata_control import components, engine_component as ec, signing
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT.parent / "tools" / "packaging"))
 import collect_libs  # noqa: E402
 import package_engine  # noqa: E402

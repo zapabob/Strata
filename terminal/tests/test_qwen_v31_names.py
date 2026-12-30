@@ -49,7 +49,7 @@ class AdoptUnsloth(unittest.TestCase):
         pack = d / "packs" / f"unsloth-{model.lower()}"
         (pack / "tokenizer").mkdir(parents=True)
         (pack / "experts.bin").write_bytes(b"x")
-        src = Path(__file__).resolve().parents[2]
+        src = Path(__file__).resolve().parents[1]
         cfg, problems = adopt.plan(family=family, model=model, model_dir=m, data_dir=d, src=src, context=32768, kv=None,
                                    model_name="qwen3.8-flash-next-unsloth-" + model.lower(), family_def={}, log=Path(tmp) / "x.log",
                                    backend=backend, pack_name=f"unsloth-{model.lower()}")

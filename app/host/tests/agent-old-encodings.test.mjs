@@ -3,7 +3,7 @@
 import './helpers/isolate-profile.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { ansi, ansiBytes, windowsPowerShell } from './helpers/windows-ansi.mjs';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,7 +15,7 @@ import { apply, oldEncoding, wayToOldFile } from '../server/agent/plugins/strata
 import { Patched, shell } from './helpers/shell-patch.mjs';
 
 const windows = { skip: process.platform !== 'win32' && 'files of old Windows programs' };
-const ANSI = Buffer.from('M\u00fcller zahlt 5\r\nzweite Zeile\r\n', 'latin1'), WIDE = Buffer.from('\ufeffGr\u00fc\u00dfe\r\nzweite Zeile\r\n', 'utf16le');
+const ANSI = ansiBytes(ansi.first + '\r\nzweite Zeile\r\n'), WIDE = Buffer.from('\ufeffGr\u00fc\u00dfe\r\nzweite Zeile\r\n', 'utf16le');
 function folder(t) {
   const ws = join(mkdtempSync(join(tmpdir(), 'old-files-')), "it's [1]"); mkdirSync(ws); t.after(() => rmSync(join(ws, '..'), { recursive: true, force: true, maxRetries: 5 }));
   return { ws, put: (name, bytes) => { writeFileSync(join(ws, name), bytes); return join(ws, name); } };
@@ -34,18 +34,25 @@ test('which files are old text: UTF-8, plain ASCII and binary files are not', t 
 });
 
 test('the two commands work as printed and every other byte stays', windows, t => {
-  const { put } = folder(t), run = command => { const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);' + command], { encoding: 'utf8', windowsHide: true }); assert.equal(r.stderr, ''); return r.stdout; };
-  for (const [name, bytes, first] of [['a.txt', ANSI, 'M\u00fcller zahlt 5'], ['w.txt', WIDE, 'Gr\u00fc\u00dfe']]) {
+  const { put } = folder(t);
+  for (const [name, bytes, first, coding] of [['a.txt', ANSI, ansi.first, 'ascii'], ['w.txt', WIDE, 'Gr\u00fc\u00dfe', 'utf16le']]) {
     const file = put(name, bytes), way = wayToOldFile(`Error: cannot modify "${file}": file has not been read \u2014 read the file, then retry`);
-    assert.equal(run(/^Read: (.+)$/m.exec(way)[1]).split('\r\n')[0], first);
-    run(/^Change: (.+)$/m.exec(way)[1].replace("'old', 'new'", "'zweite', 'dritte'"));
-    const coding = name === 'a.txt' ? 'latin1' : 'utf16le'; assert.equal(readFileSync(file).toString(coding), bytes.toString(coding).replace('zweite', 'dritte'));
+    assert.equal(windowsPowerShell(/^Read: (.+)$/m.exec(way)[1]), first + '\r\nzweite Zeile\r\n');
+    assert.deepEqual(readFileSync(file), bytes);
+    assert.equal(windowsPowerShell(/^Change: (.+)$/m.exec(way)[1].replace("'old', 'new'", "'zweite', 'dritte'")), '');
+    const needle = Buffer.from('zweite', coding), at = bytes.indexOf(needle);
+    assert.notEqual(at, -1);
+    assert.deepEqual(readFileSync(file), Buffer.concat([bytes.subarray(0, at), Buffer.from('dritte', coding), bytes.subarray(at + needle.length)]));
   }
 });
 test('a new letter that the old code page lacks is not lost by the command that the refusal names', windows, t => {
   const s = shell(t, Patched), file = join(s.top, 'a.txt'), change = word => s.run(/^Change: (.+)$/m.exec(wayToOldFile(`cannot read "${file}": invalid UTF-8 text`))[1].replace("'old', 'new'", `'zweite', '${word}'`));
-  writeFileSync(file, ANSI); assert.deepEqual(change('\u00e4ndere zweite'), { code: 0, out: '', err: '' }); assert.equal(readFileSync(file, 'latin1'), ANSI.toString('latin1').replace('zweite', '\u00e4ndere zweite'), 'the file stays in its code page');
-  assert.match(change('\u2192').out, /^\[a\.txt: the old Windows code page of this file has no '\u2192'\. It is UTF-8 now\.\]$/); assert.equal(readFileSync(file, 'utf8'), 'M\u00fcller zahlt 5\r\n\u00e4ndere \u2192 Zeile\r\n');
+  const word = ansi.second + 'ndere ';
+  writeFileSync(file, ANSI);
+  assert.deepEqual(change(word + 'zweite'), { code: 0, out: '', err: '' });
+  assert.deepEqual(readFileSync(file), ansiBytes(ansi.first + '\r\n' + word + 'zweite Zeile\r\n'), 'the file stays in its code page');
+  assert.deepEqual(change(ansi.missing), { code: 0, err: '', out: `[a.txt: the old Windows code page of this file has no '${ansi.missing}'. It is UTF-8 now.]` });
+  assert.deepEqual(readFileSync(file), Buffer.from(ansi.first + '\r\n' + word + ansi.missing + ' Zeile\r\n', 'utf8'));
 });
 
 test('only a refusal of the file tools gets the line, and only where the shell is', async t => {
@@ -72,10 +79,25 @@ test('in a real chat: read, read_batch and edit name the way', { skip: windows.s
     return typeof content === 'string' ? content : content.map(p => p.text).join('');
   };
   assert.match(await call('read', { file_path: 'w.txt' }), /binary file\s+This file is text in UTF-16\.[\s\S]*Read: Get-Content -LiteralPath '[^\n]+w\.txt' -Encoding Unicode\nChange: /);
-  assert.match(await call('edit', { file_path: 'a.txt', old_string: 'zweite', new_string: 'dritte' }), /invalid UTF-8 text\s+This file is text in the old Windows code page\.[\s\S]*-Encoding Default/);
-  const red = await call('pwsh', { description: 'Look', command: '(Get-Location).ProviderPath; Get-Item nope.txt' });
+  const edit = await call('edit', { file_path: 'a.txt', old_string: 'zweite', new_string: 'dritte' });
+  const red = await call('pwsh', { description: 'Look', command: "'Edition=' + $PSVersionTable.PSEdition; (Get-Location).ProviderPath; Get-Item nope.txt" });
   assert.ok(red.includes("it's [1]"), 'the command runs in the real folder'); assert.doesNotMatch(red, /ErrorAction Stop/, 'an error quotes the command of the model, not ours');
-  const both = await call('read_batch', { ranges: [{ file_path: 'a.txt' }, { file_path: 'w.txt' }] }); assert.match(both, /-Encoding Default[\s\S]*-Encoding Unicode/); assert.equal(both.match(/This file is/g).length, 2, 'once for each file');
+  // The real Harness prefers PowerShell 7 when installed. Its Default means UTF-8.
+  const edition = /Edition=(Desktop|Core)\b/.exec(red)?.[1];
+  assert.ok(edition, 'the running shell reports its edition');
+  const coding = edition === 'Desktop' ? 'Default' : 'ansi';
+  assert.match(edit, /invalid UTF-8 text\s+This file is text in the old Windows code page\./);
+  assert.ok(edit.includes('-Encoding ' + coding));
+  const both = await call('read_batch', { ranges: [{ file_path: 'a.txt' }, { file_path: 'w.txt' }] });
+  assert.match(both, new RegExp('-Encoding ' + coding + '[\\s\\S]*-Encoding Unicode'));
+  assert.equal(both.match(/This file is/g).length, 2, 'once for each file');
+  assert.deepEqual(readFileSync(join(ws, 'a.txt')), ANSI, 'the rejected edit left the original bytes alone');
+  assert.deepEqual(readFileSync(join(ws, 'w.txt')), WIDE);
+  const way = wayToOldFile('cannot read "' + join(ws, 'a.txt') + '": invalid UTF-8 text', edition === 'Desktop');
+  const shown = await call('pwsh', { description: 'Read the legacy file', command: /^Read: (.+)$/m.exec(way)[1] });
+  assert.ok(shown.includes(ansi.first), 'the suggested command reads the original text');
+  await call('pwsh', { description: 'Change one word', command: /^Change: (.+)$/m.exec(way)[1].replace("'old', 'new'", "'zweite', 'dritte'") });
+  assert.deepEqual(readFileSync(join(ws, 'a.txt')), ansiBytes(ansi.first + '\r\ndritte Zeile\r\n'));
   const files = readFileSync(join(process.env.STRATA_HARNESS_DIR, HARNESS_LINE_ENDS_PATCH.file), 'utf8').includes(HARNESS_LINE_ENDS_PATCH.id);
   await t.test('a new script of PowerShell gets a mark that no tool shows, and runs right', { skip: !files && 'the staged Harness lacks ' + HARNESS_LINE_ENDS_PATCH.id }, async () => {
     const text = "$word = '\u00c4rger \u2713'\n$word | Set-Content -LiteralPath word.txt\n$word.Length\n"; await call('write', { file_path: 'say.ps1', content: text });

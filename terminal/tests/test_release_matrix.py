@@ -12,7 +12,7 @@ from pathlib import Path
 
 from strata_control import feed as feedmod
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2].parent / "tools" / "packaging"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1].parent / "tools" / "packaging"))
 import feed_tool  # noqa: E402
 
 V = "0.1.45.3"

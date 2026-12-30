@@ -64,7 +64,7 @@ function collectLocalModels(native: NativeState | null): LocalModelLike[] {
     for (const i of native?.instances ?? []) {
         if (i.status !== 'error') out.push(i);
     }
-    for (const m of pickerNativeModels(native?.installed?.models, native?.instances)) {
+    for (const m of pickerNativeModels(native?.installed?.models, native?.instances, native?.forgotten)) {
         out.push(m);
     }
     return out;
@@ -205,7 +205,7 @@ function NativeChatModelPicker() {
         : current?.status === 'loading' && currentDisplay ? tr('Loading {0}…', [currentDisplay.title])
         : more.title ?? currentDisplay?.title ?? tr('Choose model');
     const isChipLoading = !!loadingSwitch || current?.status === 'loading';
-    const installedNative = open ? pickerNativeModels(native?.installed?.models, native?.instances) : [];
+    const installedNative = open ? pickerNativeModels(native?.installed?.models, native?.instances, native?.forgotten) : [];
     const activeRows = runningOptions(native, i => option(i, current?.id === i.id));
     const localTotal = activeRows.length + installedNative.length;
     const cloudModels = (providers?.connections ?? []).flatMap(c => c.models.map(m => ({ c, m })));
@@ -277,7 +277,7 @@ function LegacyChatModelPicker() {
         ...library, variants: library.variants.filter(v => v.local && (v.id === library.loaded ||
             (explicitBackend && library.served?.some(item => item.id === v.id))))
     }) : [];
-    const installedNative = open ? pickerNativeModels(native?.installed?.models, native?.instances) : [];
+    const installedNative = open ? pickerNativeModels(native?.installed?.models, native?.instances, native?.forgotten) : [];
     const status = version ? pickerVersionState(version, library?.loaded ?? null) : null;
     const tooBig = !!version && library?.mode === 'real' && versionFit(version, hardware, contextTokens(engine?.beginner.contextLength ?? '32K')).zone === 'too-big';
     const activeRows = runningOptions(native, i => option(i, false));

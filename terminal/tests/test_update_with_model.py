@@ -23,7 +23,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from strata_cli import update_cmd  # noqa: E402
 from strata_control import engine_component as ec, engine_update, profiles, runtime, updater  # noqa: E402
 from tests.terminal import update_fixture as fx  # noqa: E402

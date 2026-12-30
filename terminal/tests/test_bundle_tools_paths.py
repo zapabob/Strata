@@ -18,7 +18,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT.parent / "tools" / "packaging"))
 import package_terminal as pt  # noqa: E402
 
@@ -38,6 +38,17 @@ def referenced_tools(root: Path = ROOT) -> dict[str, set[str]]:
     found: dict[str, set[str]] = {}
     for f in files:
         tree = ast.parse(f.read_text(encoding="utf-8-sig"))
+        # _pack_tool checks for a source checkout before looking outside terminal/.
+        # Exclude only that existence probe, never other uses of the same path.
+        probes = set()
+        if f == root / "strata_control" / "backends" / "dsv41.py":
+            for call in ast.walk(tree):
+                match call:
+                    case ast.Call(func=ast.Attribute(value=ast.BinOp(
+                        left=ast.Name(id="repo"), op=ast.Div(),
+                        right=ast.Constant(value="tools/packaging/package_terminal.py") as marker,
+                    ), attr="is_file"), args=[], keywords=[]):
+                        probes.add(marker)
         for node in ast.walk(tree):
             if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
                 vals = [p.value if isinstance(p, ast.Constant) and isinstance(p.value, str) else None for p in _flatten(node)]
@@ -49,7 +60,7 @@ def referenced_tools(root: Path = ROOT) -> dict[str, set[str]]:
                         rest.append(v)
                     if rest and rest[-1].endswith(".py"):
                         found.setdefault("tools/" + "/".join(rest), set()).add(f.relative_to(root).as_posix())
-            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node not in probes:
                 m = re.fullmatch(r"tools[/\\]((?:\w+[/\\])*\w+\.py)", node.value)
                 if m:
                     found.setdefault("tools/" + m.group(1).replace("\\", "/"), set()).add(f.relative_to(root).as_posix())
@@ -64,7 +75,7 @@ class ByPathToolsAreBundled(unittest.TestCase):
         cls.root.mkdir()
         (cls.root / "tools").mkdir()
         for item in pt.TOOLS_SUBSET:
-            shutil.copy2(ROOT / "tools" / item, cls.root / "tools" / item)
+            shutil.copy2(pt.app_path("tools", item), cls.root / "tools" / item)
         pt.add_installer(cls.root, ROOT)
 
     @classmethod

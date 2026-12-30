@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from strata_control import cfg_paths, doctor, dsv41_paths, engine_component as ec, profiles, runtime, updater  # noqa: E402
 from tests.terminal.test_updater import PLATFORM, UpdaterCase  # noqa: E402
 

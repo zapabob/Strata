@@ -226,7 +226,7 @@ class AutoFetchesTheDraftLayer(Base):
         part = next(p for p in r.download_plan()["parts"] if p["kind"] == "mtp")
         self.assertEqual(part["gb"], MTP_FETCH_GB)
         self.assertIn(f"{MTP_FETCH_GB:g} GB", r.drafting_plan_line())
-        setup_text = (Path(__file__).resolve().parents[2] / "setup.py").read_text(encoding="utf-8")
+        setup_text = (Path(__file__).resolve().parents[1] / "setup.py").read_text(encoding="utf-8")
         self.assertIn(f"mtp_fetch = {MTP_FETCH_GB} if", setup_text, "setup.py counts the layer with the same number")
         self.assertEqual(MTP_FETCH_GB, 5.2)
 
@@ -492,7 +492,7 @@ class AppPlanEqualsTerminalPlan(Base):
 
     def test_the_hosts_calls_only_carry_no_split_when_it_is_told_to(self):
         """The app (apps/host/server/control-runtime.mjs) adds --no-split only after the split's draft layer could not be downloaded."""
-        text = (Path(__file__).resolve().parents[2].parent / "app" / "host" / "server" / "control-runtime.mjs").read_text(encoding="utf-8")
+        text = (Path(__file__).resolve().parents[1].parent / "app" / "host" / "server" / "control-runtime.mjs").read_text(encoding="utf-8")
         self.assertNotIn("'--no-split', '--output', 'json'", text)
         self.assertNotIn("'--no-split', '--if-needed'", text)
         self.assertEqual(text.count("...(noSplit ? ['--no-split'] : [])"), 2)

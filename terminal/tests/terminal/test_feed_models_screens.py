@@ -50,6 +50,8 @@ class FeedModelsOnTheModelScreen(Base):
             await press(pilot, "enter")
             t = " ".join(text_of(app).split())
             self.assertIn("Which model?", t)
+            for title, _reason in app.screen.unavailable_lines():
+                self.assertIn(title + ":", t)
             self.assertIn("Later One: " + feed_models.UNAVAILABLE_UNKNOWN, t)
             self.assertNotIn("qwen5new", t)                                  # the family name is for the log, not for people
         self.run_app(case, ctx=make_ctx())

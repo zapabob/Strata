@@ -5,7 +5,7 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from strata_cli.launch import runner, settings as S  # noqa: E402
 from strata_control import tune_knobs  # noqa: E402

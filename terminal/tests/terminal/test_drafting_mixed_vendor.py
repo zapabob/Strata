@@ -143,8 +143,10 @@ class OtherCallers(unittest.TestCase):
             sig = runner.auto_signals(catalog, mock.Mock(gpus=None, family="qwen", model="iq3_s"), "qwen")
         self.assertEqual(want, [{"backend": "hip", "archs": ["gfx1100"]}])
         self.assertEqual(sig["engine_backend"], "hip")
-        fake = mock.Mock()
-        fake.s = mock.Mock(drafting=None, gpus=None, parallel=0, family="qwen", data_dir=None)
+        from strata_cli.launch.settings import LaunchSettings
+        fake = mock.Mock(spec=runner.Runner)
+        fake.s = LaunchSettings(family="qwen", model="iq3_s", parallel=0)
+        fake._effective_cli_gpus.side_effect = lambda: runner.Runner._effective_cli_gpus(fake)
         fake.split_expected.return_value = False
         with mock.patch.object(drafting, "detect_hardware", return_value=MIXED):
             got = runner.Runner.drafting_inputs(fake, dict(cfg))

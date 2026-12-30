@@ -10,7 +10,7 @@ import re
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT.parent / "docs" / "TROUBLESHOOTING.md"
 
 # One distinctive phrase from the title of each entry the v0.2.4.2 page had (the page may reword the rest).

@@ -281,12 +281,12 @@ class FixtureTests(unittest.TestCase):
                 bs.load_corpus(copy_of)
 
     def test_gitattributes_keeps_fixture_bytes(self):
-        text = (Path(__file__).resolve().parents[2].parent / ".gitattributes").read_text(encoding="utf-8")
+        text = (Path(__file__).resolve().parents[1].parent / ".gitattributes").read_text(encoding="utf-8")
         self.assertIn("bench/prompts/** -text", text)
 
 
 class DocsAndPackagingTests(unittest.TestCase):
-    ROOT = Path(__file__).resolve().parents[2]
+    ROOT = Path(__file__).resolve().parents[1]
 
     def test_the_protocol_names_the_frozen_bundle(self):
         text = (self.ROOT.parent / "docs" / "BENCHMARK_PROTOCOL.md").read_text(encoding="utf-8")
@@ -1120,7 +1120,7 @@ class RealServerTests(unittest.TestCase):
         from serve.server import ByteTokenizer, MockEngine, Service, serve
         with tempfile.TemporaryDirectory() as temp:
             tok = ByteTokenizer()
-            template = ChatTemplate(Path(__file__).resolve().parents[2] / "serve/chat_template.jinja")
+            template = ChatTemplate(Path(__file__).resolve().parents[1] / "serve/chat_template.jinja")
             service = Service(MockEngine(tok, "A hash table hashes the key.", max_context=400000), tok, template)
             service.api_key = "inference-test-secret"
             httpd = serve(service, port=0)
@@ -1218,7 +1218,7 @@ class NvidiaBannerTests(unittest.TestCase):
 class ArchiveCommitTests(unittest.TestCase):
     """The release archive carried no COMMIT file, so every run on it was nonconforming."""
 
-    ROOT = Path(__file__).resolve().parents[2]
+    ROOT = Path(__file__).resolve().parents[1]
 
     def setUp(self):
         import sys

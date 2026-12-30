@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from strata_cli.launch import app as launch_app  # noqa: E402
 from strata_cli.launch.monitor_ext import LaunchMonitor  # noqa: E402
 from strata_control import engine_component as ec, engine_update, updater  # noqa: E402

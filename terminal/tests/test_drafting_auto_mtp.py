@@ -13,7 +13,7 @@ from unittest import mock
 
 from strata_control import drafting
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 IQ3S = "qwen3.8-flash-next-iq3_s"
 Q4 = "qwen3.8-flash-next-unsloth-ud-q4_k_xl"
 V31 = "qwen3.8-flash-next-unsloth-ud-iq4_xs-v31"

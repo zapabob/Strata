@@ -7,7 +7,7 @@ from unittest import mock
 
 from strata_control import atomic, private_files
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 SITES = ["strata_control/calibration.py", "strata_control/components.py", "strata_control/presets.py",
          "strata_control/preset_marks.py", "strata_control/procs.py", "strata_control/profiles.py",
          "strata_control/tune_apply.py", "strata_control/updater.py", "strata_cli/bench.py", "strata_cli/connections.py",

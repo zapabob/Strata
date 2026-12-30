@@ -29,6 +29,7 @@ const normId = (value?: string | null) => String(value ?? '').trim().toLowerCase
 export function pickerNativeModels<M extends { model: string; config?: string; model_name?: string; ready?: boolean; custom?: boolean; display_name?: string }>(
   installed: M[] | undefined | null,
   instances: { label?: string; model?: string; apiModelId?: string; status?: string }[] | undefined | null,
+  forgotten?: readonly string[],
 ): M[] {
   const loadedLabels = new Set<string>();
   const loadedModels = new Set<string>();
@@ -41,7 +42,7 @@ export function pickerNativeModels<M extends { model: string; config?: string; m
   const seen = new Set<string>();
   const out: M[] = [];
   for (const m of installed ?? []) {
-    if (m.ready === false) continue;
+    if (m.ready === false || forgotten?.includes(m.model)) continue;
     const key = normId(m.model || m.config);
     if (key && seen.has(key)) continue;
     const nameKey = normId(pickerNativeName(m));

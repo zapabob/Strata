@@ -21,26 +21,26 @@ def first(path, pattern):
 
 class VersionBump(unittest.TestCase):
     def test_product_control_and_engine_versions_are_aligned(self):
-        # The user requested a coordinated 0.5.8 SemVer release of all four.
+        # One release version applies to the integrated desktop, Control and native engine.
         # Upstream reference versions remain independently recorded.
         product = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
         self.assertEqual(strata_cli.PRODUCT_VERSION, product)
         self.assertEqual(strata_cli.version(), (ROOT / "CONTROL_VERSION").read_text(encoding="utf-8").strip())
         self.assertEqual(strata_cli.version(), product)
-        self.assertEqual(first("CMakeLists.txt", r"^project\(strata VERSION ([0-9.]+) "), product)
-        self.assertIn(f'STRATA_VERSION="{product}"', (ROOT / "metal" / "CMakeLists.txt").read_text(encoding="utf-8"))
+        self.assertEqual(first("engine/CMakeLists.txt", r"^project\(strata VERSION ([0-9.]+) "), product)
+        self.assertIn(f'set(STRATA_METAL_VERSION "{product}-metal"', (ROOT / "engine/metal/CMakeLists.txt").read_text(encoding="utf-8"))
 
     def test_all_app_version_sources_agree(self):
         product = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
-        self.assertEqual(first("apps/desktop/src-tauri/Cargo.toml", r'^version = "([^"]+)"'), product)
-        lock = (ROOT / "apps/desktop/src-tauri/Cargo.lock").read_text(encoding="utf-8")
+        self.assertEqual(first("app/desktop/src-tauri/Cargo.toml", r'^version = "([^"]+)"'), product)
+        lock = (ROOT / "app/desktop/src-tauri/Cargo.lock").read_text(encoding="utf-8")
         self.assertRegex(lock, rf'name = "strata-desktop"\r?\nversion = "{re.escape(product)}"')
-        self.assertEqual(json.loads((ROOT / "apps/desktop/package.json").read_text(encoding="utf-8"))["version"], product)
-        host = json.loads((ROOT / "apps/host/package.json").read_text(encoding="utf-8"))
+        self.assertEqual(json.loads((ROOT / "app/desktop/package.json").read_text(encoding="utf-8"))["version"], product)
+        host = json.loads((ROOT / "app/host/package.json").read_text(encoding="utf-8"))
         self.assertEqual(host["version"], product)
-        locked = json.loads((ROOT / "apps/host/package-lock.json").read_text(encoding="utf-8"))
+        locked = json.loads((ROOT / "app/host/package-lock.json").read_text(encoding="utf-8"))
         self.assertEqual((locked["version"], locked["packages"][""]["version"]), (product, product))
-        desk_lock = json.loads((ROOT / "apps/desktop/package-lock.json").read_text(encoding="utf-8"))
+        desk_lock = json.loads((ROOT / "app/desktop/package-lock.json").read_text(encoding="utf-8"))
         self.assertEqual((desk_lock["version"], desk_lock["packages"][""]["version"]), (product, product))
 
     def test_the_documents_that_state_the_current_version_agree(self):
@@ -48,7 +48,7 @@ class VersionBump(unittest.TestCase):
         agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
         self.assertIn(f"Hakua product version {product}", agents)
         self.assertIn(f"engine {product}", agents)
-        self.assertIn("0.2.13", agents)
+        self.assertIn("Version 0.2.45, engine 0.1.97", agents)
         for name in ("README.md", "README.de.md", "README.es.md", "README.fr.md", "README.ja.md", "README.pl.md", "README.pt-BR.md", "README.zh-CN.md"):
             text = (ROOT / name).read_text(encoding="utf-8")
             # Every fork README links to this product, rather than an upstream installer.
@@ -57,7 +57,7 @@ class VersionBump(unittest.TestCase):
 
     def test_version_prints_the_product_and_the_build(self):
         product = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
-        done = subprocess.run([sys.executable, str(ROOT / "strata.py"), "--version"], capture_output=True, text=True, cwd=str(ROOT),
+        done = subprocess.run([sys.executable, str(ROOT / "terminal/strata.py"), "--version"], capture_output=True, text=True, cwd=str(ROOT),
                               env={**os.environ, "STRATA_NO_HANDOVER": "1"})
         self.assertTrue(done.stdout.startswith(f"strata {product} (build {strata_cli.version()};"), done.stdout)
 

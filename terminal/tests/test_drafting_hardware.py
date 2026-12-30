@@ -17,7 +17,7 @@ from unittest import mock
 from strata_control import drafting, drafting_fetch
 from tests.terminal.launch_support import run_cli
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 GYRO = "qwen3.8-flash-next-gyro-gyro-s"
 
 
@@ -386,7 +386,8 @@ class TheTerminalStep(unittest.TestCase):
     def flow(self, family, hardware):
         from types import SimpleNamespace
         from strata_cli.launch.screens import flow_for
-        ctx = SimpleNamespace(computer=SimpleNamespace(usable_gpus=[0]), settings=SimpleNamespace(family=family))
+        from strata_cli.launch.settings import LaunchSettings
+        ctx = SimpleNamespace(computer=SimpleNamespace(usable_gpus=[0]), settings=LaunchSettings(family=family))
         with mock.patch.object(drafting, "detect_hardware", return_value=hardware), serving_dflash2(),                 mock.patch("strata_cli.launch.screens.speed_choice_available", return_value=False):
             return flow_for(ctx)
 
@@ -396,7 +397,8 @@ class TheTerminalStep(unittest.TestCase):
         self.assertEqual(flow.index("drafting"), flow.index("pictures") + 1)
         self.assertIn("drafting", self.flow("gyro", ("hip", ["gfx1151"])))
         self.assertIn("drafting", self.flow("unsloth", ("cuda", ["sm_120"])))
-        for family in ("deepseek41", "swift", "coder", "nvfp4", "qwen36", None):
+        self.assertIn("drafting", self.flow("coder", ("cuda", ["sm_120"])))
+        for family in ("deepseek41", "swift", "nvfp4", "qwen36", None):
             self.assertNotIn("drafting", self.flow(family, ("cuda", ["sm_120"])), family)
         self.assertIn("drafting", self.flow("qwen", ("sycl", [])))
         for hardware in (("cpu", []), (None, [])):

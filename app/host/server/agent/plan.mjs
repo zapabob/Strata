@@ -364,8 +364,17 @@ export function researchWritePrompt(topic, evidence = null) {
   ].join('\n');
 }
 
-/** Count distinct successful retrievals, rather than trusting a model's claim of research. */
-export function researchEvidence(tools) {
+function researchUrl(value) {
+  try {
+    const url = new URL(value);
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return null;
+    url.hash = '';
+    return url.href;
+  } catch { return null; }
+}
+
+/** In the live bridge use only reads whose response passed the host's page checks. */
+export function researchEvidence(tools, verifiedReads = null) {
   const queries = new Set(), urls = new Set();
   for (const entry of tools) {
     const card = entry.card ?? entry;
@@ -374,11 +383,22 @@ export function researchEvidence(tools) {
       const text = typeof query === 'string' ? query.trim().toLowerCase() : '';
       if (text) queries.add(text);
     }
-    if (card.name === 'web_fetch') {
-      try { const url = new URL(card.args?.url); if (['https:', 'http:'].includes(url.protocol)) { url.hash = ''; urls.add(url.href); } } catch { /* A missing/invalid URL is not a verified page read. */ }
+    if (!verifiedReads && card.name === 'web_fetch') {
+      const url = researchUrl(card.args?.url);
+      if (url) urls.add(url);
     }
   }
+  for (const read of verifiedReads ?? []) {
+    // A redirect and its target are one page, even across several search queries.
+    const url = researchUrl(read.at(-1));
+    if (url) urls.add(url);
+  }
   return { queries: [...queries], urls: [...urls], complete: queries.size >= 3 && urls.size >= 4 };
+}
+
+export function openedResearchSources(sources, evidence) {
+  const opened = new Set(evidence.urls);
+  return sources.filter(source => opened.has(researchUrl(source.url)));
 }
 
 /** The numbered sources at the end of a research answer: [{ n, title, url }]. Empty when there are none. */

@@ -152,11 +152,14 @@ class TheStart(unittest.TestCase):
 
     def test_the_ways_back(self):
         self.pack()
-        for kw, want in (({"drafting": "mtp"}, ("mtp", "")), ({"drafting": "off"}, ("off", ""))):
+        removed = "drafting is off; dropped --mtp, --spec-min-p"
+        for kw, want in (({"drafting": "mtp"}, ("mtp", "")), ({"drafting": "off"}, ("off", removed))):
             c = self.cfg(**kw)
             d = self.apply(c, slots=2)
             self.assertEqual((d.drafter, d.note), want, kw)
             self.assertNotIn("--draft", c["args"], kw)
+            for flag in ("--mtp", "--spec-min-p"):
+                self.assertEqual(flag in c["args"], kw["drafting"] == "mtp", kw)
         c = self.cfg()
         with mock.patch.dict(os.environ, {"STRATA_BATCH_DF2": "0"}):
             d = self.apply(c, slots=2)

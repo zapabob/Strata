@@ -152,11 +152,14 @@ class TheStart(unittest.TestCase):
 
     def test_the_ways_back(self):
         self.pack()
-        for kw, want in (({"drafting": "mtp"}, ("mtp", "")), ({"drafting": "off"}, ("off", ""))):
+        removed = "drafting is off; dropped --mtp, --spec-min-p"
+        for kw, want in (({"drafting": "mtp"}, ("mtp", "")), ({"drafting": "off"}, ("off", removed))):
             c = self.cfg(**kw)
             d = self.apply(c, slots=2)
             self.assertEqual((d.drafter, d.note), want, kw)
             self.assertNotIn("--draft", c["args"], kw)
+            for flag in ("--mtp", "--spec-min-p"):
+                self.assertEqual(flag in c["args"], kw["drafting"] == "mtp", kw)
         c = self.cfg()
         with mock.patch.dict(os.environ, {"STRATA_BATCH_DF2": "0"}):
             d = self.apply(c, slots=2)
@@ -414,8 +417,13 @@ class TheStart(unittest.TestCase):
                 installed_path.write_text(__import__("json").dumps(self.cfg(parallel=2, gpu=[0, 1], args=self.args)), encoding="utf-8")
                 runner_one = Runner(S.LaunchSettings(family="qwen", model="IQ3_S", context=32768, vision="off", parallel=2, gpu_roles={"0": "main", "1": "off"}), catalog=catalog(HW_12))
                 runner_one._split_expected = False
-                with mock.patch.object(drafting, "card_vram_mib", side_effect=lambda cfg, *_: PRO5000 if cfg.get("gpu") == [0] else None):
+                # The per-device probe takes precedence over detect_hardware on a mixed card host.
+                with mock.patch("strata_control.engine_component.cuda_archs_of", return_value=["sm_120"]) as archs, \
+                        mock.patch.object(drafting, "card_vram_mib", side_effect=lambda cfg, *_: PRO5000 if cfg.get("gpu") == [0] else None):
                     self.assertEqual(runner_one.drafting_plan_line(), "Drafting: DFlash2")
+                    archs.assert_called_with([0])
+                with mock.patch("strata_control.engine_component.cuda_archs_of", return_value=["sm_86"]):
+                    self.assertEqual(runner_one.drafting_plan_line(), none_line)
             other_dir = self.data / "new-data-dir"
             pack_args = ["--pack", str(self.data / "packs" / "gyro"), *self.args[2:]]
             installed_path.write_text(__import__("json").dumps(self.cfg(args=pack_args)), encoding="utf-8")

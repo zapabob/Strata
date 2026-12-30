@@ -109,11 +109,22 @@ class Scripts(unittest.TestCase):
             pt = ast.parse((ROOT.parent / "tools" / "packaging" / "package_terminal.py").read_text(encoding="utf-8"))
             tools: set[str] = set()
             for node in pt.body:
-                if isinstance(node, ast.Assign) and any(getattr(t, "id", "") in ("INSTALLER_TOOLS", "INSTALLER_SCRIPTS") for t in node.targets):
+                if not isinstance(node, ast.Assign):
+                    continue
+                names = {getattr(t, "id", "") for t in node.targets}
+                if names & {"INSTALLER_TOOLS", "INSTALLER_SCRIPTS"}:
+                    tools.update(f"{name}.py" for name in ast.literal_eval(node.value))
+                if "TOOLS_SUBSET" in names:
                     tools.update(ast.literal_eval(node.value))
-            self.assertTrue(tools, "package_terminal.py names its installer tools")
+            self.assertTrue({"dsv41/pack_gguf.py", "dsv41/tune.py", "strata_memory_mcp.py", "hakua_hermes_memory_stack.py"} <= tools)
             for name in sorted(tools):
-                self.assertTrue((ctx / "terminal-src" / "terminal" / "tools" / f"{name}.py").is_file(), f"build.sh did not copy tools/{name}.py into the context")
+                # Resolve from the checkout independently of the staged package.
+                path = next(base / "tools" / name for base in (ROOT, ROOT.parent / "engine", ROOT.parent)
+                            if (base / "tools" / name).is_file())
+                staged = ctx / "terminal-src" / path.relative_to(ROOT.parent)
+                self.assertTrue(staged.is_file(), f"build.sh did not copy {path} into the context")
+                self.assertEqual(staged.read_bytes(), path.read_bytes(), name)
+            self.assertEqual((ctx / "terminal-src" / "CONTROL_VERSION").read_bytes(), (ROOT.parent / "CONTROL_VERSION").read_bytes())
             # the Mac repack scripts the bundle carries (the v0.2.11 image build stopped at "No such file ... metal/tools/metal_repack.py")
             metal: set[str] = set()
             for node in pt.body:

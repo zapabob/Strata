@@ -5,7 +5,7 @@ import json
 import unittest
 from pathlib import Path
 
-TAURI = Path(__file__).resolve().parents[2].parent / "app" / "desktop" / "src-tauri"
+TAURI = Path(__file__).resolve().parents[1].parent / "app" / "desktop" / "src-tauri"
 
 
 def load(name: str) -> dict:

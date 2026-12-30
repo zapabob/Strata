@@ -18,7 +18,7 @@ class DrainTests(unittest.TestCase):
     def setUp(self):
         tok = ByteTokenizer()
         self.svc = Service(MockEngine(tok, "Hello.", max_context=4096), tok,
-                           ChatTemplate(Path(__file__).resolve().parents[2] / "serve/chat_template.jinja"))
+                           ChatTemplate(Path(__file__).resolve().parents[1] / "serve/chat_template.jinja"))
         self.httpd = serve(self.svc, port=0)
         self.addCleanup(self.httpd.server_close)
         self.addCleanup(self.httpd.shutdown)

@@ -15,7 +15,7 @@ from unittest import mock
 
 from strata_control import engine_component as ec, feed as feedmod, updater
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT.parent / "tools" / "packaging"))
 import package_engine  # noqa: E402
 

@@ -92,7 +92,7 @@ export interface DownloadSnapshot extends DownloadList {
   commands: ReadonlyMap<string, DownloadCommand>;
 }
 
-let value: DownloadSnapshot = { items: [], active: 0, worker: false, status: 'loading', commands: new Map() };
+let value: DownloadSnapshot = { items: [], hubModels: [], active: 0, worker: false, status: 'loading', commands: new Map() };
 const listeners = new Set<() => void>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 let pending: Promise<DownloadSnapshot> | null = null;
@@ -129,13 +129,18 @@ function updateList(next: DownloadList) {
     changed = true;
     return item;
   });
-  if (!changed && next.active === value.active && next.worker === value.worker && value.status === 'ready') return;
+  const hubModels = next.hubModels ?? [];
+  if (!Array.isArray(hubModels) || hubModels.some(m => typeof m?.title !== 'string' || typeof m?.path !== 'string'))
+    throw new Error('Invalid Hub model list');
+  const sameHub = hubModels.length === value.hubModels?.length &&
+    hubModels.every((m, i) => m.title === value.hubModels?.[i].title && m.path === value.hubModels?.[i].path);
+  if (sameHub && !changed && next.active === value.active && next.worker === value.worker && value.status === 'ready') return;
   const commands = new Map(value.commands);
   for (const [id, command] of commands) {
     // An error belongs to that stage of the job. A retry or a state change supersedes it.
     if (command.error && items.find(i => i.id === id)?.state !== value.items.find(i => i.id === id)?.state) commands.delete(id);
   }
-  publish({ items, active: next.active, worker: next.worker, commands, status: 'ready' });
+  publish({ items, hubModels: sameHub ? value.hubModels : hubModels, active: next.active, worker: next.worker, commands, status: 'ready' });
 }
 
 function schedule() {

@@ -3530,12 +3530,12 @@ async function api(req, res, path, method, url) {
     let side;
     try { side = btwRequest(body); } catch (e) { return error(res,400,e.message); }
     if (activeBtw.has(body.sessionId) || activeBtw.size >= 2) return error(res,409,'A side question is already running. Stop it or wait.');
+    res = chatChannels.open(req, res, NDJSON);
     skillLearning.interrupt();
     activeBtw.add(body.sessionId);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(),180_000);
     res.on('close', () => { if (!res.writableEnded) controller.abort(); });
-    res.writeHead(200, { 'content-type':'application/x-ndjson; charset=utf-8', 'cache-control':'no-cache, no-transform' });
     keepStreamAlive(res);
     let chars = 0;
     try {
@@ -3561,7 +3561,7 @@ async function api(req, res, path, method, url) {
       if (path !== '/api/chat/stream' || body.remoteModel || body.goalAction || body.webResultId ||
           body.nativeModelId || body.imageIds || body.useTools || typeof body.message !== 'string' || !Array.isArray(body.history))
         return error(res,400,'Muse supports ordinary text chat only');
-      res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8','Cache-Control':'no-store'});
+      res = chatChannels.open(req, res, { ...NDJSON, 'cache-control': 'no-store' });
       const controller = new AbortController();
       res.on('close',()=>controller.abort());
       const send = frame=>{ if (!res.destroyed) res.write(JSON.stringify(frame)+'\n'); };

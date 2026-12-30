@@ -23,6 +23,22 @@ test('simultaneous consumers share one request and unchanged snapshots retain id
   assert.notEqual(changed.items[1], initial.items[1]);
 });
 
+test('a Hub download can finish or disappear without changing the job list', async t => {
+  const model = { title: 'Fixture', path: 'C:/demo/first.gguf' };
+  let hubModels = [];
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ items: [], active: 0, worker: false, hubModels }));
+  const empty = await refreshDownloads();
+  hubModels = [model];
+  const done = await refreshDownloads();
+  assert.notEqual(done, empty);
+  assert.deepEqual(done.hubModels, [model]);
+  assert.equal(await refreshDownloads(), done);
+  hubModels = [{ ...model, path: 'C:/demo/second.gguf' }];
+  assert.deepEqual((await refreshDownloads()).hubModels, hubModels);
+  hubModels = [];
+  assert.deepEqual((await refreshDownloads()).hubModels, []);
+});
+
 test('a late poll cannot revert a pause and double clicks do not send a second command', async t => {
   const previous = Promise.withResolvers();
   let requests = 0, posts = 0;

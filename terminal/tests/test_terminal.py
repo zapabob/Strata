@@ -622,7 +622,7 @@ class ContractTests(unittest.TestCase):
         from serve.server import ByteTokenizer, ChatTemplate, MockEngine, Service
         tok = ByteTokenizer()
         svc = Service(MockEngine(tok, "ok"), tok,
-                      ChatTemplate(Path(__file__).resolve().parents[2] / "serve/chat_template.jinja"))
+                      ChatTemplate(Path(__file__).resolve().parents[1] / "serve/chat_template.jinja"))
         svc.offline = True
         messages = [{"role": "user", "content": [{"type": "image", "source": "https://example.com/p.png"}]}]
         with self.assertRaisesRegex(ValueError, "offline mode cannot download"):

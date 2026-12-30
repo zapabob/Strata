@@ -14,7 +14,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT.parent / "tools" / "packaging"))
 import package_terminal as pt  # noqa: E402
 
@@ -37,7 +37,7 @@ class BundleImports(unittest.TestCase):
         cls.root.mkdir()
         ignore = shutil.ignore_patterns("__pycache__", "*.pyc")
         for item in pt.PAYLOAD:
-            src, dst = pt.source_of(item), cls.root / item
+            src, dst = pt.app_path(item), cls.root / item
             dst.parent.mkdir(parents=True, exist_ok=True)
             if src.is_dir():
                 shutil.copytree(src, dst, ignore=ignore)
@@ -45,7 +45,7 @@ class BundleImports(unittest.TestCase):
                 shutil.copy2(src, dst)
         (cls.root / "tools").mkdir(exist_ok=True)
         for item in pt.TOOLS_SUBSET:
-            shutil.copy2(ROOT / "tools" / item, cls.root / "tools" / item)
+            shutil.copy2(pt.app_path("tools", item), cls.root / "tools" / item)
         cls.installer = pt.add_installer(cls.root, ROOT)
 
     @classmethod

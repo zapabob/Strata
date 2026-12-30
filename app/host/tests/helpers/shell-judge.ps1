@@ -17,6 +17,16 @@ $files = [ordered]@{   # name = text, encoding on the second side
   'a.txt' = "plain a`r`nmore`r`n", 'u8'; 'b.txt' = "K${ue} $check`r`na`r`n", 'u8'; 'old.txt' = $oldText, 'cp'; 'old2.txt' = $oldText, 'cp'; 'wide.txt' = "W$ue $check`r`n", 'Unicode'; 'be.txt' = "B$ue`r`n", 'BigEndianUnicode'; 'mark.txt' = "M$ue`r`n", 'UTF8'; 'empty.txt' = '', 'u8'
   's.ps1' = "'one'`r`n", 'u8'; 'u.ps1' = "'$ue'`r`n", 'u8'; 'b/l[1].txt' = "l$ue`r`n", 'cp'; 'app/[id]/page.tsx' = "page $ue`r`n", 'u8'; 'app/i/page.tsx' = 'near', 'u8'; 'app/i/new.tsx' = 'near', 'u8'; 'b/l1.txt' = 'near', 'u8'; 'n2.txt' = 'near', 'u8'; 'd/x.cs' = "x`r`n", 'u8'; 'd/y.cs' = "y$ue`r`n", 'cp'; 'd/z.cs' = "z$ue`r`n", 'u8'; 'ro.txt' = "ro$ue`r`n", 'cp'; 'hid.txt' = "hid$ue`r`n", 'cp'; 'lock.txt' = 'locked', 'u8'; "o'k.txt" = "k$ue", 'u8'
 }
+# Both sides must start with the same text. CP932 silently best-fits the German
+# letters to ASCII. Keep the Western vectors and all generated commands intact.
+foreach ($key in $files.Keys) {
+  if ($files[$key][1] -ne 'cp') { continue }
+  if ($cp.CodePage -eq 932) {
+    $files[$key][0] = $files[$key][0].Replace([char]0xfc, [char]0x3042).Replace([char]0xdf, [char]0x3044)
+  }
+  $original = $files[$key][0]
+  if (!$original.Equals($cp.GetString($cp.GetBytes($original)))) { throw "Lossy fixture: $key on CP$($cp.CodePage)" }
+}
 function Reset-Files($at, $own) {
   foreach ($d in 'app/[id]', 'app/i', 'b', 'd', 'sub') { [void][IO.Directory]::CreateDirectory("$at/$d") }
   foreach ($f in $files.Keys) { $text, $how = $files[$f]; $e = if (!$own) { [Text.Encoding]::UTF8 } elseif ($how -eq 'u8') { $u8 } elseif ($how -eq 'cp') { $cp } else { [Text.Encoding]::$how }; [IO.File]::WriteAllText("$at/$f", $text, $e) }
@@ -46,7 +56,18 @@ function Get-Side($command, $own) {
     $Error.Clear(); $do = [scriptblock]::Create($text); if ($text -match 'throw|Stop') { try { . $do } catch { 'CAUGHT'; $_ } } else { . $do }
     "$($Error.Count) in `$Error"; $env:JUDGE; Set-StrictMode -Off; $judged; if ([IO.Directory]::Exists($at) -and (Test-Path function:Say)) { "${function:Say}" }
   } $command $own $at *>&1 | ForEach-Object {
-    if ($_ -is [Management.Automation.ErrorRecord]) { $id = $_.FullyQualifiedErrorId.Split(',')[0]; "E $id $(if ($id -ne 'NamedParameterNotFound') { "$_ $($_.InvocationInfo.PositionMessage)" })".Replace($at, '<at>') -replace '\s*\r?\n\s*', ' ' -replace ' This failure might be caused .*occurred: -Encoding' -replace '(function|variable):global:', '$1:' -replace '(parameters?:? +''?)_', '$1' } elseif ($_ -is [Management.Automation.InformationRecord]) { "NOTE $_" } elseif ($null -eq $_) { 'null' } else { "$($_.GetType().Name) $_".Replace($at, '<at>') -replace '(parameters?:? +''?)_', '$1' }
+    if ($_ -is [Management.Automation.ErrorRecord]) {
+      $id = $_.FullyQualifiedErrorId.Split(',')[0]
+      # The real cmdlet appends a localized note for -Encoding from PSDefaultParameterValues.
+      # Match the exact binding failure and call site, including the rejected argument.
+      if ($id -in 'PositionalParameterNotFound', 'ParameterArgumentValidationErrorNullNotAllowed') {
+        $parameter = $_.Exception.ParameterName -creplace '^_Path$', 'Path'
+        if (!$parameter) { throw "Missing binding detail for $id" }
+        "E $id $($_.Exception.GetType().FullName) $($_.CategoryInfo.Category) $($_.InvocationInfo.MyCommand.Name) $parameter $($_.InvocationInfo.PositionMessage)".Replace($at, '<at>') -replace '\s*\r?\n\s*', ' '
+      } else {
+        "E $id $(if ($id -ne 'NamedParameterNotFound') { "$_ $($_.InvocationInfo.PositionMessage)" })".Replace($at, '<at>') -replace '\s*\r?\n\s*', ' ' -replace ' This failure might be caused .*occurred: -Encoding' -replace '(function|variable):global:', '$1:' -replace '(parameters?:? +''?)_', '$1'
+      }
+    } elseif ($_ -is [Management.Automation.InformationRecord]) { "NOTE $_" } elseif ($null -eq $_) { 'null' } else { "$($_.GetType().Name) $_".Replace($at, '<at>') -replace '(parameters?:? +''?)_', '$1' }
   }
   if ($lock) { $lock.Dispose() }
   $files = Read-Folder $at

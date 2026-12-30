@@ -138,7 +138,7 @@ class CalibrationFlowTests(unittest.TestCase):
         result = subprocess.run([sys.executable, "-m", "strata_control.management"],
             input=json.dumps({"schema_version": 1, "action": "calibration.job", "profile": "local",
                               "params": {"job_id": job_id}}), text=True, capture_output=True,
-            cwd=Path(__file__).resolve().parents[2], env=os.environ.copy(), check=True)
+            cwd=Path(__file__).resolve().parents[1], env=os.environ.copy(), check=True)
         self.assertEqual(json.loads(result.stdout)["job"]["result"]["report_id"],
                          recovered["result"]["report_id"])
         with self.assertRaisesRegex(profiles.ProfileError, "already finished"):
@@ -217,7 +217,7 @@ class CalibrationFlowTests(unittest.TestCase):
                        "params": {"job_id": job_id}}
             child = subprocess.run([sys.executable, "-m", "strata_control.management"],
                 input=json.dumps(request), text=True, capture_output=True,
-                cwd=Path(__file__).resolve().parents[2], env=os.environ.copy(), check=True)
+                cwd=Path(__file__).resolve().parents[1], env=os.environ.copy(), check=True)
             return json.loads(child.stdout)
 
         with mock.patch("tools.calibrate.run", side_effect=waiting):

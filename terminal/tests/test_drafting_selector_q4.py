@@ -20,7 +20,7 @@ from unittest import mock
 
 from strata_control import drafting, drafting_fetch
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 VOCAB_REAL, RANK_REAL = 248320, 256
 
 

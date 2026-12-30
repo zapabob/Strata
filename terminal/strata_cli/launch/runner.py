@@ -3708,7 +3708,7 @@ class Runner:
         except Cancelled:
             raise
         except Exception as e:                               # noqa: BLE001 - the MTP still runs
-            then = "starts with the MTP instead" if want.get("mtp_here") is not False else "starts without a drafter"
+            then = "starts with the draft layer instead" if want.get("mtp_here") is not False else "starts without a drafter"
             text = f"{e} The model {then}." if isinstance(e, drafting_fetch.DraftingError) else \
                 f"The DFlash2 drafter could not be downloaded. The model {then}."
             self.notices.append(text)
@@ -4731,8 +4731,9 @@ class Runner:
             # said "nothing to download" and setup then asked for 129 GB): count what setup will fetch
             parts = [p for p in parts if p["kind"] != "weights"] + [{"kind": "weights", "label": "the ready-made pack", "gb": gap["gb"]}]
         intel = self.intel_chosen()
-        if intel:                                            # the Intel route builds the pack from the files and fetches no draft layer, picture reader or drafter
-            parts = [p for p in parts if p["kind"] not in ("mtp", "mmproj", "dflash2")]
+        if intel:
+            # SYCL can fetch DFlash2 when selected by the planner above.
+            parts = [p for p in parts if p["kind"] not in ("mtp", "mmproj")]
         if self.multi_file() and st.own_files and s.model:
             # DeepSeek with the person's own shards: setup still fetches the shared files that are not here (the Engram, the DSpark drafter, the picture file); count
             # them with the same search setup makes (setup.dsv41_shared_missing), so the plan is the download (0.2.9.1: "Nothing to download" and then 8 GB)

@@ -30,9 +30,12 @@ class Expected(unittest.TestCase):
         self.assertEqual(F.HF_REVISION, "e45bb9529f2e6c3f4c2c91984926a3e1619f296d")     # Qwen's "Update MTP weights (1207)"
 
     def test_the_gsq_builds_follow_their_own_pinned_file(self):
+        ista = ("GSQ-RCO-IQ2_S", "GSQ-RCO-Q2_K_XL", "GSQ-RCO-IQ3_XXS", "GSQ-RCO-IQ3_S")
+        self.assertEqual(len(F.GSQ_BUILDS), 15)
+        self.assertCountEqual(F.GSQ_BUILDS, (*ista, *F.ABL_BUILDS, *F.UKIS_BUILDS, *F.KQ_BUILDS, *F.ABIRAY_BUILDS))
         for b in F.GSQ_BUILDS:
             self.assertEqual(DS.expected(b), "blk40-of:" + F.GGUF_QUANTS[b]["shard1"][2])
-        self.assertEqual(len({DS.expected(b) for b in F.GSQ_BUILDS}), 4)
+        self.assertEqual(len({DS.expected(b) for b in F.GSQ_BUILDS}), len(F.GSQ_BUILDS))
 
     def test_the_strata_tiers_are_not_tracked(self):
         for b in ("Compact", "Balanced", "Ultra", None, "nonsense"):

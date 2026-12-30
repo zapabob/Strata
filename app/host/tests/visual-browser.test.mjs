@@ -1,6 +1,9 @@
 import './helpers/isolate-profile.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import childProcess from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
+import { EventEmitter } from 'node:events';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -14,6 +17,51 @@ import {
 import { findBrowser } from '../server/agent/browser-probe.mjs';
 import { toolVerb } from '../server/agent/events.mjs';
 import { runVisualBrowserTurn } from '../server/visual-agent-loop.mjs';
+
+test('a failed browser startup releases its session before the same chat retries', async t => {
+  const absent = join(tmpdir(), 'strata-missing-browser-' + process.pid, 'browser.exe');
+  let calls = 0;
+  const manager = createVisualBrowserManager({
+    findBrowserImpl: () => { calls++; return { found: true, name: 'Missing', path: absent }; },
+  });
+  t.after(() => manager.close());
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    await assert.rejects(manager.snapshot('failed-start'), { code: 'ENOENT' });
+    assert.equal(calls, attempt);
+    assert.equal(manager.getState('failed-start'), null);
+  }
+});
+
+test('a stalled browser retries only its empty Windows startup and closes its children', async t => {
+  const children = [];
+  const launch = t.mock.method(childProcess, 'spawn', (_path, args) => {
+    assert.equal(args.at(-1), 'about:blank');
+    const child = Object.assign(new EventEmitter(), {
+      stderr: new EventEmitter(), exitCode: null,
+      profile: args.find(arg => arg.startsWith('--user-data-dir=')).slice('--user-data-dir='.length),
+      kill() { this.exitCode = 1; },
+    });
+    children.push(child);
+    return child;
+  });
+  syncBuiltinESMExports();
+  t.after(() => { launch.mock.restore(); syncBuiltinESMExports(); });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const manager = createVisualBrowserManager({ findBrowserImpl: () => ({ found: true, name: 'Fake', path: 'fake' }) });
+  t.after(async () => { await manager.close(); t.mock.timers.tick(3100); });
+  const rejected = assert.rejects(manager.snapshot('stall'), /DevTools port in time/);
+  const attempts = process.platform === 'win32' ? 2 : 1;
+  for (let i = 0; i < attempts; i++) {
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(children.length, i + 1);
+    if (i) assert.equal(children[i - 1].exitCode, 1);
+    t.mock.timers.tick(15_000);
+  }
+  await rejected;
+  assert.equal(new Set(children.map(c => c.profile)).size, attempts);
+  assert.ok(children.every(c => c.exitCode === 1));
+  assert.equal(manager.getState('stall'), null);
+});
 
 test('a browser that hands its start to a new process (pending update) is found through DevToolsActivePort', () => {
   const dir = mkdtempSync(join(tmpdir(), 'strata-vb-port-'));

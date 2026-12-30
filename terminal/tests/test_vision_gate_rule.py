@@ -8,7 +8,7 @@ import importlib.util
 import unittest
 from pathlib import Path
 
-GATE = Path(__file__).resolve().parents[2] / "tools" / "vision" / "own" / "gate_gpu.py"
+GATE = Path(__file__).resolve().parents[1] / "tools" / "vision" / "own" / "gate_gpu.py"
 
 
 def load_gate():

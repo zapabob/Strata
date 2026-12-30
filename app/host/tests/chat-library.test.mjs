@@ -355,9 +355,13 @@ test('one damaged page of the library: Strata opens, what can be read goes into 
   const page = (table, type) => pages.filter(p => p.name === table && p.pagetype === type).at(-1).pageno, files = () => readdirSync(paths.home).filter(f => f.startsWith('library')).sort();
   const hurt = no => { for (const f of files()) rmSync(join(paths.home, f)); const bytes = Buffer.from(whole); bytes.fill(0, (no - 1) * 4096, no * 4096); writeFileSync(paths.database, bytes); takeFileNotices(); };
   const read = async (store, i) => JSON.parse(await store.read(name(i))).session;
+  async function reopen(stage) {
+    try { return await open(); }
+    catch (cause) { throw new Error('Could not reopen fixture at ' + stage, { cause }); }
+  }
   for (const [table, type] of [['chats', 'leaf'], ['chats', 'internal'], ['unique_name', 'leaf'], ['sqlite_autoindex_chats_1', 'leaf'], ['sqlite_autoindex_messages_1', 'internal'], ['filters', 'leaf'], ['messages', 'leaf']]) {
     const what = table + ' ' + type; if (!pages.some(p => p.name === table && p.pagetype === type)) { assert.equal(type, 'internal', what); continue; }
-    hurt(page(table, type)); const store = await open(); let lost = 0;
+    hurt(page(table, type)); const store = await reopen(what); let lost = 0;
     for (let i = 0; i < N; i++) {
       const { messages, title } = await read(store, i), want = chat(i).messages; assert.ok(title, what);
       assert.deepEqual(messages, want.filter(m => messages.some(x => x.id === m.id)), what); lost += want.length - messages.length;
@@ -368,15 +372,24 @@ test('one damaged page of the library: Strata opens, what can be read goes into 
     assert.equal((await store.search('word3')).length, 1, what); assert.equal(store.deleted('gone'), true, what);
     await store.close(); const kept = files(); assert.equal(kept.length, 2, what + ' ' + kept); assert.match(kept[1], /^library\.sqlite\.damaged-\d+$/);
     assert.deepEqual(takeFileNotices(), [{ kind: 'damaged', file: 'library.sqlite', kept: kept[1], rest: 'part' }], what);
-    const again = await open(); assert.equal(again.list().chats.length, N, what); await again.close(); assert.deepEqual(files(), kept, 'mended once');
+    const again = await reopen(what + ' after repair'); assert.equal(again.list().chats.length, N, what); await again.close(); assert.deepEqual(files(), kept, 'mended once');
   }
   // The file was cut off.
-  hurt(1); writeFileSync(paths.database, whole.subarray(0, Math.floor(whole.length * 0.7 / 4096) * 4096)); const cut = await open(); assert.ok(cut.list().chats.length > N / 2); await cut.close();
+  const truncated = whole.subarray(0, Math.floor(whole.length * 0.7 / 4096) * 4096);
+  hurt(1); writeFileSync(paths.database, truncated);
+  const cut = await reopen('truncated database'), count = cut.list().chats.length;
+  assert.ok(count > N / 2); await cut.close();
+  const backup = files().find(name => /^library\.sqlite\.damaged-\d+$/.test(name));
+  assert.ok(backup);
+  assert.deepEqual(readFileSync(join(paths.home, backup)), truncated);
+  const restored = await reopen('truncated database after repair');
+  assert.equal(restored.list().chats.length, count); await restored.close();
   // The first page is gone: nothing can be read, so nothing is changed.
-  hurt(1); await assert.rejects(open(), code('storage-damaged')); assert.deepEqual(files(), ['library.sqlite']); assert.deepEqual(takeFileNotices(), []);
+  hurt(1); const lostHeader = readFileSync(paths.database); await assert.rejects(open(), code('storage-damaged')); assert.deepEqual(files(), ['library.sqlite']); assert.deepEqual(takeFileNotices(), []);
+  assert.deepEqual(readFileSync(paths.database), lostHeader);
   // The app ended after the damaged library was set aside and before the new one had its name; its old log lies there.
   writeFileSync(paths.database, whole); renameSync(paths.database, paths.database + '.new'); writeFileSync(paths.database + '-wal', 'the log of the damaged one');
-  const late = await open(); assert.deepEqual(await read(late, 3), chat(3)); assert.equal(existsSync(paths.database + '.new'), false);
+  const late = await reopen('interrupted replacement'); assert.deepEqual(await read(late, 3), chat(3)); assert.equal(existsSync(paths.database + '.new'), false);
 });
 
 test('completed tool and helper histories stay on demand but a pending permission recovers immediately', async t => {

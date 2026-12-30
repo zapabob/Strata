@@ -183,7 +183,7 @@ class Words(unittest.TestCase):
     def test_the_app_string_is_the_same_sentence(self):
         import json
         from pathlib import Path
-        en = json.loads((Path(__file__).resolve().parents[2].parent / "app" / "host" / "src" / "locales" / "net-en.json").read_text(encoding="utf-8"))
+        en = json.loads((Path(__file__).resolve().parents[1].parent / "app" / "host" / "src" / "locales" / "net-en.json").read_text(encoding="utf-8"))
         self.assertEqual(en["net01"], netpolicy.WORDS["waiting"].replace("{host}", "{0}").replace("{seconds}", "{1}"))
 
     def test_a_host_name_keeps_its_small_letter(self):

@@ -107,7 +107,7 @@ class RuntimeTests(unittest.TestCase):
 
     def test_component_inspection_bridge_is_read_only_and_reports_missing_files(self):
         command = [sys.executable, "-m", "strata_control.management"]
-        root = Path(__file__).resolve().parents[2]
+        root = Path(__file__).resolve().parents[1]
 
         def send(live):
             request = {"schema_version": 1, "action": "components.inspect",
@@ -139,7 +139,7 @@ class RuntimeTests(unittest.TestCase):
 
     def test_profile_change_bridge_reviews_revision_source_and_typed_overrides(self):
         command = [sys.executable, "-m", "strata_control.management"]
-        root = Path(__file__).resolve().parents[2]
+        root = Path(__file__).resolve().parents[1]
 
         def send(action, params):
             request = {"schema_version": 1, "action": action, "profile": "local", "params": params}
@@ -232,7 +232,7 @@ class RuntimeTests(unittest.TestCase):
 
     def test_local_management_bridge_and_cli_share_owner_and_journal(self):
         command = [sys.executable, "-m", "strata_control.management"]
-        root = Path(__file__).resolve().parents[2]
+        root = Path(__file__).resolve().parents[1]
 
         def send(action, params):
             request = {"schema_version": 1, "action": action, "profile": "local", "params": params}
@@ -389,7 +389,7 @@ class RuntimeTests(unittest.TestCase):
 
     def test_local_management_bridge_rejects_ambiguous_requests(self):
         command = [sys.executable, "-m", "strata_control.management"]
-        root = Path(__file__).resolve().parents[2]
+        root = Path(__file__).resolve().parents[1]
         invalid = (
             '{"schema_version":1,"action":"runtime.status","action":"runtime.start",'
             '"profile":"local","params":{}}',
@@ -415,7 +415,7 @@ class RuntimeTests(unittest.TestCase):
                                  "--shutdown-timeout", "2", "--startup-wait", "10",
                                  "--expected-profile-revision", preview["launch"]["profile_revision"],
                                  "--expected-source-sha256", preview["source_sha256"]],
-                                cwd=Path(__file__).resolve().parents[2], env=os.environ.copy(),
+                                cwd=Path(__file__).resolve().parents[1], env=os.environ.copy(),
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL)
         try:
@@ -450,7 +450,7 @@ class RuntimeTests(unittest.TestCase):
                     process = subprocess.Popen(
                         [sys.executable, "strata.py", "serve", "--profile", "local", "--port", "0",
                          "--shutdown-timeout", "2", "--output", "jsonl", *(["--quiet"] if quiet else [])],
-                        cwd=Path(__file__).resolve().parents[2], env=os.environ.copy(),
+                        cwd=Path(__file__).resolve().parents[1], env=os.environ.copy(),
                         stdout=subprocess.PIPE, stderr=diagnostics, text=True, bufsize=1)
                     reader = threading.Thread(target=lambda: [rows.put(line) for line in process.stdout],
                                               daemon=True)
@@ -1106,7 +1106,7 @@ class RuntimeTests(unittest.TestCase):
                 "    return original(self)\n"
                 "runtime.Host._plan = slow\n"
                 "raise SystemExit(runtime.Host('local', shutdown_timeout=2).serve())\n")
-        owner = subprocess.Popen([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[2],
+        owner = subprocess.Popen([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1],
                                  env=os.environ.copy(), stdin=subprocess.DEVNULL,
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(lambda: owner.poll() is None and (owner.kill(), owner.wait(timeout=5)))
@@ -1279,7 +1279,7 @@ class RuntimeTests(unittest.TestCase):
                 "import time\n"
                 "runtime.Host._plan = lambda self: time.sleep(120)\n"
                 "runtime.Host('local', shutdown_timeout=2).serve()\n")
-        owner = subprocess.Popen([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[2],
+        owner = subprocess.Popen([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1],
                                  env=os.environ.copy(), stdin=subprocess.DEVNULL,
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         state_path, _, _ = runtime._paths("local")
@@ -1343,7 +1343,7 @@ class RuntimeTests(unittest.TestCase):
         state = runtime._read_state("local")
         if WINDOWS:
             self.assertRegex(state["socket"], r"^tcp:127\.0\.0\.1:[1-9][0-9]*$")
-        root = Path(__file__).resolve().parents[2]
+        root = Path(__file__).resolve().parents[1]
         done = subprocess.run([sys.executable, "strata.py", "runtime", "status", "--profile", "local",
                                "--output", "json"], cwd=root, env=os.environ.copy(), capture_output=True,
                               text=True, timeout=30)

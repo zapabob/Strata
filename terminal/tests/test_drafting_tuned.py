@@ -19,10 +19,10 @@ import sys
 
 from strata_control import acquisition, drafting, drafting_fetch, transfer
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2].parent / "tools" / "packaging"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1].parent / "tools" / "packaging"))
 import feed_tool as ft  # noqa: E402
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 Q4 = "qwen3.8-flash-next-unsloth-ud-q4_k_xl"
 V31 = "qwen3.8-flash-next-unsloth-ud-iq4_xs-v31"
 IQ3S = "qwen3.8-flash-next-iq3_s"

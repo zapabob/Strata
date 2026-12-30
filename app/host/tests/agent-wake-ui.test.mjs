@@ -62,7 +62,8 @@ async function pageOn(chatStore, { active = { turns: [] }, replies = {}, stream 
   globalThis.document ??= { addEventListener() {}, querySelector: () => null, hasFocus: () => true, visibilityState: 'visible', documentElement: { dataset: {}, style: { setProperty() {}, removeProperty() {} }, classList: { toggle() {}, add() {}, remove() {} } } };
   const memory = new Map();
   globalThis.localStorage = { get length() { return memory.size; }, key: (i) => [...memory.keys()][i] ?? null, getItem: (k) => memory.get(k) ?? null, setItem: (k, v) => { memory.set(k, v); }, removeItem: (k) => memory.delete(k) };
-  globalThis.navigator ??= { language: 'en' };
+  // Node exposes the system language as navigator.languages before our mock page exists.
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, writable: true, value: { language: 'en', languages: ['en'] } });
   globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
   globalThis.location ??= { hash: '' };
   const page = { active, replies, stream, post, attachCalls: [], events: null };

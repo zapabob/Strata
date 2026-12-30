@@ -13,7 +13,7 @@ from pathlib import Path
 
 from tests.terminal.test_netpolicy import BlackHole, Server, ok_body, refused_port, trickle
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 SH = ROOT.parent / "tools" / "packaging" / "install.sh"
 
 

@@ -41,4 +41,5 @@ test('downloaded optimized models that are not loaded still appear in the chat p
   const out = pickerNativeModels(installed, [{ model: 'run', status: 'ready', label: 'Renamed label' }, { model: 'swift', status: 'error' }]);
   assert.deepEqual(out.map(m => m.model), ['swift']);
   assert.deepEqual(pickerNativeModels(undefined, null), []);
+  assert.deepEqual(pickerNativeModels(installed, [], ['swift']).map(m => m.model), ['run']);
 });

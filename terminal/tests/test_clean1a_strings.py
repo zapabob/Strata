@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from strata_control import drafting
 from strata_cli.launch import cmd as launch_cmd
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class Wording(unittest.TestCase):

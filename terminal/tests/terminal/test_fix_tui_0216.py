@@ -130,16 +130,17 @@ class T10DiskInTheFit(unittest.TestCase):
     def rows(self, free):
         with Home():
             cat = catalog({**HW_12, "disk_free_gb": free})
-            return {r.model: r for r in cat.rows(cat.computer().raw)}
+            # Keep the Qwen download separate from the larger Hy4 build with the same name.
+            return {(r.family, r.model): r for r in cat.rows(cat.computer().raw)}
 
     def test_a_model_that_does_not_fit_the_free_disk_says_so(self):
         rows = self.rows(88.0)
-        big = rows["IQ3_S"]                                                   # 84 GB download + 8 GB room > 88 GB
+        big = rows["qwen", "IQ3_S"]                                                   # 84 GB download + 8 GB room > 88 GB
         self.assertEqual(big.verdict, "disk")
         self.assertEqual(big.words, "not enough disk space")
         self.assertIn("88 GB free", big.sentence)
         self.assertIn("about 92 GB needed", big.sentence)
-        self.assertEqual(rows["Q2_0"].verdict, "fits")                        # 66 GB + 8 GB fits 88 GB
+        self.assertEqual(rows["qwen", "Q2_0"].verdict, "fits")                        # 66 GB + 8 GB fits 88 GB
 
     def test_with_room_the_verdicts_are_as_before(self):
         self.assertTrue(all(r.verdict != "disk" for r in self.rows(5000.0).values()))

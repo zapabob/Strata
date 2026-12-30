@@ -122,7 +122,7 @@ class ComponentStart(unittest.TestCase):
     def test_a_packaged_stub_engine_starts_and_a_changed_library_does_not(self):
         """The package is made by packaging/package_engine.py (schema 2: archs, min_driver, build_id), the start hashes
         every file: one flipped byte in a library the stub never loads still refuses the start, and no engine runs."""
-        sys.path.insert(0, str(Path(__file__).resolve().parents[2].parent / "tools" / "packaging"))
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1].parent / "tools" / "packaging"))
         import package_engine
         src = self.root / "stub-src"
         src.mkdir()

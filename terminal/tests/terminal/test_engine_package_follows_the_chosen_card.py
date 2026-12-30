@@ -55,8 +55,15 @@ class InstallStep(unittest.TestCase):
         self.assertEqual(seen["environ"].get("HIP_VISIBLE_DEVICES"), "0")
 
     def test_no_gpu_choice_leaves_the_whole_pc_to_decide(self):
-        seen = self.run_fetch(gpu=None)
-        self.assertIsNone(seen["hardware"])
+        with mock.patch.dict("os.environ") as environ:
+            environ.pop("HIP_VISIBLE_DEVICES", None)
+            seen = self.run_fetch(gpu=None)
+        self.assertNotIn("HIP_VISIBLE_DEVICES", seen["environ"])
+        self.assertEqual(seen["hardware"]["gfx"], ["gfx1100", "gfx1031"])
+        with mock.patch.dict("os.environ", {"HIP_VISIBLE_DEVICES": "1"}):
+            inherited = self.run_fetch(gpu=None)
+        self.assertEqual(inherited["environ"]["HIP_VISIBLE_DEVICES"], "1")
+        self.assertEqual(inherited["hardware"]["gfx_main"], "gfx1031")
 
 
 if __name__ == "__main__":

@@ -39,6 +39,7 @@ const TEMP_DIR_MAX_AGE_MS = 2 * 3600_000;
 const IDLE_TTL_MS = 5 * 60 * 1000;
 /** A browser that was just started starts its renderer too. A new Chrome that the system has not checked yet takes far longer than the 20 s of an ordinary command. */
 const FIRST_NAVIGATE_TIMEOUT_MS = 75_000;
+class BrowserStartupTimeout extends Error {}
 
 /** The DevTools address from the file in the browser's profile folder (line 1 the port, line 2 the path), or null while it is not there. */
 export function readDevToolsPortFile(profileDir) {
@@ -378,7 +379,7 @@ export function createVisualBrowserManager({
     const browserWsUrl = await new Promise((resolvePromise, rejectPromise) => {
       let stderr = '', settled = false;
       const finish = (fn, value) => { if (settled) return; settled = true; clearTimeout(timer); clearInterval(poll); proc.stderr.off('data', onData); fn(value); };
-      const timer = setTimeout(() => finish(rejectPromise, new Error(`${found.name} did not open its DevTools port in time.`)), 15_000);
+      const timer = setTimeout(() => finish(rejectPromise, new BrowserStartupTimeout(`${found.name} did not open its DevTools port in time.`)), 15_000);
       const onData = chunk => {
         stderr += chunk.toString('utf8');
         const m = stderr.match(/DevTools listening on (ws:\/\/127\.0\.0\.1:\d+\/[^\r\n]+)/i);
@@ -473,6 +474,37 @@ export function createVisualBrowserManager({
     sess.frame = null;
   }
 
+  function disposeBrowserProcess(sess) {
+    if (sess.proc) {
+      const pid = sess.proc.pid;
+      try { sess.proc.kill(); } catch {}
+      if (process.platform === 'win32' && Number.isInteger(pid) && pid > 0 && sess.proc.exitCode === null) {
+        let alive = true;
+        try { process.kill(pid, 0); } catch { alive = false; }
+        if (alive) try { spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 5000 }); } catch {}
+      }
+    }
+    if (sess.profileDir) {
+      const folder = sess.profileDir;
+      for (const ms of [800, 3000]) setTimeout(() => { try { rmSync(folder, { recursive: true, force: true }); } catch {} }, ms).unref();
+    }
+    sess.proc = null;
+    sess.profileDir = null;
+  }
+
+  async function startSession(sess) {
+    try {
+      return await spawnCdpSession(sess);
+    } catch (error) {
+      // A cold Windows browser can create its profile without ever publishing a
+      // DevTools endpoint. Retry only about:blank, before any navigation or tool.
+      if (!(error instanceof BrowserStartupTimeout) || process.platform !== 'win32' ||
+          sessions.get(sess.sessionId) !== sess || sess.proc?.exitCode !== null) throw error;
+      disposeBrowserProcess(sess);
+      return spawnCdpSession(sess);
+    }
+  }
+
   async function ensureSession(sessionId) {
     const id = String(sessionId || 'default');
     let sess = sessions.get(id);
@@ -505,7 +537,12 @@ export function createVisualBrowserManager({
     touchIdle(sess);
     if (!sess.cdp || sess.cdp.closed) {
       if (!sess.starting) {
-        sess.starting = spawnCdpSession(sess).finally(() => { sess.starting = null; });
+        sess.starting = startSession(sess).catch(async error => {
+          // Keep the process and profile reachable until teardown. An overlapping
+          // close may have already replaced this session with a new one.
+          if (sessions.get(id) === sess) await closeSession(id);
+          throw error;
+        }).finally(() => { sess.starting = null; });
       }
       await sess.starting;
     } else if (sess.navigated) {
@@ -769,19 +806,7 @@ export function createVisualBrowserManager({
       try { await sess.cdp.send('Browser.close', {}, 400); } catch {}
     }
     sess.cdp?.close();
-    if (sess.proc) {
-      const pid = sess.proc.pid;
-      try { sess.proc.kill(); } catch {}
-      if (process.platform === 'win32' && Number.isInteger(pid) && pid > 0 && sess.proc.exitCode === null) {
-        let alive = true;
-        try { process.kill(pid, 0); } catch { alive = false; }
-        if (alive) try { spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 5000 }); } catch {}
-      }
-    }
-    if (sess.profileDir) {
-      const folder = sess.profileDir;
-      for (const ms of [800, 3000]) setTimeout(() => { try { rmSync(folder, { recursive: true, force: true }); } catch {} }, ms).unref();
-    }
+    disposeBrowserProcess(sess);
     emit(sess, false);
   }
 

@@ -27,7 +27,8 @@ async function load(contents) {
 }
 
 globalThis.window ??= globalThis;
-globalThis.navigator ??= { language: 'en' };
+// The fixture checks the English receipt, even on a host with navigator.languages.
+Object.defineProperty(globalThis, 'navigator', { configurable: true, writable: true, value: { language: 'en', languages: ['en'] } });
 globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 const P = await load("export * from './src/lib/plan'; export * from './src/lib/goal';");
 

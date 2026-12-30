@@ -374,7 +374,7 @@ class S5SaveListsWhatIsFetched(Base):
                 mock.patch.object(drafting, "tuned_variant", return_value="bf16sel"):
             r = Runner(S.LaunchSettings(family="qwen", model="Q2_0", context=32768, vision="gpu"), catalog=catalog(HW_12))
             kinds = [p["kind"] for p in r.download_plan()["parts"]]
-        self.assertIn("dflash2", kinds)
+        self.assertEqual(kinds.count("dflash2"), 1)
         self.assertNotIn("mmproj", kinds)
         self.assertNotIn("mtp", kinds)
 
@@ -471,7 +471,10 @@ class S7OneTerm(unittest.TestCase):
                     mock.patch.object(drafting, "needs_pack", return_value=True), mock.patch.object(drafting, "tuned_applies", return_value=False), \
                     mock.patch.object(drafting_fetch, "ensure_for", side_effect=RuntimeError("boom")):
                 r.ensure_drafter(Path("cfg.json"))
-        self.assertTrue(any("draft layer instead" in n for n in r.notices), r.notices)
+                self.assertTrue(any("draft layer instead" in n for n in r.notices), r.notices)
+                want["mtp_here"] = False
+                r.ensure_drafter(Path("cfg.json"))
+        self.assertIn("starts without a drafter", r.notices[-1])
         self.assertFalse(any("MTP" in n for n in r.notices), r.notices)
 
 

@@ -57,7 +57,7 @@ class RecipeTests(unittest.TestCase):
                    "params": {"job_id": job_id}}
         process = subprocess.run([sys.executable, "-m", "strata_control.management"],
                                  input=json.dumps(request), text=True, capture_output=True,
-                                 cwd=Path(__file__).resolve().parents[2], timeout=10, check=True)
+                                 cwd=Path(__file__).resolve().parents[1], timeout=10, check=True)
         response = json.loads(process.stdout)
         self.assertTrue(response["ok"])
         self.assertEqual(response["job"]["job_id"], job_id)

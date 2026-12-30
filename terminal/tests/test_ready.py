@@ -31,7 +31,7 @@ class ReadyFileTests(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "Windows console stop needs a platform-specific integration runner")
     def test_mock_server_publishes_bound_port_and_cleans_on_sigterm(self):
-        root = Path(__file__).resolve().parents[2]
+        root = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "ready.json"
             env = os.environ.copy()

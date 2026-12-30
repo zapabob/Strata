@@ -621,7 +621,12 @@ class ModelScreen(Base):
                 sel = i
         m.columns = cols
         m.show_header = True
-        m.window = max(4, (self.size.height or 30) - 12)
+        # Keep the compact layout at 80x24. On taller displays a second reason
+        # (e.g. Muse plus an unknown feed entry) must not disappear below row 4.
+        height = self.size.height or self.app.size.height
+        extra = min(4, 2 * max(0, len(self.unavailable_lines()) - 1)) if height >= 30 else 0
+        self.query_one("#explain", Static).styles.max_height = 4 + extra
+        m.window = max(4, height - 12 - extra)
         m.set_items(items, sel if (initial or not m.items) else None)
 
     def on_resize(self, _e) -> None:

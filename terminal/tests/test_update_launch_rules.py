@@ -15,14 +15,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from strata_cli.launch import settings as S  # noqa: E402
 from strata_cli.launch.runner import Runner  # noqa: E402
 from strata_control import dsv41_engine, engine_component as ec, engine_update, updater  # noqa: E402
 from tests.test_dsv41_engine import Dsv41Engine  # noqa: E402
 from tests.terminal.test_launch_engine_first import FakeProc, qwen_catalog, update_events  # noqa: E402
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 OLD = {"usable": True, "engine": {"version": "0.1.45", "backend": "cuda"}, "notice": None}
 NEW = {"usable": True, "engine": {"version": "0.1.50", "backend": "cuda"}, "notice": None}
 NONE = {"usable": False, "engine": None, "notice": "No engine for this PC was found"}

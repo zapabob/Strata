@@ -76,27 +76,39 @@ test('date, time, colour, range and number fields take their value, or the step 
   assert.match(await call('browser_type', { ref: at('time'), text: '09:15', submit: true }) + await call('browser_snapshot'), /time=09:15 SENT/, 'Enter still sends the form');
 });
 
-test('the real host and a page in its browser: the page reads no saved keys and no blocked folder, and gets no rights of the app', { skip, timeout: 150_000 }, async t => {
+test('the real host and a page in its browser: the page reads no saved keys and no blocked folder, and gets no rights of the app', { skip: skip || (!process.env.STRATA_HARNESS_DIR && 'requires the staged Harness'), timeout: 150_000 }, t => browserHost(t, true));
+test('a real host without the Harness keeps browser tools closed even after opt-in', { skip, timeout: 150_000 }, t => browserHost(t, false));
+
+async function browserHost(t, withHarness) {
   const home = mkdtempSync(join(tmpdir(), 'strata-vb-host-')), KEY = 'sk-page-test-0123456789', VB = [['browser_open', { url: 'index.html' }], ['browser_snapshot', {}]], results = [];
   mkdirSync(join(home, 'dist')); writeFileSync(join(home, 'dist/index.html'), '<!doctype html><html><head></head><body></body></html>');
   mkdirSync(join(home, 'private')); writeFileSync(join(home, 'private/notes.txt'), KEY); writeFileSync(join(home, 'plain.txt'), 'plain words');
   const model = createServer(async (q, r) => {
     let raw = ''; for await (const c of q) raw += c;
     if (q.method === 'GET') { r.writeHead(200, { 'content-type': 'application/json' }); return r.end('{"object":"list","data":[{"id":"m1","object":"model"}]}'); }
-    const done = JSON.parse(raw).messages.filter(m => m.role === 'tool'), next = VB[done.length]; if (!next && done.length) results.push(...done.map(m => m.content));
+    const { messages, tools = [] } = JSON.parse(raw);
+    const done = messages.filter(m => m.role === 'tool'), next = VB[done.length];
+    if (!next && done.length) results.push(...done.map(m => m.content));
+    const visual = tools.map(t => t.function?.name).filter(n => n?.includes('visual') && n.includes('browser'));
+    const name = next && visual.find(n => n.endsWith(next[0]));
     r.writeHead(200, { 'content-type': 'text/event-stream' });
-    const delta = next ? { tool_calls: [{ index: 0, id: 'c' + done.length, type: 'function', function: { name: next[0], arguments: JSON.stringify(next[1]) } }] } : { content: 'Done.' };
-    r.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: next ? 'tool_calls' : 'stop' }] })}\n\ndata: [DONE]\n\n`);
+    const delta = next && name ? { tool_calls: [{ index: 0, id: 'c' + done.length, type: 'function', function: { name, arguments: JSON.stringify(next[1]) } }] } : { content: 'Done.' };
+    r.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: next && name ? 'tool_calls' : 'stop' }] })}\n\ndata: [DONE]\n\n`);
   }), modelPort = await listen(model);
   const ports = createServer(), port = await listen(ports); await shut(ports);
-  // No Harness here: the direct chat uses the same browser manager, and no gate stands before it.
-  const env = { ...process.env, STRATA_HOME: home, STRATA_WORKSPACE: home, STRATA_MODELS_DIR: join(home, 'models'), STRATA_PORT: String(port), STRATA_BIND: '127.0.0.1', STRATA_SHARE_PORT: '0', STRATA_TUNNEL_PORT: '0', STRATA_DIST: join(home, 'dist'), STRATA_REAL_ENGINE: '0', STRATA_HARNESS_DIR: join(home, 'no-harness'), HOME: home, USERPROFILE: home };
+  // Only an opted-in browser with a staged Harness publishes the visual tools.
+  const env = { ...process.env, STRATA_HOME: home, STRATA_WORKSPACE: home, STRATA_MODELS_DIR: join(home, 'models'), STRATA_PORT: String(port), STRATA_BIND: '127.0.0.1', STRATA_SHARE_PORT: '0', STRATA_TUNNEL_PORT: '0', STRATA_DIST: join(home, 'dist'), STRATA_REAL_ENGINE: '0', STRATA_BROWSER_HEADLESS: '1', HOME: home, USERPROFILE: home };
+  if (!withHarness) env.STRATA_HARNESS_DIR = join(home, 'no-harness');
   const host = spawn(process.execPath, ['server/index.mjs'], { cwd: fileURLToPath(new URL('..', import.meta.url)), stdio: 'ignore', windowsHide: true, env }), base = `http://127.0.0.1:${port}`;
   t.after(async () => { try { await fetch(`${base}/api/visual-browser/close`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); } catch { /* the host is gone */ } await stopHost(host); await shut(model); await removeFolder(home); });
   let up = false; for (let i = 0; i < 300 && !up; i++) { try { up = (await fetch(`${base}/api/health`)).ok; } catch { await new Promise(r => setTimeout(r, 200)); } } assert.ok(up, 'the host started');
   const send = async (path, body, method = 'POST') => (await fetch(base + path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).text();
   const saved = JSON.parse(await send('/api/model-providers', { kind: 'custom', name: 'S', baseUrl: `http://127.0.0.1:${modelPort}/v1`, protocol: 'openai-chat', apiKey: KEY, models: [{ id: 'm1', name: 'M', contextMax: 64000 }] }));
-  await send('/api/agent/tools', { blockedFolders: { add: join(home, 'private') } }, 'PUT');
+  const before = JSON.parse(await send('/api/agent/tools', undefined, 'GET'));
+  assert.equal(before.browser.enabled, false);
+  const settings = JSON.parse(await send('/api/agent/tools', { browser: { enabled: true }, blockedFolders: { add: join(home, 'private') } }, 'PUT'));
+  assert.equal(settings.browser.enabled, true);
+  assert.equal(settings.browser.found, withHarness);
   const find = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? (e.name.startsWith('strata-vbrowser') ? [] : find(join(dir, e.name))) : e.name === 'model-providers.json' ? [join(dir, e.name)] : []);
   const keys = relative(home, find(home)[0]).replaceAll('\\', '/'); assert.match(readFileSync(join(home, keys), 'utf8'), new RegExp(KEY), 'the key is in this file');
   // A page of the project, and one that the assistant hands over as text, try to use the app: its secret, its chats, a change.
@@ -105,7 +117,14 @@ test('the real host and a page in its browser: the page reads no saved keys and 
   VB.push(['browser_open', { html: `<!doctype html><title>T</title><h1>Text</h1><p id=o></p><script>${rights}app().then(x=>o.textContent=x)</script>` }], ['browser_snapshot', {}]);
   writeFileSync(join(home, 'index.html'), `<!doctype html><title>P</title><h1>Page</h1><p id=o></p><script>${rights}(async()=>{for(const u of ['plain.txt','private/notes.txt','${keys}']){const r=await fetch('/'+u),x=await r.text();o.textContent+=u+' '+r.status+(x.includes('${KEY}')?' KEY READ':'')+'; '}o.textContent+=await app()})()</script>`);
   const chat = await send('/api/chat/stream', { sessionId: 'p1', requestId: 'r1', message: 'Open the page in the browser', remoteModel: { connectionId: saved.connections[0].id, modelId: 'm1' }, workspaceId: null, history: [], mode: 'bypass' });
+  if (!withHarness) {
+    assert.match(chat, /agent-unavailable/);
+    assert.deepEqual(results, []);
+    const state = JSON.parse(await send('/api/visual-browser/state?sessionId=p1', undefined, 'GET'));
+    assert.ok(!state.state?.active);
+    return;
+  }
   const pages = [results[1] ?? chat, results[3] ?? chat];
   assert.match(pages[0], /storage works, app closed, chat\/active closed, chat\/mode closed/, 'a file of the project'); assert.match(pages[1], /app closed, chat\/active closed, chat\/mode closed/, 'a page handed over as text');
   assert.match(pages[0], new RegExp(`plain\\.txt 200; private/notes\\.txt 404; ${keys.replaceAll('.', '\\.')} 404;`));
-});
+}

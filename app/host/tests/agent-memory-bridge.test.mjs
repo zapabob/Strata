@@ -88,9 +88,10 @@ test('real upstream public recall API leaves stored usage unchanged and excludes
   const dataDir=mkdtempSync(join(tmpdir(),'strata-agent-bridge-'));
   const store=createCognitiveMemoryStore({dataDir});
   t.after(()=>{store.close();rmSync(dataDir,{recursive:true,force:true});});
-  store.remember({title:'Synthetic rule',content:'Use synthetic naming convention',scope:'workspace',workspacePath:workspace});
-  store.remember({title:'Synthetic other',content:'Use synthetic other convention',scope:'workspace',workspacePath:other});
-  store.remember({title:'Synthetic global',content:'Use synthetic global convention',scope:'global'});
+  assert.throws(() => store.remember({title:'Unreviewed',content:'Never save this',scope:'workspace',workspacePath:workspace}), /approve/);
+  store.remember({source:'user',title:'Synthetic rule',content:'Use synthetic naming convention',scope:'workspace',workspacePath:workspace});
+  store.remember({source:'user',title:'Synthetic other',content:'Use synthetic other convention',scope:'workspace',workspacePath:other});
+  store.remember({source:'user',title:'Synthetic global',content:'Use synthetic global convention',scope:'global'});
   const f=fixture({recall:args=>store.recall(args)});
   const before=store.list({workspacePath:workspace});
   const result=await f.bridge.recallForTurn({...f.args,messages:[{role:'user',content:'synthetic naming convention'}]});

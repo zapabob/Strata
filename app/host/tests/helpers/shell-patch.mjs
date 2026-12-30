@@ -1,7 +1,8 @@
 // The staged Harness's PowerShell executor, shipped and patched, for the tests harness-shell-*.test.mjs. Its own argv() builds the command line
 // here; Windows PowerShell 5.1 runs it. The fixture is the exact MIT-licensed @deepseek-ai/dsh-pwsh-local 0.2.1-alpha.3 lib/index.js.
 import { spawnSync } from 'node:child_process';
-import { closeSync, existsSync, lstatSync, mkdtempSync, openSync, readFileSync, readSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, mkdtempSync, openSync, readFileSync, readSync, realpathSync, writeFileSync } from 'node:fs';
+import { removeFolder } from './stop-host.mjs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { patchedShellSource } from '../../../desktop/scripts/harness-shell-command.mjs';
@@ -24,7 +25,7 @@ export const argv = (Class, command, workdir = tmpdir(), pwshPath = POWERSHELL, 
 
 export function shell(t, Class) {
   const top = mkdtempSync(join(realpathSync.native(tmpdir()), 'strata-shell-command-'));   // PowerShell says the long name, tmpdir() may give ADMINI~1
-  t.after(() => rmSync(top, { recursive: true, force: true, maxRetries: 3 }));
+  t.after(() => removeFolder(top));
   const put = (name, text) => writeFileSync(join(top, name), text);
   put('seven.cjs', "console.log('out');process.exitCode=7;"); put('warn.cjs', "console.log('built');console.error('a warning');"); put('many.cjs', "for(let i=0;i<20000;i++)console.log('row '+i);");
   put('manyred.cjs', "for(let i=0;i<20000;i++)console.log('row '+i);process.exitCode=1;");

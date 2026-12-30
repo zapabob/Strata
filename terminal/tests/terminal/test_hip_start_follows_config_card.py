@@ -35,7 +35,9 @@ class StartFollowsTheConfigCard(unittest.TestCase):
     def pick(self, cuda_devices=None, env=None, found=(RX7900, RX6000)):
         clean = {k: v for k, v in os.environ.items() if k not in ("HIP_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES")}
         clean.update(env or {})
-        with mock.patch.dict(os.environ, clean, clear=True), \
+        # Each scan represents a different installation at the same path on a mock filesystem.
+        with mock.patch.object(ec, "_RESOLVE_CACHE", {}), \
+                mock.patch.dict(os.environ, clean, clear=True), \
                 mock.patch.object(ec, "scan", return_value=(list(found), [])), \
                 mock.patch.object(ec, "detect_backend", return_value=("hip", "test")), \
                 mock.patch.object(ec, "hip_archs_present", return_value=["gfx1100", "gfx1031"]), \

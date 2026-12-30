@@ -165,6 +165,8 @@ class TestUpdaterSkipsShapeEngine6589(unittest.TestCase):
                  mock.patch.object(profiles, "list_profiles", return_value=[{"source_config": str(hy4_cfg)}]), \
                  mock.patch.object(retired, "config_file_reason", return_value=None):
                 picked = updater.discover_run_config()
+                self.assertEqual(updater.discover_run_config(component_id="strata-hy4"), hy4_cfg)
+                self.assertIsNone(updater.discover_run_config(component_id="strata-inkling"))
             self.assertEqual(picked, qwen_cfg)
 
 

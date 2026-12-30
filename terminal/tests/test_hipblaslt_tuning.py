@@ -17,7 +17,7 @@ from unittest import mock
 
 from strata_control import hipblaslt_tuning as ht
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 TABLES = ROOT / "tools" / "hip"
 sys.path.insert(0, str(ROOT.parent / "tools" / "packaging"))
 import package_engine  # noqa: E402

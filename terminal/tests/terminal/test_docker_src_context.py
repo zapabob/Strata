@@ -88,10 +88,14 @@ class SourceBuildContext(unittest.TestCase):
 
     @unittest.skipIf(GIT is None or not (REPO / ".git").exists(), "needs a git checkout")
     def test_no_tracked_file_the_dockerfile_uses_is_cut_out(self):
-        """Everything git tracks under engine/, terminal/ (except its tests and data) and tools/ is part of some build stage; none may be dropped."""
-        cut = [p for p in tracked() if p.split("/")[0] in ("engine", "tools") and excluded(p, self.rules)]
-        cut += [p for p in tracked() if p.startswith("terminal/") and not p.startswith(("terminal/tests/", "terminal/data/", "terminal/bench/"))
-                and excluded(p, self.rules)]
+        """Keep every tracked source. Exclude the fork's legacy Windows binaries from the Linux source image."""
+        windows_build = {"terminal/engine/BUILD.json", "terminal/engine/strata-inkling.exe", "terminal/engine/strata-vision.exe"}
+        for path in windows_build:
+            self.assertTrue(excluded(path, self.rules), path)
+        files = tracked()
+        cut = [p for p in files if p.split("/")[0] in ("engine", "tools") and excluded(p, self.rules)]
+        cut += [p for p in files if p.startswith("terminal/") and not p.startswith(("terminal/tests/", "terminal/data/", "terminal/bench/"))
+                and p not in windows_build and excluded(p, self.rules)]
         self.assertEqual(cut, [], f"tracked files the ignore list drops: {cut[:10]}")
 
     def test_every_documented_source_build_names_the_dockerfile(self):

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { btwRequest } from '../server/chat-btw.mjs';
-import { researchPrompt, researchEvidence, researchWritePrompt } from '../server/agent/plan.mjs';
+import { researchPrompt, researchEvidence, openedResearchSources, researchWritePrompt } from '../server/agent/plan.mjs';
 
 test('side question accepts only bounded user/assistant text and ignores state/tool instructions', () => {
   const history = [{role:'system',content:'must not pass'}, {role:'user',content:'context'}, {role:'assistant',content:'answer'}, {role:'tool',content:'not context'}];
@@ -31,4 +31,17 @@ test('deep research counts distinct successful searches and page URLs, not retri
   assert.match(researchWritePrompt('topic',researchEvidence([])),/DID NOT pass/);
   assert.match(researchWritePrompt('topic',evidence),/do not prove/);
   assert.doesNotMatch(researchPrompt('topic'),/Deep research/);
+});
+
+test('live deep research accepts only validated HTTP pages and counts aliases once', () => {
+  const cards = ['one','two','three'].map(query => ({name:'web_search', state:'done', args:{query}}));
+  cards.push({name:'web_fetch', state:'done', args:{url:'https://a.example/unread'}});
+  assert.deepEqual(researchEvidence(cards, []).urls, []);
+  const pages = [['https://a.example/redirect', 'https://b.example/page'],
+    ['https://b.example/page#fragment'], ['file:///private'], ['https://user@example.net/']];
+  const evidence = researchEvidence(cards, pages);
+  assert.deepEqual(evidence, {queries:['one','two','three'], urls:['https://b.example/page'], complete:false});
+  const source = {n:2, url:'https://b.example/page#anchor', title:'Read'};
+  assert.deepEqual(openedResearchSources([{n:1,url:'https://a.example/unread'}, source], evidence), [source]);
+  assert.equal(researchEvidence(cards, [...pages, ...['c','d','e'].map(n => ['https://example.net/' + n])]).complete, true);
 });

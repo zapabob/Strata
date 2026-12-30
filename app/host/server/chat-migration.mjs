@@ -2,7 +2,7 @@
  * the source is authoritative. An interrupted copy is never merged into it. */
 import { isUtf8 } from 'node:buffer';
 import { DatabaseSync } from 'node:sqlite';
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmdirSync, rmSync, statfsSync, unlinkSync } from 'node:fs';
+import { closeSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, readSync, renameSync, rmdirSync, rmSync, statfsSync, unlinkSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { ChatStoreError, createChatStore, mergeMessageDelta, realIo, syncDirectory, validChatId } from './chat-store.mjs';
 import { createSqlChats, digest, readEnvelope, schema, transaction } from './chat-sql.mjs';
@@ -80,16 +80,63 @@ export function openDatabase(path, fresh = false) {
 /** Row after row by its number, because one damaged page ends every longer read. Such a page takes the numbers of its rows with it. */
 function copyRows(from, to, table) {
   let read, insert;
-  try { read = from.prepare(`SELECT rowid AS n,* FROM ${table} NOT INDEXED WHERE rowid>? ORDER BY rowid LIMIT 1`); } catch { return; }
+  try { read = from.prepare(`SELECT rowid AS n,* FROM ${table} NOT INDEXED WHERE rowid>? ORDER BY rowid LIMIT 1`); } catch (e) { if (isDamaged(e)) return; throw e; }
   for (let at = 0, failed = 0; failed < 100_000;) {
     let found;
-    try { found = read.get(at); } catch { at++; failed++; continue; }
+    try { found = read.get(at); } catch (e) { if (!isDamaged(e)) throw e; at++; failed++; continue; }
     if (!found) return;
     const { n, ...row } = found, values = Object.values(row);
     (insert ??= to.prepare(`INSERT OR IGNORE INTO ${table} VALUES(${values.map(() => '?')})`)).run(...values);
     at = Math.max(at + 1, n); failed = 0;
   }
 }
+// SQLite rejects even intact rows if the header names pages past EOF. Work
+// only on a private, disposable snapshot. Keep defensive mode and the original
+// bytes intact, and never detach committed pages in a live WAL.
+function readSurvivors(paths, old, visit) {
+  const source = paths.database, size = file(source).size;
+  const header = Buffer.alloc(100), fd = openSync(source, 'r');
+  try {
+    if (readSync(fd, header, 0, header.length, 0) !== header.length ||
+        header.toString('latin1', 0, 16) !== 'SQLite format 3\0') {
+      throw Object.assign(new Error('No intact library header.'), { errcode: 11 });
+    }
+  } finally { closeSync(fd); }
+  const page = header.readUInt16BE(16) === 1 ? 65536 : header.readUInt16BE(16);
+  if (page < 512 || (page & (page - 1)) || size < page) throw unsafe();
+  if (header.readUInt32BE(68) !== 1398035009 || header.readUInt32BE(60) !== 1) {
+    throw new ChatStoreError('This library requires a different version of Strata.', 409, 'newer-format');
+  }
+  const available = Math.floor(size / page);
+  if (header.readUInt32BE(28) <= available) {
+    old.exec('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON;');
+    return visit(old);
+  }
+  if (existsSync(source + '-wal') && file(source + '-wal').size) {
+    throw Object.assign(new Error('A truncated library has a pending log.'), { errcode: 11 });
+  }
+  ensureSpace(paths.home, size * 2);
+  const scratch = mkdtempSync(join(paths.home, '.salvage-')), snapshot = join(scratch, 'copy.sqlite');
+  try {
+    copyFileSync(source, snapshot, constants.COPYFILE_EXCL);
+    if (file(snapshot).size !== size) throw unsafe();
+    const out = openSync(snapshot, 'r+');
+    try {
+      const count = Buffer.alloc(4);
+      count.writeUInt32BE(available);
+      if (writeSync(out, count, 0, 4, 28) !== 4) throw unsafe();
+    } finally { closeSync(out); }
+    const reader = new DatabaseSync(snapshot, { readOnly: true });
+    try {
+      reader.exec('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON;');
+      return visit(reader);
+    } finally { reader.close(); }
+  } finally {
+    for (const suffix of ['', '-wal', '-shm']) rmSync(snapshot + suffix, { force: true });
+    rmdirSync(scratch);
+  }
+}
+
 const mendedOf = paths => paths.database + '.new';
 /** The new library takes the name. The log of the damaged one must not be played into it. */
 function takeMended(paths) {
@@ -107,9 +154,10 @@ export function mendLibrary(paths, old = new DatabaseSync(paths.database)) {
     ensureSpace(paths.home, file(paths.database).size);
     rmSync(mendedOf(paths), { force: true });
     db = openDatabase(mendedOf(paths), true);
-    old.exec('PRAGMA writable_schema=ON');   // else a file that was cut off is refused as a whole
     transaction(db, () => {
-      for (const table of ['chats', 'messages', 'filters', 'versions', 'deleted']) copyRows(old, db, table);
+      readSurvivors(paths, old, reader => {
+        for (const table of ['chats', 'messages', 'filters', 'versions', 'deleted']) copyRows(reader, db, table);
+      });
       const chats = createSqlChats(db);
       for (const { id } of db.prepare('SELECT id FROM chats UNION SELECT id FROM messages').all()) {
         try { if (readEnvelope(db, id)) continue; } catch { /* a part of it is gone */ }
@@ -124,6 +172,7 @@ export function mendLibrary(paths, old = new DatabaseSync(paths.database)) {
       db.exec('DELETE FROM filters WHERE id NOT IN (SELECT id FROM chats)');
       if (!db.prepare('SELECT 1 FROM chats LIMIT 1').get()) throw Object.assign(new Error('No chat can be read.'), { errcode: 11 });
     });
+    if (db.prepare('PRAGMA quick_check').get().quick_check !== 'ok') throw unsafe();
   } catch (e) { db?.close(); rmSync(mendedOf(paths), { force: true }); throw e; } finally { old.close(); }
   db.close();
   setAside(paths.database, undefined, undefined, undefined, 'part');

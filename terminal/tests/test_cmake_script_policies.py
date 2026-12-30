@@ -7,7 +7,7 @@ import re
 import unittest
 from pathlib import Path
 
-CMAKE = Path(__file__).resolve().parents[2].parent / "engine" / "cmake"
+CMAKE = Path(__file__).resolve().parents[1].parent / "engine" / "cmake"
 
 
 class ScriptPolicies(unittest.TestCase):

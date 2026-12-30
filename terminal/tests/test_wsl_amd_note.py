@@ -55,7 +55,7 @@ class WslAmdNote(unittest.TestCase):
         self.assertEqual(events, [])
 
     def test_setup_warns_in_the_hip_branch_and_does_not_fail_on_its_own(self):
-        text = (Path(__file__).resolve().parents[2] / "setup.py").read_text(encoding="utf-8")
+        text = (Path(__file__).resolve().parents[1] / "setup.py").read_text(encoding="utf-8")
         i = text.index("wsl_amd_note(\"hip\", wsl=is_wsl())")
         self.assertIn("warn(wsl_note)", text[i:i + 200])
         self.assertLess(i, text.index("no AMD GPU Strata can use"))

@@ -19,7 +19,7 @@ from unittest import mock
 import setup
 from strata_control import acquisition, pictures
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 BODY = b"mmproj-bytes-" * 5000
 TINY = pictures.Projector("mmproj-Tiny.gguf", len(BODY), hashlib.sha256(BODY).hexdigest(), "owner/repo", "rev1")
 NAME = TINY.name

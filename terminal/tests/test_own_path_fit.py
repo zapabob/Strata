@@ -10,7 +10,7 @@ from pathlib import Path
 import setup
 from strata_control import own_path_fit as F
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 ENGINE = ROOT.parent / "engine" / "src" / "qwen35" / "q36_engine.cu"
 Q4 = F.inputs("qwen3.6-35b-a3b", "UD-Q4_K_XL")
 Q6 = F.inputs("qwen3.6-35b-a3b", "UD-Q6_K_XL")
@@ -30,12 +30,14 @@ class PerToken(unittest.TestCase):
         self.assertEqual(len(re.findall(r"ss\.kc\.push_back\(alloc_kv\(true\)\)", src)), 2)
         self.assertEqual(len(re.findall(r"ss\.vc\.push_back\(alloc_kv\(false\)\)", src)), 2)
         self.assertIn("bool kv_k_f16 = false, kv_v_f16 = false", src)
-        for side, flag in (("key", "k"), ("value", "v")):
-            self.assertIn(f"{side}_layout = strata::qwen35::make_kv_layout(kv_{flag}_f16 ? strata::qwen35::Q36KvType::Fp16 : "
-                          "strata::qwen35::Q36KvType::Fp32, ctx, g.n_head_kv, g.head_dim)", src)
+        self.assertIn("if (kv_mode == KV_INT8) return Q36KvType::Int8PerCell;", src)
+        self.assertIn("if (kv_mode == KV_Q4) return Q36KvType::RotatedQ4;", src)
+        self.assertIn("return (key ? kv_k_f16 : kv_v_f16) ? Q36KvType::Fp16 : Q36KvType::Fp32;", src)
+        for side, key in (("key", "true"), ("value", "false")):
+            self.assertIn(f"{side}_layout = strata::qwen35::make_kv_layout(kv_type({key}), ctx, g.n_head_kv, g.head_dim)", src)
         self.assertIn("const size_t bytes = (key ? key_layout : value_layout).allocation_bytes", src)
         self.assertIn("CK(cudaMalloc(&p, bytes))", src)
-        layout = (ROOT / "include" / "strata" / "qwen35" / "kv_layout.hpp").read_text(encoding="utf-8")
+        layout = (ROOT.parent / "engine" / "include" / "strata" / "qwen35" / "kv_layout.hpp").read_text(encoding="utf-8")
         self.assertIn("l.row_stride = kv_checked_mul(dim, type == Q36KvType::Fp32 ? 4 : 2)", layout)
         self.assertIn("l.head_stride = kv_checked_mul(context, l.row_stride)", layout)
         self.assertIn("l.payload_bytes = l.allocation_bytes = kv_checked_mul(heads, l.head_stride)", layout)

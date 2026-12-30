@@ -559,7 +559,7 @@ class AdoptRules(unittest.TestCase):
         from strata_cli.launch import adopt
         with Home() as h:
             d, m = self.files(h.base)
-            src = Path(__file__).resolve().parents[2]
+            src = Path(__file__).resolve().parents[1]
             cfg, problems = adopt.plan(family="qwen", model="IQ3_XXS", model_dir=m, data_dir=d, src=src, context=32768, kv=None,
                                        model_name="qwen3.8-flash-next-iq3_xxs", family_def={}, log=h.base / "x.log", backend="sycl")
             self.assertEqual(problems, [])
@@ -578,7 +578,7 @@ class AdoptRules(unittest.TestCase):
             with Home() as h, mock.patch.object(adopt, "intel_driver", return_value=driver):
                 d, m = self.files(h.base)
                 for ctx, reserve in ((32768, "1024"), (65536, "2048")):
-                    cfg, problems = adopt.plan(family="qwen", model="IQ3_XXS", model_dir=m, data_dir=d, src=Path(__file__).resolve().parents[2],
+                    cfg, problems = adopt.plan(family="qwen", model="IQ3_XXS", model_dir=m, data_dir=d, src=Path(__file__).resolve().parents[1],
                                                context=ctx, kv=None, model_name="x", family_def={}, log=h.base / "x.log", backend="sycl")
                     self.assertEqual(problems, [])
                     a = cfg["args"]
@@ -609,7 +609,7 @@ class AdoptRules(unittest.TestCase):
         from strata_cli.launch import adopt
         with Home() as h:
             d, m = self.files(h.base, pack=False, tokenizer=False)
-            cfg, problems = adopt.plan(family="qwen", model="IQ3_XXS", model_dir=m, data_dir=d, src=Path(__file__).resolve().parents[2], context=8192,
+            cfg, problems = adopt.plan(family="qwen", model="IQ3_XXS", model_dir=m, data_dir=d, src=Path(__file__).resolve().parents[1], context=8192,
                                        kv=None, model_name="x", family_def={}, log=h.base / "x.log", backend=None)
             self.assertIsNone(cfg)
             self.assertTrue(any("prepared pack" in p for p in problems))

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import yaml
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 DOCKER = ROOT.parent / "tools" / "docker"
 SH = shutil.which("sh")
 BASH = shutil.which("bash")      # the full path: on Windows a bare "bash" can start the WSL launcher in System32 instead of Git bash
@@ -61,11 +61,22 @@ class Scripts(unittest.TestCase):
             pt = ast.parse((ROOT.parent / "tools" / "packaging" / "package_terminal.py").read_text(encoding="utf-8"))
             tools: set[str] = set()
             for node in pt.body:
-                if isinstance(node, ast.Assign) and any(getattr(t, "id", "") in ("INSTALLER_TOOLS", "INSTALLER_SCRIPTS") for t in node.targets):
+                if not isinstance(node, ast.Assign):
+                    continue
+                names = {getattr(t, "id", "") for t in node.targets}
+                if names & {"INSTALLER_TOOLS", "INSTALLER_SCRIPTS"}:
+                    tools.update(f"{name}.py" for name in ast.literal_eval(node.value))
+                if "TOOLS_SUBSET" in names:
                     tools.update(ast.literal_eval(node.value))
-            self.assertTrue({"dsv41/pack_gguf", "dsv41/tune"} <= tools)          # the nested ones this assertion exists for
+            self.assertTrue({"dsv41/pack_gguf.py", "dsv41/tune.py", "strata_memory_mcp.py", "hakua_hermes_memory_stack.py"} <= tools)
             for name in sorted(tools):
-                self.assertTrue((ctx / "terminal-src" / "terminal" / "tools" / f"{name}.py").is_file(), f"build.sh did not copy tools/{name}.py into the context")
+                # Resolve from the checkout independently of the staged package.
+                path = next(base / "tools" / name for base in (ROOT, ROOT.parent / "engine", ROOT.parent)
+                            if (base / "tools" / name).is_file())
+                staged = ctx / "terminal-src" / path.relative_to(ROOT.parent)
+                self.assertTrue(staged.is_file(), f"build.sh did not copy {path} into the context")
+                self.assertEqual(staged.read_bytes(), path.read_bytes(), name)
+            self.assertEqual((ctx / "terminal-src" / "CONTROL_VERSION").read_bytes(), (ROOT.parent / "CONTROL_VERSION").read_bytes())
             # the Mac repack scripts the bundle carries (the v0.2.11 image build stopped at "No such file ... metal/tools/metal_repack.py")
             metal: set[str] = set()
             for node in pt.body:
@@ -215,10 +226,10 @@ class Document(unittest.TestCase):
 
     def test_tags_in_the_document_match_the_compose_defaults(self):
         doc = (ROOT.parent / "docs" / "DOCKER.md").read_text(encoding="utf-8")
-        for tag in ("0.2.7-cuda13", "0.2.7-cuda12", "0.2.7-rocm-gfx120x", "0.2.7-rocm-gfx110x", "0.2.7-rocm-gfx1151", "0.2.7-sycl"):
+        for tag in ("0.2.20-cuda13", "0.2.20-cuda12", "0.2.20-rocm-gfx120x", "0.2.20-rocm-gfx110x", "0.2.20-rocm-gfx1151", "0.2.20-sycl"):
             self.assertIn(tag, doc)
-        for name, tag in (("docker-compose.nvidia.yml", "ghcr.io/niko1221/strata:0.2.7-cuda13"), ("docker-compose.amd.yml", "ghcr.io/niko1221/strata:0.2.7-rocm-gfx120x"),
-                          ("docker-compose.intel.yml", "ghcr.io/niko1221/strata:0.2.7-sycl")):
+        for name, tag in (("docker-compose.nvidia.yml", "ghcr.io/niko1221/strata:0.2.20-cuda13"), ("docker-compose.amd.yml", "ghcr.io/niko1221/strata:0.2.20-rocm-gfx120x"),
+                          ("docker-compose.intel.yml", "ghcr.io/niko1221/strata:0.2.20-sycl")):
             self.assertIn(tag, (DOCKER / "compose" / name).read_text(encoding="utf-8"))
 
     def test_the_user_doc_says_images_are_published_from_0_2_1(self):
@@ -249,7 +260,7 @@ class Publishing(unittest.TestCase):
         doc = (ROOT.parent / "docs" / "DOCKER.md").read_text(encoding="utf-8")
         self.assertTrue({"cuda13", "cuda12", "rocm-gfx120x", "rocm-gfx110x", "rocm-gfx1151", "sycl"} <= set(flavors), flavors)
         for flavor in flavors:
-            self.assertIn(f"0.2.7-{flavor}", doc)
+            self.assertIn(f"0.2.20-{flavor}", doc)
 
     def test_build_script_copies_everything_the_terminal_package_needs(self):
         """docker/build.sh lists the Terminal's files by hand; the list must cover package_terminal.py's payload (it once missed docs/TERMINAL_LAUNCH.md)."""

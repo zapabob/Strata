@@ -20,7 +20,7 @@ from strata_cli.client import ClientError, Endpoint, server_url
 from strata_cli.render import render_view
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class ConnectionTests(unittest.TestCase):

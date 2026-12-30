@@ -42,7 +42,7 @@ import { engineKeepsTurnAlive } from './engine-progress.mjs';
 import { TurnGuard, GoalGuard, guardNote, GUARD_NOTES, BACKGROUND_JOB_NOTE, CONTINUATION_PROMPTS, BackgroundJobTracker, endsWithAnnouncementColon, formatTurnGuardLog, cutCall, searchLimited } from './turn-guard.mjs';
 import { ProgressGuard } from './progress-guard.mjs';
 import { requirementOf, StepEvidence } from './plan-brief.mjs';
-import { cutNotice, cutNudge } from './reply-cut.mjs';
+import { cutNotice, cutNudge, GOAL_FILE_GUIDANCE, hasCutFileWrite } from './reply-cut.mjs';
 import { chatRest } from './chat-rest.mjs';
 import { line as keyed, linesOf, says } from './say.mjs';
 import { MarkerStore, MAX_TOOL_FIXES, FIXING_STATUS, correctionText, endNote } from './tool-fix.mjs';
@@ -68,7 +68,7 @@ export const WOKEN_KEPT = 8;
 import { buildAnswer, parseQuestions, skippedAnswer } from './user-questions.mjs';
 import { BASE_TOKENS, COUNT_ABOVE_CHARS, FIT_TEXT, countTokens, decideFit, fill, grouped } from './context-fit.mjs';
 import { countTokens as aboutTokens, cutMiddle } from './context-budget.mjs';
-import { PlanStore, planPrompt, parsePlan, parsePoints, stepIn, stepObjective, stepLine, firstSentence, stepSummary, planAsPrompt, editedSteps, planView, researchPrompt, researchWritePrompt, RESEARCH_NUDGE, parseSources } from './plan.mjs';
+import { PlanStore, planPrompt, parsePlan, parsePoints, stepIn, stepObjective, stepLine, firstSentence, stepSummary, planAsPrompt, editedSteps, planView, researchPrompt, researchWritePrompt, researchEvidence, openedResearchSources, RESEARCH_NUDGE, parseSources } from './plan.mjs';
 
 /** A failure the person can read: `message` is a plain sentence with the next step, `details` the technical text without secrets. */
 export class AgentUnavailable extends Error {
@@ -1434,7 +1434,8 @@ export function createAgentBridge({ dataDir, lifecycle = () => null, componentsD
       const all = [...projector.tools.values(), ...children().flatMap(h => [...h.cp.tools.values()].filter(x => x.calledAt >= projector.startedAt))];
       const shown = all.filter(x => /browser_(?:open|navigate)$/.test(x.card?.name ?? '') && x.card.state === 'done' && /^https?:/.test(x.card.args?.url ?? '') && !/chrome-error:/.test(x.card.result ?? '')).map(x => [x.card.args.url]);
       const pages = [...shown, ...all.filter(x => x.card?.name === 'web_fetch' && x.card.state === 'done').map(x => [x.card.args?.url, /^Fetched (\S+) \(HTTP 2\d\d\)\s+(?!External web[^\n]*\s*$)\S/.exec(String(x.card.result ?? ''))?.[1], x.card.result]).filter(p => p[1] && !/This page shows almost no text without JavaScript/.test(p[2])).map(p => p.slice(0, 2))];
-      return { count: pages.length, has: url => pages.flat().some(p => pageKey(p) === pageKey(url)) };
+      const evidence = deep ? researchEvidence(all, pages) : null;
+      return { count: pages.length, evidence, has: url => pages.flat().some(p => pageKey(p) === pageKey(url)) };
     }
     /** The model server refused or is down: a research run starts no next phase. */
     const brokeOff = () => projector.ended?.kind === 'error' && projector.ended.error?.code !== 'EMPTY_RESPONSE';
@@ -1496,9 +1497,14 @@ export function createAgentBridge({ dataDir, lifecycle = () => null, componentsD
       } catch { /* never blocks the end of a turn */ }
       if (workspacePath) { folderClaims.end(workspacePath, chatId); for (const other of chats.values()) lookLeft(other); }
       groups.end();
-      if (researchTopic && !failure && !turn.stopping && !brokeOff()) { const pages = openedPages(); const sources = parseSources(written.all).map(s => (pages.has(s.url) ? s : { ...s, opened: false })); if (sources.length) extra.push({ type: 'research', topic: researchTopic, sources });
-        const not = sources.filter(s => s.opened === false).map(s => s.url);
-        if (!turn.research.told && (!pages.count || not.length)) extra.push(ownWords([pages.count ? keyed('Listed above but not opened by me: {0}', not.join(', ')) : keyed('I did not open any page for this answer, so nothing in it is confirmed.')])); }
+      if (researchTopic && !failure && !turn.stopping && !brokeOff()) {
+        const pages = openedPages(), listed = parseSources(written.all);
+        const sources = deep ? openedResearchSources(listed, pages.evidence)
+          : listed.map(s => (pages.has(s.url) ? s : { ...s, opened: false }));
+        if (deep || sources.length) extra.push({ type: 'research', topic: researchTopic, sources, ...(deep ? { deep: true, evidence: pages.evidence } : {}) });
+        const not = listed.filter(s => deep ? !sources.includes(s) : !pages.has(s.url)).map(s => s.url);
+        if (!turn.research.told && (!pages.count || not.length)) extra.push(ownWords([pages.count ? keyed('Listed above but not opened by me: {0}', not.join(', ')) : keyed('I did not open any page for this answer, so nothing in it is confirmed.')]));
+      }
       try { extra.push(...settlePlan(failure)); } catch (e) { if (e.unsaved) extra.push({ type: 'delta', own: true, text: `\n\n${e.message}\n`, key: e.message }); else log(`agent · ${chatId}: ${e?.message}`); }   // it must never break the end of a turn
       // A turn the app stopped, or one that ended with no words, ends with one plain message (a plan card carries it itself).
       let noteReason = turn.guard ?? null;
@@ -2461,7 +2467,14 @@ export function createAgentBridge({ dataDir, lifecycle = () => null, componentsD
               turn.lastActivity = Date.now();
               try {
                 const now = await goalRpc(runtime, sessionId, 'get');
-                if (now?.phase === 'active' && now.activation === 'disarmed') { if (cut) await tellNext(cutNudge(cut)); await startGoal(runtime, sessionId, { action: 'resume' }, now); }   // of this revision only: a Pause since then holds
+                if (now?.phase === 'active' && now.activation === 'disarmed') {   // only this revision: a later Pause still holds
+                  if (cut) {
+                    // Scope file guidance to this recovery. The saved objective stays exactly as entered.
+                    const note = hasCutFileWrite(cut) ? `${cutNudge(cut)}\n\n${GOAL_FILE_GUIDANCE}` : cutNudge(cut);
+                    await tellNext(note);
+                  }
+                  await startGoal(runtime, sessionId, { action: 'resume' }, now);
+                }
               } catch (e) { log(`agent · ${chatId}: ${e.message}`); }
               settleIn(700);
             });
@@ -2553,15 +2566,20 @@ export function createAgentBridge({ dataDir, lifecycle = () => null, componentsD
           if (turn.research && !turn.stopping && !brokeOff()) {
             const r = turn.research;
             if (r.waitingStart) { settleIn(300); return; }
-            const opened = openedPages().count;
+            const { count: opened, evidence } = openedPages();
             if (r.limited && r.phase === 'gather' && !opened) {
               r.told = true; projector.ended = { kind: 'completed' };
               emit(ownWords([keyed('Web search is limited right now and no page was opened, so there is no answer to this research yet. Try again in a few minutes, or add a search key in Settings → Tools → Web search.')], { before: '' }));
               finishTurn(null); return;
             }
-            const prompt = r.phase === 'write' ? null : (opened < 2 && !r.nudged && !r.limited) ? RESEARCH_NUDGE : researchWritePrompt(researchTopic) + (r.limited ? '\nSearch is limited now: use only the pages you opened, and say what is missing.' : '');
+            const needsMore = deep ? !evidence.complete : opened < 2;
+            const nudge = deep
+              ? 'Retrieval is incomplete. Check gaps with three distinct successful searches and four distinct page reads in total. If access is limited, report that and stop.'
+              : RESEARCH_NUDGE;
+            const prompt = r.phase === 'write' ? null : needsMore && !r.nudged && !r.limited ? nudge
+              : researchWritePrompt(researchTopic, evidence) + (r.limited ? '\nSearch is limited now: use only the pages you opened, and say what is missing.' : '');
             if (prompt) {
-              if (prompt !== RESEARCH_NUDGE) { r.phase = 'write'; hideDeltas = false; written.all = ''; reporter.set({ phase: 'waiting', code: 'research-writing', text: 'Writing the answer…', args: {} }); } else r.nudged = true;
+              if (prompt !== nudge) { r.phase = 'write'; hideDeltas = false; written.all = ''; reporter.set({ phase: 'waiting', code: 'research-writing', text: 'Writing the answer…', args: {} }); } else r.nudged = true;
               r.waitingStart = true;
               try { if (r.phase === 'write') await restrictResearch('write'); await askNext('research', prompt); }
               catch { r.waitingStart = false; hideDeltas = false; finishTurn(null); return; }
@@ -3028,7 +3046,7 @@ export function createAgentBridge({ dataDir, lifecycle = () => null, componentsD
     const topic = String(options.line ?? '').trim();
     if (!topic) return sayOnce(options, 'Type /research followed by what you want to know, for example: /research how do heat pumps compare with gas boilers. I will search the web, read the pages and answer with sources.');
     if (tools()?.off?.has('search')) return sayOnce(options, 'Research needs web search, which is turned off. Turn it on in Settings, Tools (DuckDuckGo needs no key), then try again.');
-    return runTurn({ ...options, message: researchPrompt(topic), researchTopic: topic });
+    return runTurn({ ...options, message: researchPrompt(topic, options.deep === true), researchTopic: topic });
   }
 
   /** A real child under an isolated parent: no parent inference or chat mutation. */

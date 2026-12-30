@@ -7,8 +7,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PS1 = ROOT / "packaging" / "install.ps1"
-SH = ROOT / "packaging" / "install.sh"
+PS1 = ROOT / "tools" / "packaging" / "install.ps1"
+SH = ROOT / "tools" / "packaging" / "install.sh"
 
 
 class Text(unittest.TestCase):

@@ -46,6 +46,7 @@ class InstalledNeedsFiles(unittest.TestCase):
             weights.parent.mkdir(parents=True)
             weights.write_bytes(b"x")
             write_config(install, "iq3_s", ["--native", str(weights), "--pack", str(h.base / "data" / "packs" / "gone"), "--mtp", str(h.base / "data" / "mtp" / "rt")])
+            self.assertFalse(next(r for r in catalog().rows() if r.id == "iq3_s").installed)
             self.assertFalse(catalog().installed_with_files("iq3_s"), "its prepared pack is gone")
             (h.base / "data" / "packs" / "gone").mkdir(parents=True)
             self.assertTrue(catalog().installed_with_files("iq3_s"), "the draft layer is fetched on its own")

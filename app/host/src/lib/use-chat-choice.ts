@@ -14,7 +14,16 @@ export interface PendingLocalSwitch {
   jobId: string | null;
 }
 
-let pendingSwitch: PendingLocalSwitch | null = null;
+type SwitchTarget = Pick<ReturnType<typeof getState>, 'activeSession' | 'remoteModel'>;
+type LocalLoad = PendingLocalSwitch & { target: SwitchTarget };
+let pendingSwitch: LocalLoad | null = null;
+
+function applyLocalRoute({ activeSession, remoteModel }: SwitchTarget) {
+  const current = getState();
+  if (remoteModel && activeSession === current.activeSession && remoteModel === current.remoteModel) {
+    selectRemoteModel(null);
+  }
+}
 const switchListeners = new Set<() => void>();
 let unsubNative: (() => void) | null = null;
 
@@ -22,7 +31,7 @@ function notifySwitch() {
   switchListeners.forEach(fn => fn());
 }
 
-function setPendingSwitch(next: PendingLocalSwitch | null) {
+function setPendingSwitch(next: LocalLoad | null) {
   pendingSwitch = next;
   notifySwitch();
 }
@@ -39,7 +48,7 @@ function ensureSwitchWatcher() {
     if (readyInst && (!job || job.state === 'done')) {
       const label = active.label;
       setPendingSwitch(null);
-      if (getState().remoteModel) selectRemoteModel(null);
+      applyLocalRoute(active.target);
       if (n.defaultId !== readyInst.id) {
         void nativeAction(`instances/${readyInst.id}/default`).catch(() => {});
       }
@@ -117,10 +126,12 @@ export function useChatChoice(onSelected: () => void) {
       return;
     }
     const label = cleanLabel || chatLocalModelDisplay(saved, n.catalog?.families, n.installed?.models).title || saved.model_name || saved.model;
+    const { activeSession, remoteModel } = getState();
+    const target = { activeSession, remoteModel };
     const existingLoading = n.instances.find(i => i.model === saved.model && i.status === 'loading');
     if (existingLoading) {
       ensureSwitchWatcher();
-      setPendingSwitch({ model: saved.model, label, jobId: n.jobs.find(j => j.kind === 'load' && j.model === saved.model && j.state === 'running')?.id ?? null });
+      setPendingSwitch({ target, model: saved.model, label, jobId: n.jobs.find(j => j.kind === 'load' && j.model === saved.model && j.state === 'running')?.id ?? null });
       onSelected();
       return;
     }
@@ -151,27 +162,27 @@ export function useChatChoice(onSelected: () => void) {
 
     ensureSwitchWatcher();
     setSwitching(saved.model);
-    setPendingSwitch({ model: saved.model, label, jobId: null });
+    setPendingSwitch({ target, model: saved.model, label, jobId: null });
     onSelected();
     try {
       const job = await nativeAction<NativeJob>('operations', request, accepted => {
-        if (accepted?.id) {
-          setPendingSwitch({ model: saved.model, label, jobId: accepted.id });
+        if (accepted?.id && pendingSwitch?.target === target) {
+          setPendingSwitch({ target, model: saved.model, label, jobId: accepted.id });
         }
       });
-      if (job?.id && pendingSwitch?.model === saved.model) {
-        setPendingSwitch({ model: saved.model, label, jobId: job.id });
+      if (job?.id && pendingSwitch?.target === target) {
+        setPendingSwitch({ target, model: saved.model, label, jobId: job.id });
       }
       // If load already finished synchronously during nativeAction, finalize immediately.
       const latest = nativeState();
       const readyNow = latest?.instances.find(i => i.model === saved.model && instanceReady(i));
-      if (readyNow) {
+      if (readyNow && pendingSwitch?.target === target) {
         setPendingSwitch(null);
-        if (getState().remoteModel) selectRemoteModel(null);
+        applyLocalRoute(target);
         pushToast('success', tr('{0} is ready for chat.', [label]));
       }
     } catch (e) {
-      setPendingSwitch(null);
+      if (pendingSwitch?.target === target) setPendingSwitch(null);
       pushToast('error', plainFailureText(e instanceof Error ? e.message : String(e)).message);
     } finally {
       setSwitching('');

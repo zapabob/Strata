@@ -25,7 +25,7 @@ async function loadTs(rel) {
 test('Problem 1: Workspace header uses flex truncation and non-overlapping hover actions', () => {
   const sidebar = read('src/app/Sidebar.tsx');
   assert.match(sidebar, /className="ws__actions"/);
-  assert.match(sidebar, /className="ws__name"[^>]*title=\{w\.name\}/);
+  assert.match(sidebar, /className="ws__name"[^>]*title=\{w\.path \|\| w\.name\}/);
 
   const css = read('src/styles/liquid.css');
   assert.match(css, /\.ws__row \.ws__name\s*\{[^}]*flex:\s*1 1 0;[^}]*min-width:\s*0;[^}]*overflow:\s*hidden;/s);
@@ -220,7 +220,13 @@ test('Problem 3b: Engine stage works without policy_version=1 (no false 501), re
   assert.doesNotMatch(models, /openEngineReview\(true\)/);
 });
 
-test('Problem 4: Polished circular 1/2/3 rank badges and real memory fit (no Fit unknown)', async () => {
+test('Problem 4: Polished circular 1/2/3 rank badges and real memory fit (no Fit unknown)', async (t) => {
+  const savedNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, writable: true, value: { language: 'en', languages: ['en'] } });
+  t.after(() => {
+    if (savedNavigator) Object.defineProperty(globalThis, 'navigator', savedNavigator);
+    else delete globalThis.navigator;
+  });
   const { versionSummaryText } = await loadTs('src/components/VersionPicker.tsx');
   const hw = { vram_gb: 32, ram_gb: 64, shared: false, gpu: { name: 'RTX 5090', vendor: 'nvidia', vram_gb: 32, usable: true } };
   const v = { id: 'qwen4-35b-a3b-compact', sourceFamily: 'qwen4-35b-a3b', model: 'Compact', download_gb: 21.4 };

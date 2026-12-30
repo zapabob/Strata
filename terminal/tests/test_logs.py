@@ -18,7 +18,7 @@ from strata_cli.client import sanitize_telemetry
 from strata_cli.logs import ActivityContinuity, activity_delta
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def sample(instance, last, seqs):

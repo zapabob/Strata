@@ -12,7 +12,7 @@ from strata_cli.launch import settings as S
 from strata_cli.launch.runner import derive_config
 from strata_control import speed_switches as W
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 
 ENV = {      # what each switch writes outside its default
     "deepseek_speedups": {"DS4_DEFAULTS": "026", "DS4_FAST_ATTN": "0", "DS4_ATTN_SLAB": "0", "DS4_COPY_PIN": "0",

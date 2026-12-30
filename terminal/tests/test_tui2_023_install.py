@@ -14,7 +14,7 @@ from pathlib import Path
 from strata_control import feed as feedmod, updater
 from tests.terminal import test_updater
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 INSTALL_PS1 = ROOT.parent / "tools" / "packaging" / "install.ps1"
 POWERSHELL = shutil.which("powershell") if os.name == "nt" else None
 

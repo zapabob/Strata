@@ -386,7 +386,8 @@ class TheTerminalStep(unittest.TestCase):
     def flow(self, family, hardware):
         from types import SimpleNamespace
         from strata_cli.launch.screens import flow_for
-        ctx = SimpleNamespace(computer=SimpleNamespace(usable_gpus=[0]), settings=SimpleNamespace(family=family))
+        from strata_cli.launch.settings import LaunchSettings
+        ctx = SimpleNamespace(computer=SimpleNamespace(usable_gpus=[0]), settings=LaunchSettings(family=family))
         with mock.patch.object(drafting, "detect_hardware", return_value=hardware), serving_dflash2():
             return flow_for(ctx)
 

@@ -14,7 +14,7 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT.parent / "tools" / "packaging"), str(ROOT / "tools"), str(ROOT)]
 import make_model_release as M  # noqa: E402
 import test_qwen4_intake as T  # noqa: E402

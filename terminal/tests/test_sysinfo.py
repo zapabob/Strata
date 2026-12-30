@@ -115,7 +115,7 @@ class OtherSystemsKeepTheirAnswers(unittest.TestCase):
 
     def test_no_control_module_calls_the_uname_based_platform_functions_directly(self):
         # the callers that can run on Windows were moved to sysinfo; a new direct call would bring the hang back
-        root = Path(__file__).resolve().parents[2]
+        root = Path(__file__).resolve().parents[1]
         bad = []
         for rel in ("strata_control", "strata_cli", "serve"):
             for path in (root / rel).rglob("*.py"):

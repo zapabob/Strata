@@ -17,7 +17,7 @@ from unittest import mock
 from strata_control import childenv
 from strata_control.childenv import DEVELOPER_SWITCH, NO_BACKTRACE, quiet_crash_env
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class Helper(unittest.TestCase):
