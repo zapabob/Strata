@@ -872,7 +872,10 @@ class GgufBuild(unittest.TestCase):
                 shard2 = folder / qwen4_family.gguf_files(quant)["shard2"][0]                       # the PLE shard of this quant (IQ4_NL / Q5_1 / Q8_0: qwen4_family.GGUF_PLE_SHARDS)
                 mmproj = folder / qwen4_family.GGUF_FILES["mmproj"][0]
                 pack = root / "data" / "packs" / f"qwen4-35b-a3b-{low}"
-                self.assertEqual(cfg["args"], qwen4_family.gguf_engine_args(shard1, shard2, pack=pack, profile=folder / qwen4_family.GGUF_PROFILE_FILE, vision=mmproj, ctx=65536, vram_gb=24.0, ram_gb=64, direct_native=True))
+                # A shared PLE shard under another quant's name is not a split GGUF sibling.
+                direct = quant in ("UD-Q5_K_XL", "UD-Q6_K_XL")
+                self.assertEqual(shard1.name.replace("-00001-of-", "-00002-of-") == shard2.name, direct)
+                self.assertEqual(cfg["args"], qwen4_family.gguf_engine_args(shard1 if direct else trunk, shard2, pack=pack, profile=folder / qwen4_family.GGUF_PROFILE_FILE, vision=mmproj, ctx=65536, vram_gb=24.0, ram_gb=64, direct_native=direct))
                 self.assertEqual(cfg["model_name"], f"qwen4-35b-a3b-{low}")
                 self.assertEqual(w["path"].name, f"strata-qwen4-35b-a3b-{low}.json")
                 self.assertEqual(cfg["tokenizer"], str(pack / "tokenizer"))
@@ -882,13 +885,20 @@ class GgufBuild(unittest.TestCase):
                 self.assertEqual(cfg["args"][cfg["args"].index("--kv") + 1], "int8")                            # int8 K/V like UD-Q4_K_XL
                 self.assertEqual(cfg["args"][cfg["args"].index("--spec") + 1], "2")
                 tools = [Path(next(x for x in c if x.endswith(".py"))).name for c in ran]
-                self.assertEqual(tools, ["iq_pack.py", "mtp_fetch.py", "mtp_pack.py", "mtp_rt.py"])
+                self.assertEqual(tools, ([] if direct else ["qwen4_split_gguf.py"]) + ["iq_pack.py", "mtp_fetch.py", "mtp_pack.py", "mtp_rt.py"])
                 self.assertEqual(ran[0][ran[0].index("--gguf") + 1], str(shard1))
-                self.assertIn("--direct-native", ran[0])
+                pack_call = ran[tools.index("iq_pack.py")]
+                self.assertEqual("--direct-native" in pack_call, direct)
+                self.assertEqual(pack_call[pack_call.index("--gguf") + 1], str(shard1 if direct else trunk))
                 self.assertEqual(len(downloaded), 3)                                                          # shard 1 of this quant, the shared shard 2, the picture reader
                 self.assertTrue(any(u.endswith(f"/{quant}/Qwen4-35B-A3B-{quant}-00001-of-00002.gguf") for u in downloaded), downloaded)
                 self.assertTrue(any(u.endswith("/" + qwen4_family.gguf_remote(quant)["shard2"]) for u in downloaded), downloaded)      # shard 2: one file, fetched once
-                self.assertTrue(all(f"/resolve/{qwen4_family.GGUF_REVISION}/" in u for u in downloaded), downloaded)                              # every file at the one pinned revision
+                # Q8's first shard stays on the CUDA-compatible pin. Its PLE and projector follow v3.5.
+                first_pin = "252c8a4e6592fd0e6e9a603f0230eb55eddcbe5c" if quant == "UD-Q8_K_XL" else qwen4_family.GGUF_REVISION
+                self.assertCountEqual(downloaded, [
+                    f"https://huggingface.co/{qwen4_family.GGUF_REPO}/resolve/{first_pin if role == 'shard1' else qwen4_family.GGUF_REVISION}/{qwen4_family.gguf_remote(quant)[role]}"
+                    for role in ("shard1", "shard2", "mmproj")
+                ])
                 self.assertTrue(any(f"{quant} (Unsloth GGUF)" in s or f"Unsloth's {quant} GGUF" in s for s in says), says)
 
     def test_the_second_quant_finds_the_shared_files_already_there(self):
@@ -905,7 +915,7 @@ class GgufBuild(unittest.TestCase):
         self.assertEqual(qwen4_family.GGUF_BUILD, qwen4_family.GGUF_BUILDS[0])                      # the default pick keeps the old name
         self.assertEqual(qwen4_family.GGUF_FILES["shard1"], qwen4_family.GGUF_QUANTS["UD-Q4_K_XL"]["shard1"])
         self.assertEqual(qwen4_family.GGUF_QUANTS["UD-IQ4_XS"]["shard1"], ("Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf", 20_516_282_464, "9ac1d6d207656af457571f7acd06896f0af1a71c40cd14ea1c99d2c1d2bd1832"))
-        self.assertEqual(qwen4_family.GGUF_QUANTS["UD-IQ3_XXS"]["shard1"], ("Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf", 17_214_963_808, "baf836c679dd4613b4a91948a70e9aa7ca7ce4f5195083f9e46b60b6c0cd9f30"))
+        self.assertEqual(qwen4_family.GGUF_QUANTS["UD-IQ3_XXS"]["shard1"], ("Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf", 17_301_864_544, "0a55bfdb706aef740d138c4d1c4c0ac19ca4d715eaf5c37523bb0a028edc20e4"))
         self.assertEqual(qwen4_family.GGUF_QUANTS["UD-Q4_K_M"]["shard1"], ("Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf", 23_664_328_800, "d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433"))     # #7902: the HF LFS oid at GGUF_REVISION (252c8a4e)
         for b, q in qwen4_family.GGUF_QUANTS.items():
             name, size, sha = q["shard1"]
@@ -1092,7 +1102,7 @@ class GgufBuild(unittest.TestCase):
     def test_the_urls_follow_the_pinned_revision_and_the_repo_paths(self):
         urls = setup.qwen4_gguf_urls("shard2") + setup.qwen4_gguf_urls("mtp") + setup.qwen4_gguf_urls("mmproj")
         rev = qwen4_family.GGUF_REVISION
-        self.assertEqual(rev, "252c8a4e6592fd0e6e9a603f0230eb55eddcbe5c")
+        self.assertEqual(rev, "e1bd2361e113c6445bcacb4f1f9c8b99e46a2dda")
         self.assertIn(f"https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/{rev}/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf", urls)
         self.assertIn(f"https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/{rev}/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf", urls)
         self.assertIn(f"https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/{rev}/mmproj-BF16.gguf", urls)

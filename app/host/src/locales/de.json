@@ -3978,5 +3978,7 @@
   "nemoNearLossless": "Fast verlustfrei · 99,8 % der Ausgangsqualität",
   "nemoBalanced": "Ausgewogen · 98,7 % Qualität (ca. 95 % bei 32 GB VRAM)",
   "nemoCompact": "Kompakt · passt in 32 GB VRAM",
-  "nemoRecommendedSmall": "Empfohlen · 26,2 GiB, passt bequem in 32 GB VRAM"
+  "nemoRecommendedSmall": "Empfohlen · 26,2 GiB, passt bequem in 32 GB VRAM",
+  "s9010j": "Das System hat Strata nicht erlaubt, die Engine-Dateien auszuführen oder darauf zuzugreifen.",
+  "s9010k": "Prüfen Sie die Dateiberechtigungen und Mount-Optionen für Ihre Strata- und Modellordner und versuchen Sie es erneut."
 }

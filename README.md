@@ -2,24 +2,33 @@
 
 [日本語](README.ja.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Français](README.fr.md) · [Polski](README.pl.md) · [Português do Brasil](README.pt-BR.md) · [简体中文](README.zh-CN.md)
 
-Run a language model on your PC from **Chat**, the terminal or a local API. Attach an image with a compatible model. **Monitor** shows memory use, prompt processing and generation speed separately. When comparing speeds, keep the model, prompt, context limit, drafting mode and temperature fixed.
+Hakua runs models locally through Strata's desktop app, terminal and HTTP API. Use **Chat** for a first conversation, **Serving** for the local endpoint and **Monitor** to see memory, prompt processing and generation speed separately.
 
-[Releases](https://github.com/zapabob/Strata/releases) · [v0.20.0 release notes](https://github.com/zapabob/Strata/releases/tag/v0.20.0) · [Hardware and models](docs/AI_REFERENCE.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
+[Published downloads](https://github.com/zapabob/Strata/releases/latest) | [Hardware and models](docs/AI_REFERENCE.md) | [Troubleshooting](docs/TROUBLESHOOTING.md)
 
-**Upgrading to 0.20.0** brings the desktop and CLI onto the same unified engine. Muse images use the vision runner. The engine checks for incompatible research and image options before it loads a model.
+## What changes in the 0.20.0 candidate
+
+This branch integrates [upstream 0.2.46](https://github.com/Niko1221/Strata/releases/tag/v0.2.46). Use the published downloads above for a tested package. The filenames below describe the candidate.
+
+| Workflow | What to expect |
+| --- | --- |
+| Change a model's settings | Save supported context and runtime changes locally. A running model may need a restart. Hakua keeps its per-model context overrides and dedicated runtime checks. |
+| Move a model drive | Remove an orphaned entry if its drive is missing. Keep your original GGUF files when removing a custom registration. |
+| Load Qwen4 or Muse-Glimmer | Check split-shard headers before choosing a loading route. Keep the Muse drafter selection and use the vision runner for images. |
+| Tune inference | Compare benchmark PNGs with the same model, prompt, context, drafting mode and temperature. See the mixed GGUF checks and experimental settings below. |
 
 ## Get started on Windows x64
 
-Look for **v0.20.0** on the releases page before using the links below. Choose one package. The Windows files are unsigned. Install the NVIDIA driver separately and provide your own model weights.
+Check that the release lists the exact filename before downloading. Choose one package. The Windows files are unsigned. Install the NVIDIA driver separately and provide your own model weights.
 
 | Package | When to use it |
 | --- | --- |
-| [`Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip) | **App and CUDA 13.5 engines.** Close Strata. Extract everything to a short local path and run `Start-Strata.cmd`. Setup creates a per-user copy on first launch. |
-| [`Strata-0.20.0-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-0.20.0-windows-x64-setup.exe) | **Update the desktop app.** Back up chats and settings, close Strata and select your current installation folder. Install the engine separately. |
-| [`Strata-0.20.0-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-0.20.0-windows-x64-portable.zip) | **Portable app.** Extract the entire archive to a fresh folder and run `strata-desktop.exe`. Install the engine separately. |
-| [`Strata-glimmer-v0.20.0-windows-x64-cuda135.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-glimmer-v0.20.0-windows-x64-cuda135.exe) | **Muse-Glimmer engine only.** For an existing CUDA setup. Choose the All-in-One ZIP for a first installation. |
+| `Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip` | **App and CUDA 13.5 engines.** Close Strata. Extract everything to a short local path and run `Start-Strata.cmd`. Setup creates a per-user copy on first launch. |
+| `Strata-0.20.0-windows-x64-setup.exe` | **Update the desktop app.** Back up chats and settings, close Strata and select your current installation folder. Install the engine separately. |
+| `Strata-0.20.0-windows-x64-portable.zip` | **Portable app.** Extract the entire archive to a fresh folder and run `strata-desktop.exe`. Install the engine separately. |
+| `Strata-glimmer-v0.20.0-windows-x64-cuda135.exe` | **Muse-Glimmer engine only.** For an existing CUDA setup. Choose the All-in-One ZIP for a first installation. |
 
-Before opening the file, compare its entire SHA-256 hash with the entry for that filename in [`SHA256SUMS`](https://github.com/zapabob/Strata/releases/download/v0.20.0/SHA256SUMS) from the same release. This PowerShell example checks the All-in-One ZIP.
+Before opening the file, compare its entire SHA-256 hash with the entry for that filename in `SHA256SUMS` from the same release. This PowerShell example checks the All-in-One ZIP.
 
 ```powershell
 Get-FileHash .\Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip -Algorithm SHA256
@@ -37,7 +46,7 @@ The Universal decoder built with CMake reads **37 tensor storage formats**. A fi
 
 An independent FP64 decoder checks samples of stored weights. This test cannot measure the error introduced by quantizing the original model. Full inference also depends on the model architecture and any required transforms. Use a compatible dedicated engine for Gyro or Prism models that require rotated activations.
 
-With the changes from [Strata 0.2.45](https://github.com/Niko1221/Strata/releases/tag/v0.2.45), you can export benchmark results as PNG images. In the unified engine, `--tp 0` requests a layer split for Muse-Glimmer. Hakua’s C11, C++20 and CUDA 13.5 code decodes each tensor according to its own type. The [comparison with Strata and FP64](engine/tests/muse_glimmer/strata_oracle/README.md) covers 37 formats against FP64 and 26 against the pinned Strata CPU paths.
+In the unified engine, `--tp 0` requests a layer split for Muse-Glimmer. Hakua’s C11, C++20 and CUDA 13.5 code decodes each tensor according to its own type. The [comparison with Strata and FP64](engine/tests/muse_glimmer/strata_oracle/README.md) covers 37 formats against FP64 and 26 against the pinned Strata CPU paths.
 
 [Supported formats and limits](engine/src/universal_gguf/ORACLE_LAYERS.md) · [Reproduce the FP64 audit](engine/tests/muse_glimmer/FP64_AUDIT.md)
 

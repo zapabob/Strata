@@ -2007,6 +2007,9 @@ def check_muse_reader(args: list[str], exe: str | Path | None = None) -> bool:
     return True
 
 
+_VISION_PROGRAMS = frozenset({"strata-vision", "strata-vision-hip", "strata-vision-sycl"})
+
+
 def expand(value: str, cfg: dict | None = None, *, root: Path | None = None, full: bool = True) -> str:
     """The engine path for `value`: unchanged when it is a path, resolved when it is a component reference. This is the
     start path, so every file's SHA-256 is checked (`full`): a changed file refuses the start instead of running.
@@ -2033,6 +2036,12 @@ def expand(value: str, cfg: dict | None = None, *, root: Path | None = None, ful
         raise shape_engine.ShapeEngineMissing(shape, f"the installed engine {found.version} has no {program}", shape_engine.root(shape, root),
                                               title=(cfg or {}).get("shape_title"), plain=shape_engine.missing_program_words(shape, (cfg or {}).get("shape_title"), program))
     if program:
+        if program in _VISION_PROGRAMS:
+            found = resolve(root, backend=backend if backend in BACKEND_MATRIX else None, full=full, cuda_devices=cuda_devices_of_config(cfg))
+            wanted = program_path(found.exe, program)
+            if wanted.is_file():
+                return str(wanted)
+            raise EngineMissing(f"the installed engine {found.version} has no {program}", root or components_dir())
         raise EngineMissing(f"the run config names a program {program!r} of the component {name or COMPONENT_ID!r}, which has only its own", root or components_dir())
     runner = (cfg or {}).get("native_runner")
     if runner is None and cfg and native_family(cfg) == "ncx":

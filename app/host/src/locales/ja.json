@@ -3978,5 +3978,7 @@
   "nemoNearLossless": "ほぼ無損失 · 元の品質の99.8%",
   "nemoBalanced": "バランス · 品質98.7%（VRAM 32 GBで約95%）",
   "nemoCompact": "軽量 · VRAM 32 GBに収まります",
-  "nemoRecommendedSmall": "推奨 · 26.2 GiB、VRAM 32 GBで余裕があります"
+  "nemoRecommendedSmall": "推奨 · 26.2 GiB、VRAM 32 GBで余裕があります",
+  "s9010j": "システムにより Strata によるエンジンファイルの実行またはアクセスが許可されませんでした。",
+  "s9010k": "Strata およびモデルフォルダのファイル権限とマウントオプションを確認してから、もう一度お試しください。"
 }

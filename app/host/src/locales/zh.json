@@ -3978,5 +3978,7 @@
   "nemoNearLossless": "近乎无损 · 原始质量的 99.8%",
   "nemoBalanced": "均衡 · 质量 98.7%（32 GB 显存下约 95%）",
   "nemoCompact": "紧凑 · 适合 32 GB 显存",
-  "nemoRecommendedSmall": "推荐 · 26.2 GiB，32 GB 显存绰绰有余"
+  "nemoRecommendedSmall": "推荐 · 26.2 GiB，32 GB 显存绰绰有余",
+  "s9010j": "系统不允许 Strata 运行或访问引擎文件。",
+  "s9010k": "请检查 Strata 和模型文件夹的文件权限与挂载选项，然后再试一次。"
 }

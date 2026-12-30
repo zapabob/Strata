@@ -183,7 +183,7 @@ export function linkPlan(build,toolkit,graph){
     const path=realpathSync(resolve(build,m[1])),name=basename(path).toLowerCase();
     if(forbidden.test(path))throw Error('Disallowed link input: '+path);
     if(inputs.has(name)&&inputs.get(name).path!==path)throw Error('Ambiguous link input: '+name);
-    if(inside(build,path)&&/^(?:(?:strata_\w+|q38_spin8)\.lib|generate\.cpp\.obj)$/.test(name))
+    if(inside(build,path)&&/^(?:(?:strata_\w+|q38_spin8|ncx_sm120)\.lib|generate\.cpp\.obj)$/.test(name))
       inputs.set(name,{path,name:'build/'+slash(relative(build,path))});
     else if(inside(toolkit,path)&&cudaLib.test(name))
       inputs.set(name,{path,name:'cuda/'+slash(relative(toolkit,path))});
