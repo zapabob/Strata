@@ -86,6 +86,8 @@ strata launch --plan --family glimmer --parallel 1 --engram-dtype hf-q8 --engram
 
 ## [Windows v0.20.0 モデル管理画面の修正パッチ 1（ZIP）](https://raw.githubusercontent.com/zapabob/Strata/refs/tags/catalog-patch-1-0.20.0/tools/release/catalog-patch/Strata-v0.20.0-Catalog-Patch-1-windows-x64.zip)
 
+**0.20.0専用です。** 0.20.1には修正が含まれるため、このパッチを適用しないでください。
+
 カタログの一部が欠けているとモデル管理画面が開かない問題を修正します。Strata を終了し、ZIP 内の `Strata-Catalog.cmd` と `catalog-patch.cjs` を `strata-desktop.exe` と同じフォルダーに展開してください。`Strata-Catalog.cmd` を開き、**A** で適用、**C** で状態確認、**R** で復元できます。**PATCHED** と表示されたら Strata を起動してください。未署名の差分パッチで、元の v0.20.0 配布物には含まれません。
 
 ZIP の SHA-256 は `23fcd113c7ee26e9f55b91a1e189c128d1e6dc6c46bb8a4aae7bee6cf1b49c53` です。

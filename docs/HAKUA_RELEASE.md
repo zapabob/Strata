@@ -4,7 +4,8 @@ Current upstream documentation reference (app and Terminal 0.2.47, Control 0.1.9
 
 This Windows profile has three unsigned payloads and a SHA-256 receipt.
 Use the [download guide](../README.md) to choose an archive. The
-[release notes](../_docs/RELEASE_NOTES_v0.20.0.md) describe the Muse controls,
+[0.20.1 notes](../_docs/RELEASE_NOTES_v0.20.1.md) cover installation and verification.
+The [0.20.0 notes](../_docs/RELEASE_NOTES_v0.20.0.md) describe the Muse controls,
 the network implications of remote Engram lookup and the limits of the
 [37-format audit](../engine/tests/muse_glimmer/FP64_AUDIT.md). The
 [release manifest](data/release.json) records qualification separately

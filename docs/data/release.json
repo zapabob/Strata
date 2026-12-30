@@ -1,5 +1,5 @@
 {
-  "_about": "Hakua 0.20.1 unsigned Windows x64 test candidate. Upstream and historical records are independent.",
+  "_about": "Hakua 0.20.1 unsigned Windows x64 manual release. Upstream and historical records are independent.",
   "tag": "v0.20.1",
   "product_version": "0.20.1",
   "control_version": "0.20.1",
@@ -9,11 +9,11 @@
   ],
   "distribution": "unsigned-manual",
   "manual_profile": "windows-cuda135-unified",
-  "windows_qualified": false,
+  "windows_qualified": true,
   "additional_assets": [
     "Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip"
   ],
-  "additional_assets_qualified": false,
+  "additional_assets_qualified": true,
   "installer_names": [
     "Strata-0.20.1-windows-x64-setup.exe"
   ],
