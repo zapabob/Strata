@@ -89,5 +89,10 @@
  "learning057_23": "Die gelernte Änderung konnte nicht gespeichert werden. Prüfen Sie den Strata-Speicher und versuchen Sie es erneut.",
  "learning057_24": "Einige passende Skills wurden ausgelassen, da ihre vollständigen Anleitungen nicht passten. Grenzen Sie die passenden Verfahren unter Skills ein.",
  "learning057_25": "Unteragent-Antwort · ohne Werkzeuge",
- "learning057_26": "Unteragent für Nebenfrage startet…"
+ "learning057_26": "Unteragent für Nebenfrage startet…",
+ "tlsh03": "Automatisch (empfohlen)",
+ "tlsh01": "Befehlsshell",
+ "tlsh02": "Wie der Assistent Befehle unter Windows ausführt. Automatisch startet Entwicklerwerkzeuge direkt oder über cmd.exe und nutzt PowerShell nur bei Bedarf.",
+ "tlsh05": "Eingabeaufforderung (cmd.exe)",
+ "tlsh04": "Git Bash (falls installiert)"
 }

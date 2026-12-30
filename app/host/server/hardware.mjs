@@ -13,8 +13,8 @@ import { createCpuDetector } from './cpu-topology.mjs';
 import { CONTEXT_TOKENS, VARIANTS, footprint } from './catalog.mjs';
 import { MODELS_DIR, diskFreeGb, diskTotalGb } from './store.mjs';
 import { probe, round } from './util.mjs';
-import { utf8Script } from './powershell-utf8.mjs';
-import { DX_ADAPTERS_SCRIPT, parseDxAdapters, windowsOtherGpus } from './windows-gpu.mjs';
+import { parseDxAdapters, windowsOtherGpus } from './windows-gpu.mjs';
+import { win32BridgeRequest } from './win32-bridge.mjs';
 
 let cached = null;
 let cachedAt = 0;
@@ -65,7 +65,18 @@ export async function detect({ force = false, patient = false } = {}) {
   // os.freemem() ignores reclaimable pages, which reads as "0 GB free" on macOS.
   const freeGb = forced?.freeGb ?? (await availableMemoryGb(platform)) ?? os.freemem() / 1024 ** 3;
 
-  let [cpu, gpus] = await Promise.all([cpuDetector.detect(platform, asker('cpu')), forced?.gpus ?? detectGpus(platform, totalGb, asker('gpus'))]);
+  const snapshot = platform === 'win32'
+    ? win32BridgeRequest('/shell/win32/hardware', {
+        timeoutMs: patient ? 10_000 : 5000,
+        onTimeout: () => { late.cpu = true; late.gpus = true; },
+      })
+    : null;
+  // Reserve the CPU detector's generation before the asynchronous bridge can return out of order.
+  const cpuResult = cpuDetector.detect(platform, asker('cpu'), snapshot);
+  const winHw = await snapshot;
+  if (winHw?.cpuTimedOut) late.cpu = true;
+  if (winHw?.gpusTimedOut) late.gpus = true;
+  let [cpu, gpus] = await Promise.all([cpuResult, forced?.gpus ?? detectGpus(platform, totalGb, asker('gpus'), winHw)]);
   // No answer in time is not an answer: a card is not gone, and the known processor stays.
   if (late.gpus && cached?.gpus.length >= gpus.length) gpus = cached.gpus;
   if (late.cpu && cached?.cpu.topologyKnown) cpu = cached.cpu;
@@ -125,7 +136,7 @@ export async function availableMemoryGb(platform) {
   return (reclaimable * pageSize) / 1024 ** 3;
 }
 
-async function detectGpus(platform, totalGb, probe) {
+async function detectGpus(platform, totalGb, probe, winHw = null) {
   const gpus = [];
 
   if (platform === 'darwin') {
@@ -177,13 +188,11 @@ async function detectGpus(platform, totalGb, probe) {
     }
   }
   if(platform==='win32') {
-    const raw=await probe('powershell.exe',['-NoProfile','-NonInteractive','-Command',utf8Script('Get-CimInstance Win32_VideoController | Select-Object Name,PNPDeviceID | ConvertTo-Json -Compress')]);
-    try {
-      const parsed=JSON.parse(raw);
-      const rows=(Array.isArray(parsed)?parsed:[parsed]).filter(row=>row?.Name&&!(/nvidia/i.test(row.Name)&&gpus.some(g=>g.vendor==='nvidia')));
-      const dx=rows.length?parseDxAdapters(await probe('powershell.exe',['-NoProfile','-NonInteractive','-Command',DX_ADAPTERS_SCRIPT],8000)):[];
-      for(const card of windowsOtherGpus(rows,dx))gpus.push({...card,index:gpus.length,unified:false,backend:'vulkan'});
-    }catch{}
+    if (winHw?.ok && Array.isArray(winHw.videoControllers)) {
+      const rows = winHw.videoControllers.filter(row => row?.Name && !(/nvidia/i.test(row.Name) && gpus.some(g => g.vendor === 'nvidia')));
+      const dx = rows.length ? parseDxAdapters(winHw.dxAdapters ?? []) : [];
+      for (const card of windowsOtherGpus(rows, dx)) gpus.push({ ...card, index: gpus.length, unified: false, backend: 'vulkan' });
+    }
   }
   // Keep nvidia-smi indices even if an adapter is missing from the probe.
   let nextIndex = gpus.reduce((next, gpu) => Math.max(next, (gpu.sensorIndex ?? -1) + 1), 0);

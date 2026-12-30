@@ -89,5 +89,10 @@
  "learning057_23": "Could not save the learned change. Check Strata data storage and retry.",
  "learning057_24": "Some matching skills were left out because their complete instructions did not fit. Open Skills to narrow the matching procedures.",
  "learning057_25": "Subagent answer · no tools",
- "learning057_26": "Starting side-question subagent…"
+ "learning057_26": "Starting side-question subagent…",
+ "tlsh03": "Automatic (recommended)",
+ "tlsh01": "Command shell",
+ "tlsh02": "How the assistant runs commands on Windows. Automatic runs developer tools directly or via cmd.exe and falls back to PowerShell when needed.",
+ "tlsh05": "Command Prompt (cmd.exe)",
+ "tlsh04": "Git Bash (when installed)"
 }

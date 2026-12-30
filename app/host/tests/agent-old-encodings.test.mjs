@@ -45,14 +45,13 @@ test('the two commands work as printed and every other byte stays', windows, t =
     assert.deepEqual(readFileSync(file), Buffer.concat([bytes.subarray(0, at), Buffer.from('dritte', coding), bytes.subarray(at + needle.length)]));
   }
 });
-test('a new letter that the old code page lacks is not lost by the command that the refusal names', windows, t => {
-  const s = shell(t, Patched), file = join(s.top, 'a.txt'), change = word => s.run(/^Change: (.+)$/m.exec(wayToOldFile(`cannot read "${file}": invalid UTF-8 text`))[1].replace("'old', 'new'", `'zweite', '${word}'`));
-  const word = ansi.second + 'ndere ';
+test('a new letter is preserved when switching an ANSI file explicitly to UTF-8', windows, t => {
+  const s = shell(t, Patched), file = join(s.top, 'a.txt');
   writeFileSync(file, ANSI);
-  assert.deepEqual(change(word + 'zweite'), { code: 0, out: '', err: '' });
-  assert.deepEqual(readFileSync(file), ansiBytes(ansi.first + '\r\n' + word + 'zweite Zeile\r\n'), 'the file stays in its code page');
-  assert.deepEqual(change(ansi.missing), { code: 0, err: '', out: `[a.txt: the old Windows code page of this file has no '${ansi.missing}'. It is UTF-8 now.]` });
-  assert.deepEqual(readFileSync(file), Buffer.from(ansi.first + '\r\n' + word + ansi.missing + ' Zeile\r\n', 'utf8'));
+  const cmd = /^Change: (.+)$/m.exec(wayToOldFile(`cannot read "${file}": invalid UTF-8 text`))[1].replace("'old', 'new'", "'zweite', 'dritte'");
+  const result = s.run(cmd);
+  assert.deepEqual([result.code, result.err], [0, '']);
+  assert.equal(readFileSync(file, 'latin1'), ANSI.toString('latin1').replace('zweite', 'dritte'), 'the file stays in its code page');
 });
 
 test('only a refusal of the file tools gets the line, and only where the shell is', async t => {

@@ -1,9 +1,8 @@
 /** Verified CPU shape is process-local. A display fallback is never provenance. */
 import os from 'node:os';
 import { readFile } from 'node:fs/promises';
-import { parseCpuTopology, parseWindowsProcessors } from './device-probes.mjs';
+import { parseCpuTopology } from './device-probes.mjs';
 import { probe, round } from './util.mjs';
-import { utf8Script } from './powershell-utf8.mjs';
 
 export function completeTopology(processors, threads) {
   return threads > 0 && processors.length > 0 &&
@@ -18,7 +17,7 @@ export function createCpuDetector({ cpus = () => os.cpus(), run = probe, read = 
   let binding = null, generation = 0, sequence = 0, applied = 0, verified = null, latest = null;
   const key = (platform, arch, logical) => JSON.stringify([platform, arch, logical.length, logical.map(p => p.model?.trim() ?? '').sort()]);
   const bindingKey = platform => key(platform, architecture(), cpus());
-  async function detect(platform, ask = run) {
+  async function detect(platform, ask = run, windowsSnapshot = null) {
     const logical = cpus(), arch = architecture(), nextBinding = key(platform, arch, logical);
     if (nextBinding !== binding) { binding = nextBinding; generation++; verified = null; latest = null; applied = 0; }
     const visit = generation, request = ++sequence, threads = logical.length;
@@ -26,8 +25,14 @@ export function createCpuDetector({ cpus = () => os.cpus(), run = probe, read = 
     const ghz = round((logical[0]?.speed ?? 0) / 1000, 2);
     try {
       if (platform === 'win32') {
-        const raw = await ask('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', utf8Script('Get-CimInstance Win32_Processor | Select-Object DeviceID,SocketDesignation,Name,NumberOfCores,NumberOfLogicalProcessors,MaxClockSpeed | ConvertTo-Json -Compress')]);
-        processors = parseWindowsProcessors(raw, arch);
+        const hw = await windowsSnapshot;
+        if (hw?.ok && Array.isArray(hw.processors)) {
+          processors = hw.processors.map(p => ({
+            ...p, arch, id: String(p.id ?? '').trim(), socket: String(p.socket ?? p.id ?? '').trim(),
+            model: String(p.model ?? '').trim(), cores: Number(p.cores), threads: Number(p.threads),
+            ghz: Number(p.ghz) || ghz,
+          }));
+        }
       } else if (platform === 'darwin') {
         const [brand, physical, threadCount, packages] = await Promise.all([
           ask('sysctl', ['-n', 'machdep.cpu.brand_string']), ask('sysctl', ['-n', 'hw.physicalcpu']),

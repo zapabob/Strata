@@ -89,5 +89,10 @@
  "learning057_23": "Impossible d’enregistrer la modification. Vérifiez le stockage Strata et réessayez.",
  "learning057_24": "Certaines compétences ont été omises faute de place pour leurs instructions complètes. Réduisez les procédures correspondantes dans Compétences.",
  "learning057_25": "Réponse du sous-agent · sans outils",
- "learning057_26": "Démarrage du sous-agent pour la question annexe…"
+ "learning057_26": "Démarrage du sous-agent pour la question annexe…",
+ "tlsh03": "Automatique (recommandé)",
+ "tlsh01": "Shell de commandes",
+ "tlsh02": "Comment l’assistant exécute les commandes sous Windows. Automatique lance les outils de développement directement ou via cmd.exe et utilise PowerShell au besoin.",
+ "tlsh05": "Invite de commandes (cmd.exe)",
+ "tlsh04": "Git Bash (si installé)"
 }

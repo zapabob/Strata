@@ -89,5 +89,10 @@
  "learning057_23": "No se pudo guardar el cambio aprendido. Compruebe el almacenamiento de Strata y reintente.",
  "learning057_24": "Se omitieron algunas habilidades porque sus instrucciones completas no cabían. Reduzca las coincidencias en Habilidades.",
  "learning057_25": "Respuesta del subagente · sin herramientas",
- "learning057_26": "Iniciando el subagente de la pregunta adicional…"
+ "learning057_26": "Iniciando el subagente de la pregunta adicional…",
+ "tlsh03": "Automático (recomendado)",
+ "tlsh01": "Intérprete de comandos",
+ "tlsh02": "Cómo ejecuta comandos el asistente en Windows. Automático ejecuta herramientas de desarrollo directamente o con cmd.exe y recurre a PowerShell cuando hace falta.",
+ "tlsh05": "Símbolo del sistema (cmd.exe)",
+ "tlsh04": "Git Bash (si está instalado)"
 }

@@ -10,6 +10,9 @@ const bundle = await build({
   entryPoints: [resolve(root, 'server/hardware.mjs')], bundle: true, write: false, format: 'esm', platform: 'node',
   define: { 'process.platform': '"win32"', 'process.arch': '"x64"' },
   plugins: [{ name: 'controlled-os', setup(b) {
+    b.onResolve({filter:/win32-bridge\.mjs$/},()=>({path:'bridge',namespace:'snapshot'}));
+    b.onLoad({filter:/.*/,namespace:'snapshot'},()=>({contents:
+      'export const win32BridgeRequest=async()=>globalThis.__cpu.snapshot(await globalThis.__cpu.probe().catch(()=>null))'}));
     b.onResolve({ filter: /^node:os$/ }, () => ({ path: 'os', namespace: 'boundary' }));
     b.onResolve({ filter: /\/store\.mjs$|^\.\/store\.mjs$/ }, () => ({ path: 'store', namespace: 'boundary' }));
     b.onResolve({ filter: /\/util\.mjs$|^\.\/util\.mjs$/ }, () => ({ path: 'util', namespace: 'boundary' }));
@@ -18,15 +21,21 @@ const bundle = await build({
       ? `export default {cpus:()=>globalThis.__cpu.inventory,totalmem:()=>32*1024**3,freemem:()=>16*1024**3,hostname:()=>"test",release:()=>"test"}`
       : path === 'store' ? `export const MODELS_DIR="fixture",diskFreeGb=()=>100,diskTotalGb=()=>200;`
       : path === 'catalog' ? `export const CONTEXT_TOKENS={recommended:32768},VARIANTS=[{id:'fixture'}],footprint=()=>({totalGb:1});`
-      : `export const round=(n,d)=>Number(n.toFixed(d));export const probe=async(command,args)=>{if(!args.join(' ').includes('Win32_Processor'))throw Error('Unexpected device probe');return globalThis.__cpu.probe()};` }));
+      : `export const round=(n,d)=>Number(n.toFixed(d));export const probe=async(command,args)=>{throw Error('Unexpected device probe')};` }));
   } }],
 });
 let seq = 0;
 const row = (id = 'CPU0', cores = 6, threads = 12) => ({ DeviceID: id, SocketDesignation: id, Name: 'CPU', NumberOfCores: cores, NumberOfLogicalProcessors: threads, MaxClockSpeed: 3000 });
+function snapshot(raw) {
+  let rows; try { rows = JSON.parse(raw); } catch { return null; }
+  if (!rows) return null;
+  return {ok:true, processors:[rows].flat().map(p=>({id:p.DeviceID,socket:p.SocketDesignation,
+    model:p.Name,cores:p.NumberOfCores,threads:p.NumberOfLogicalProcessors,ghz:p.MaxClockSpeed/1000}))};
+}
 async function detector(t, probe) {
   const previous = process.env.STRATA_TEST_HARDWARE;
   process.env.STRATA_TEST_HARDWARE = JSON.stringify({ totalGb: 32, freeGb: 16, gpus: [] });
-  globalThis.__cpu = { inventory: Array.from({ length: 12 }, () => ({ model: 'CPU', speed: 3000 })), probe };
+  globalThis.__cpu = { inventory: Array.from({ length: 12 }, () => ({ model: 'CPU', speed: 3000 })), probe, snapshot };
   t.after(() => { if (previous === undefined) delete process.env.STRATA_TEST_HARDWARE; else process.env.STRATA_TEST_HARDWARE = previous; delete globalThis.__cpu; });
   return import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text + `\n// fixture ${++seq}`).toString('base64')}`);
 }
@@ -85,8 +94,8 @@ test('changed Node logical count invalidates previous shape even if an older pro
 test('platform and architecture changes invalidate the process-local verified topology',async()=>{
   let arch='x64',raw=JSON.stringify(row());
   const cpu=createCpuDetector({cpus:()=>Array.from({length:12},()=>({model:'CPU',speed:3000})),architecture:()=>arch,run:async()=>raw});
-  assert.equal((await cpu.detect('win32')).topologySource,'live');
-  arch='arm64';raw='';assert.equal((await cpu.detect('win32')).topologySource,'unavailable');
-  arch='x64';raw=JSON.stringify(row());assert.equal((await cpu.detect('win32')).topologySource,'live');
+  assert.equal((await cpu.detect('win32', undefined, snapshot(raw))).topologySource,'live');
+  arch='arm64';raw='';assert.equal((await cpu.detect('win32', undefined, snapshot(raw))).topologySource,'unavailable');
+  arch='x64';raw=JSON.stringify(row());assert.equal((await cpu.detect('win32', undefined, snapshot(raw))).topologySource,'live');
   raw='';assert.equal((await cpu.detect('darwin')).topologySource,'unavailable');
 });

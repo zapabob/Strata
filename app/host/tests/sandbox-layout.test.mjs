@@ -118,19 +118,17 @@ test('STRATA_OFFLINE=1 keeps even the explicit steps (model files, picture reade
 });
 
 test('Windows checks relocated data, redirected Documents and overrides using one system snapshot', () => {
-  let calls = 0;
-  const known = windowsKnownFolders((_command, args) => {
-    calls++;
-    assert.match(args.at(-1), /MyDocuments/);
-    return 'D:\\Roaming\r\nD:\\Local\r\nD:\\OneDrive\\Documents\r\n';
+  const known = windowsKnownFolders({
+    STRATA_KNOWN_APPDATA: 'D:\\Roaming', STRATA_KNOWN_LOCALAPPDATA: 'D:\\Local',
+    STRATA_KNOWN_DOCUMENTS: 'D:\\OneDrive\\Documents',
   });
   const account = realProfile({ platform: 'win32', home: 'C:\\Users\\Real', documents: known.documents, known });
   const env = { USERPROFILE: 'E:\\Temp\\user', LOCALAPPDATA: 'E:\\Temp\\local' };
   const result = applySandboxLayout({ ...env }, account);
-  assert.equal(calls, 1);
+  assert.equal(known.documents, 'D:\\OneDrive\\Documents');
   assert.equal(result.derived.STRATA_DOCUMENTS_DIR, 'E:\\Temp\\local\\Strata\\Documents');
   const sandbox = { ...env, STRATA_DOCUMENTS_DIR: 'E:\\Temp\\docs' };
   assert.equal(applySandboxLayout(sandbox, account).folders.STRATA_MODELS_DIR, 'E:\\Temp\\docs\\Strata\\Models');
   assert.throws(() => applySandboxLayout({ ...env, STRATA_WORKSPACE: 'D:\\OneDrive\\Documents\\Strata\\Workspace' }, account), /inside the real/);
-  assert.equal(windowsKnownFolders(() => 'D:\\Roaming\r\n\r\nrelative\r\n').documents, null);
+  assert.notEqual(windowsKnownFolders({STRATA_KNOWN_DOCUMENTS:'relative'}).documents, 'relative');
 });

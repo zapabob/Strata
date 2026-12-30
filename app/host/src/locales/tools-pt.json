@@ -89,5 +89,10 @@
  "learning057_23": "Não foi possível salvar a alteração. Confira o armazenamento do Strata e tente novamente.",
  "learning057_24": "Algumas habilidades foram omitidas porque as instruções completas não cabiam. Restrinja os procedimentos na tela de habilidades.",
  "learning057_25": "Resposta do subagente · sem ferramentas",
- "learning057_26": "Iniciando o subagente da pergunta adicional…"
+ "learning057_26": "Iniciando o subagente da pergunta adicional…",
+ "tlsh03": "Automático (recomendado)",
+ "tlsh01": "Shell de comandos",
+ "tlsh02": "Como o assistente executa comandos no Windows. Automático executa ferramentas de desenvolvimento diretamente ou via cmd.exe e usa o PowerShell apenas quando necessário.",
+ "tlsh05": "Prompt de Comando (cmd.exe)",
+ "tlsh04": "Git Bash (quando instalado)"
 }

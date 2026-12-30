@@ -605,6 +605,9 @@ class Catalog:
 
     # ---- the tables
     def tables(self):
+        cached = getattr(self, "_plan_tables", None)
+        if cached is not None:
+            return cached
         models, families, contexts, source = self.strata.tables()
         return models, self._all_families(families), list(contexts), source
 
@@ -656,36 +659,47 @@ class Catalog:
     def recommendation(self, hw: dict | None = None) -> dict:
         return self.strata.recommend(hw or self.hardware())
 
-    def rows(self, hw: dict | None = None, *, own: tuple[str, str] | None = None) -> list[ModelRow]:
-        hw = hw or self.hardware()
-        comp = Computer(ram_gb=hw.get("ram_gb"), gpus=list(hw.get("gpus") or []), engine_vendor=self.engine_vendor(hw))
-        vram = comp.main_vram_gb
-        rec = self.recommendation(hw)
-        out: list[ModelRow] = []
-        for fam in self.strata.model_table(hw):
-            for size in fam["sizes"]:
-                f = fit_on(size, hw.get("ram_gb"), vram)
-                if size.get("multi_file"):            # DeepSeek-V4.1-Flash: shared over every card (strata_control/dsv41_fit.py)
-                    dsv41 = self.strata.dsv41_plan(hw, model=size["model"])
-                    f = {"vramUseGb": _round1(dsv41["vram_experts_gb"] + sum(c["dense_gb"] for c in dsv41["cards"])),
-                         "ramUseGb": _round1(dsv41.get("ram_needed_gb") or dsv41["cpu_experts_gb"]), "spillGb": _round1(dsv41.get("spill_gb") or 0.0)}
-                cat, words = verdict(size.get("on_this_pc"))
-                out.append(ModelRow(
-                    family=fam["family"], family_title=fam["title"], model=size["model"], id=size["id"],
-                    about=size["about"], download_gb=float(size["download_gb"]), need_vram_gb=f["vramUseGb"],
-                    need_ram_gb=f["ramUseGb"], spill_gb=f["spillGb"], verdict=cat, words=words,
-                    experimental=bool(size.get("experimental") or fam.get("experimental")), images=bool(size.get("images")),
-                    installed=self.installed_with_files(str(size["id"])), mem_total=bool(size.get("mem_total")),
-                    memory_gb=float(size.get("memory_gb") or 0), fit_gb=float(size.get("fit_gb") or size.get("memory_gb") or 0),
-                    recommended=(rec.get("family") == fam["family"] and rec.get("model") == size["model"]),
-                    offered=size.get("offered", True) is not False, credit=str(size.get("credit") or ""), update=bool(size.get("update_available")),
-                    update_hint=str((size.get("qwen4") or {}).get("update_hint") or "") if size.get("update_available") else "",
-                    local_only=bool(size.get("local_only"))))
-        self.apply_disk(out, hw, own)
-        for row in self.custom_rows(out, hw):                  # under the family of their base model, after its official builds
-            at = max((i for i, r in enumerate(out) if r.family == row.family), default=len(out) - 1)
-            out.insert(at + 1, row)
-        return out
+    def rows(self, hw: dict | None = None, own: tuple[str, str] | None = None) -> list[ModelRow]:
+        """The model list for this computer. `own`: (family, model) of the files in the person's own folder (apply_disk: no download for it)."""
+        own_dd = getattr(self, "_plan_data_dir_choice", None) is None
+        if own_dd:
+            try:
+                self._plan_data_dir_choice = self.data_dir_choice()
+            except Exception:                              # noqa: BLE001
+                own_dd = False
+        try:
+            hw = hw or self.hardware()
+            comp = Computer(ram_gb=hw.get("ram_gb"), gpus=list(hw.get("gpus") or []), engine_vendor=self.engine_vendor(hw))
+            vram = comp.main_vram_gb
+            rec = self.recommendation(hw)
+            out: list[ModelRow] = []
+            for fam in self.strata.model_table(hw):
+                for size in fam["sizes"]:
+                    f = fit_on(size, hw.get("ram_gb"), vram)
+                    if size.get("multi_file"):            # DeepSeek-V4.1-Flash: shared over every card (strata_control/dsv41_fit.py)
+                        dsv41 = self.strata.dsv41_plan(hw, model=size["model"])
+                        f = {"vramUseGb": _round1(dsv41["vram_experts_gb"] + sum(c["dense_gb"] for c in dsv41["cards"])),
+                             "ramUseGb": _round1(dsv41.get("ram_needed_gb") or dsv41["cpu_experts_gb"]), "spillGb": _round1(dsv41.get("spill_gb") or 0.0)}
+                    cat, words = verdict(size.get("on_this_pc"))
+                    out.append(ModelRow(
+                        family=fam["family"], family_title=fam["title"], model=size["model"], id=size["id"],
+                        about=size["about"], download_gb=float(size["download_gb"]), need_vram_gb=f["vramUseGb"],
+                        need_ram_gb=f["ramUseGb"], spill_gb=f["spillGb"], verdict=cat, words=words,
+                        experimental=bool(size.get("experimental") or fam.get("experimental")), images=bool(size.get("images")),
+                        installed=self.installed_with_files(str(size["id"])), mem_total=bool(size.get("mem_total")),
+                        memory_gb=float(size.get("memory_gb") or 0), fit_gb=float(size.get("fit_gb") or size.get("memory_gb") or 0),
+                        recommended=(rec.get("family") == fam["family"] and rec.get("model") == size["model"]),
+                        offered=size.get("offered", True) is not False, credit=str(size.get("credit") or ""), update=bool(size.get("update_available")),
+                        update_hint=str((size.get("qwen4") or {}).get("update_hint") or "") if size.get("update_available") else "",
+                        local_only=bool(size.get("local_only"))))
+            self.apply_disk(out, hw, own)
+            for row in self.custom_rows(out, hw):                  # under the family of their base model, after its official builds
+                at = max((i for i, r in enumerate(out) if r.family == row.family), default=len(out) - 1)
+                out.insert(at + 1, row)
+            return out
+        finally:
+            if own_dd:
+                self._plan_data_dir_choice = None
 
     def custom_rows(self, official: list[ModelRow], hw: dict | None = None) -> list[ModelRow]:
         """The custom builds installed here (the person's own .strata / .gguf files), one row each, grouped with the family of their base model. Their fit
@@ -758,17 +772,14 @@ class Catalog:
                     pass
             return total_b / 1e9
 
-        # Each lookup needs the same family tags. Rebuilding the model tables
-        # per row re-probes installed engines and PATH hundreds of times. Scope
-        # this snapshot to one pass so a refresh sees new installs immediately.
-        families = self.tables()[1] if base is not None and rows else {}
+        all_families = _merge_families(self, self.tables()[1]) if base is not None and rows else {}
         for r in rows:
             if r.installed or r.verdict in (NO, DISK) or (own is not None and (r.family, r.model) == tuple(own)):
                 continue
             got = 0.0
             if base is not None:
                 try:
-                    folder = __class__._folder_trace(base, r.family, r.model, families)["folder"]
+                    folder = __class__._folder_trace(base, r.family, r.model, all_families)["folder"]
                     if r.family == "hy4-flash":
                         from strata_control import hy4_family, hy4_gguf
                         gguf_build = hy4_gguf.canonical(r.model)
@@ -878,6 +889,11 @@ class Catalog:
             resolved_g = glimmer_family.resolve_build(model)
             if resolved_g:
                 return family, resolved_g
+        if family == "deepseek41":
+            from strata_control import dsv41_family
+            resolved_d = dsv41_family.resolve_build(model)
+            if resolved_d:
+                return family, resolved_d
         models, families, _ctx, _src = self.tables()
         all_families = self._all_families(families)
         names = list(dict.fromkeys([*models, *self.strata.own_size_names()]))
@@ -929,12 +945,13 @@ class Catalog:
         only in case is found (#3996). When none exists yet it is setup's own name, because that is where the download will go."""
         return self.model_folder_trace(base, family, model)["folder"]
 
-    def model_folder_trace(self, base: Path, family: str, model: str) -> dict:
-        """model_folder's lookup with its steps (#4887, `strata models explain`): {"folder", "rule", "tried": [{"path", "rule", "exists"}]}.
-        rule: "exact" (setup's spelling), "lower" (the run-config tag), "case" (a folder that differs only in letter case) or "fallback"
-        (none is there: setup's spelling, where a download goes).  This fork's lookup rules are kept and reported; upstream's entry point
-        is what `strata models explain` reads."""
-        return __class__._folder_trace(base, family, model, self.tables()[1])
+    def model_folder_trace(self, base: Path, family: str, model: str, *, all_families: dict | None = None) -> dict:
+        """model_folder's lookup with its steps (#4887, `strata models explain`): {"folder", "rule", "tried": [{"path", "rule", "exists"}]}. rule: "exact" (setup's
+        spelling), "lower" (the run-config tag), "case" (a folder that differs only in letter case) or "fallback" (none is there: setup's spelling, where a download goes)."""
+        if all_families is None:
+            _m, families, _c, _s = self.tables()
+            all_families = _merge_families(self, families)
+        return __class__._folder_trace(base, family, model, all_families)
 
     # The launchers may replace the module's Catalog factory, and adapters
     # borrow model_folder_trace without inheriting from Catalog. Bind this
@@ -946,15 +963,20 @@ class Catalog:
         if any(fam_meta.get(k) for k in ("hy4", "inkling", "ling32", "qwen4", "dsv41", "glimmer", "muse_glimmer", "nemochonk")) or family in ("deepseek41", "glimmer", "muse_glimmer", "nemochonk"):
             fam_dir = models / family
             return {"folder": fam_dir, "rule": "exact" if fam_dir.is_dir() else "fallback", "tried": [{"path": fam_dir, "rule": "exact", "exists": fam_dir.is_dir()}]}
-        name = fam_meta.get("tag", "") + model
-        own = models / name
-        lower = models / name.lower()
-        tried = [{"path": own, "rule": "exact", "exists": own.is_dir()},
-                 {"path": lower, "rule": "lower", "exists": lower.is_dir()}]
-        if own.is_dir():
-            return {"folder": own, "rule": "exact", "tried": tried}
-        if lower.is_dir():
-            return {"folder": lower, "rule": "lower", "tried": tried}
+        tag = fam_meta.get("tag", "")
+        own = models / (tag + model)
+        lower = models / (tag + model).lower()
+        tried = []
+        for candidate, rule in ((own, "exact"), (lower, "lower")):
+            if any(t["path"] == candidate for t in tried):
+                continue                                     # (a tag that is lower case already: one folder)
+            try:
+                here = candidate.is_dir()
+            except OSError:                                  # a parent this account may not read (PermissionError): not there, as far as it can tell
+                here = False
+            tried.append({"path": candidate, "rule": rule, "exists": here})
+            if here:
+                return {"folder": candidate, "rule": rule, "tried": tried}
         try:
             for entry in models.iterdir():
                 if entry.name.lower() == lower.name and entry.is_dir():
@@ -1071,10 +1093,11 @@ class Catalog:
         if not images or self.reader_state() == "missing" or self.pictures_not_on_card(family):
             return "off"
         if self.is_mac():
-            return VR.default_mode(None, unified=True)           # a Mac (unified memory): the Metal reader, nothing to keep free for a card
+            return VR.default_mode(None, unified=True, flash_next=True)  # a Mac (unified memory): the Metal reader, nothing to keep free for a card
         comp = self.computer()
         vram = comp.main_vram_gb
-        return VR.default_mode(vram, "intel" if comp.engine_vendor == "intel" else "") if vram > 0 else "cpu"      # no usable card: nothing to read on, the CPU reader
+        # Mature Qwen3.8-Flash-Next (the only family reaching here; active v0.2.47 families returned above) keeps its untouched 23 GiB / Intel CPU rule.
+        return VR.default_mode(vram, "intel" if comp.engine_vendor == "intel" else "", flash_next=True) if vram > 0 else "cpu"
 
     def pictures_not_on_card(self, family: str | None = None) -> bool:
         """T14: an Intel Arc card on Linux whose engine does not carry the picture reader (the engine route that builds the model's pack from the files itself
@@ -1144,6 +1167,9 @@ class Catalog:
     def data_dir_choice(self) -> tuple[Path, str]:
         """(the data folder, where it came from): the person's own setting, the desktop app's folder, a Documents/Strata that holds models,
         else the default beside the install. The same rule for every command."""
+        cached = getattr(self, "_plan_data_dir_choice", None)
+        if cached is not None:
+            return cached
         from strata_control import discovery
         return discovery.data_dir(Path(self._mcp_data_dir()))
 
