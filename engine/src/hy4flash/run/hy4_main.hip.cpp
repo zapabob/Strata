@@ -488,6 +488,7 @@ int main(int argc, char** argv) {
             std::string f = nxt();
             return export_tokenizer(f, nxt());
         }
+        bool handled = true;
         if (a == "--serve") serve = true;
 #ifdef STRATA_HY4_DISTRIBUTED
         else if (a == "--mpi-experts") mpi_experts = true;
@@ -526,7 +527,11 @@ int main(int argc, char** argv) {
             }
             route_prior_arg = v;
         }
-        else if (a == "--temperature" || a == "--temp") cli_samp.temperature = (float)atof(nxt().c_str());
+        else handled = false;
+        if (handled) continue;
+
+        handled = true;
+        if (a == "--temperature" || a == "--temp") cli_samp.temperature = (float)atof(nxt().c_str());
         else if (a == "--top-p") cli_samp.top_p = (float)atof(nxt().c_str());
         else if (a == "--top-k") cli_samp.top_k = atoi(nxt().c_str());
         else if (a == "--min-p") cli_samp.min_p = (float)atof(nxt().c_str());
@@ -584,7 +589,10 @@ int main(int argc, char** argv) {
             }
             cc_ssd_slots = (int)sval;
         }
-        else if (a == "--conversation-cache-mib") {
+        else handled = false;
+        if (handled) continue;
+
+        if (a == "--conversation-cache-mib") {
             const std::string v = nxt();
             char* end = nullptr;
             const double mval = std::strtod(v.c_str(), &end);
