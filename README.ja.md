@@ -4,9 +4,11 @@
 
 手元のPCで言語モデルを動かし、**Chat**、ターミナル、ローカルAPIから利用できます。画像対応モデルには写真を添えて質問できます。**Monitor** にはメモリ使用量と、入力処理・回答生成それぞれの速度が表示されます。速度を比較するときは、モデル、入力文、コンテキスト上限、投機設定、温度を揃えてください。
 
-[配布一覧](https://github.com/zapabob/Strata/releases) · [v0.20.0 リリースノート](https://github.com/zapabob/Strata/releases/tag/v0.20.0) · [対応機器とモデル](docs/AI_REFERENCE.md) · [トラブル対処](docs/TROUBLESHOOTING.md)
+[配布一覧](https://github.com/zapabob/Strata/releases) · [v0.20.1 リリースノート](https://github.com/zapabob/Strata/releases/tag/v0.20.1) · [対応機器とモデル](docs/AI_REFERENCE.md) · [トラブル対処](docs/TROUBLESHOOTING.md)
 
-**アップデートの範囲**　0.20.0では、GUIとCLIから同じ統合エンジンを使えます。Museの画像入力には画像対応の経路を選びます。Juliettaなどの研究用引数を画像用引数と一緒に指定すると、起動時に理由を表示して停止します。
+**アップデートの範囲**　0.20.1では、GUIとCLIから同じ統合エンジンを使えます。Museの画像入力には画像対応の経路を選びます。Juliettaなどの研究用引数を画像用引数と一緒に指定すると、起動時に理由を表示して停止します。
+
+**0.20.1** は公式 0.2.47 とモデル管理画面の修正を統合しています。以下のパッチは旧版 0.20.0 専用です。
 
 ## [Windows v0.20.0 モデル管理画面の修正パッチ 1（ZIP）](https://raw.githubusercontent.com/zapabob/Strata/refs/tags/catalog-patch-1-0.20.0/tools/release/catalog-patch/Strata-v0.20.0-Catalog-Patch-1-windows-x64.zip)
 
@@ -16,19 +18,18 @@ ZIP の SHA-256 は `23fcd113c7ee26e9f55b91a1e189c128d1e6dc6c46bb8a4aae7bee6cf1b
 
 ## Windows x64で使い始める
 
-配布一覧に **v0.20.0** があることを確認してから、用途に合うファイルを1つ選びます。Windows版は未署名です。NVIDIAドライバーとモデルの重みは別途用意してください。
+配布一覧に **v0.20.1** があることを確認してから、用途に合うファイルを1つ選びます。Windows版は未署名です。NVIDIAドライバーとモデルの重みは別途用意してください。
 
 | ファイル | 用途と手順 |
 | --- | --- |
-| [`Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip) | **アプリとCUDA 13.5エンジンをまとめて導入**。Strataを閉じ、短いパスの空フォルダーにすべて展開して `Start-Strata.cmd` を実行します。初回はユーザーごとのフォルダーに配置します。 |
-| [`Strata-0.20.0-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-0.20.0-windows-x64-setup.exe) | **既存アプリの更新**。会話と設定をバックアップしてStrataを閉じ、従来と同じインストール先を指定します。エンジンは別に導入します。 |
-| [`Strata-0.20.0-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-0.20.0-windows-x64-portable.zip) | **ポータブル版**。新しいフォルダーに全体を展開し、`strata-desktop.exe` を起動します。エンジンは別に導入します。 |
-| [`Strata-glimmer-v0.20.0-windows-x64-cuda135.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-glimmer-v0.20.0-windows-x64-cuda135.exe) | **Muse-Glimmerエンジン単体**。CUDA環境を構築済みの方向けです。初めて使う場合はAll-in-One ZIPを選びます。 |
+| [`Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip) | **アプリとCUDA 13.5エンジンをまとめて導入**。Strataを閉じ、短いパスの空フォルダーにすべて展開して `Start-Strata.cmd` を実行します。初回はユーザーごとのフォルダーに配置します。 |
+| [`Strata-0.20.1-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-0.20.1-windows-x64-setup.exe) | **既存アプリの更新**。会話と設定をバックアップしてStrataを閉じ、従来と同じインストール先を指定します。エンジンは別に導入します。 |
+| [`Strata-0.20.1-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-0.20.1-windows-x64-portable.zip) | **ポータブル版**。新しいフォルダーに全体を展開し、`strata-desktop.exe` を起動します。エンジンは別に導入します。 |
 
-ファイルを開く前に、同じリリースの [`SHA256SUMS`](https://github.com/zapabob/Strata/releases/download/v0.20.0/SHA256SUMS) にある同名ファイルの値と、SHA-256の全桁を照合します。All-in-One ZIPなら、ダウンロード先で次のPowerShellコマンドを実行します。
+ファイルを開く前に、同じリリースの [`SHA256SUMS`](https://github.com/zapabob/Strata/releases/download/v0.20.1/SHA256SUMS) にある同名ファイルの値と、SHA-256の全桁を照合します。All-in-One ZIPなら、ダウンロード先で次のPowerShellコマンドを実行します。
 
 ```powershell
-Get-FileHash .\Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip -Algorithm SHA256
+Get-FileHash .\Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip -Algorithm SHA256
 ```
 
 ## 最初の会話
@@ -37,7 +38,7 @@ Get-FileHash .\Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip -Algorithm SHA2
 2. **Chat** で短い質問を送ります。画像を使う場合は **Settings** で画像対応モデルとそのモデル用のプロジェクターを選び、画像を添付します。
 3. ほかのアプリから使うときは **Serving** で接続先とモデルIDをコピーします。このPCだけで使う場合は `127.0.0.1` のままにします。
 
-## 0.20.0の混合量子化GGUF対応
+## 0.20.1の混合量子化GGUF対応
 
 CMakeでビルドしたUniversalの復号器は、**37種類のテンソル格納形式**を読めます。ファイル名が `Q4_K_M` でも、一部のテンソルには `Q6_K` が使われることがあります。分割ファイルごとに各テンソルの型、形状、データ範囲を確認します。
 

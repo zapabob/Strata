@@ -4,23 +4,22 @@
 
 Ejecuta un modelo de lenguaje en tu PC desde **Chat**, la terminal o una API local. Con un modelo compatible también puedes adjuntar imágenes. **Monitor** muestra el consumo de memoria y las velocidades de procesamiento de la entrada y de generación por separado. Para comparar resultados, mantén el mismo modelo, mensaje, límite de contexto, modo de borrador y temperatura.
 
-[Versiones](https://github.com/zapabob/Strata/releases) · [Notas de la v0.20.0](https://github.com/zapabob/Strata/releases/tag/v0.20.0) · [Hardware y modelos](docs/AI_REFERENCE.md) · [Solución de problemas](docs/TROUBLESHOOTING.md)
+[Versiones](https://github.com/zapabob/Strata/releases) · [Notas de la v0.20.1](https://github.com/zapabob/Strata/releases/tag/v0.20.1) · [Hardware y modelos](docs/AI_REFERENCE.md) · [Solución de problemas](docs/TROUBLESHOOTING.md)
 
 ## Primeros pasos en Windows x64
 
-Comprueba que **v0.20.0** figure en la lista de versiones antes de usar estos enlaces. Elige un paquete. Los archivos para Windows no están firmados. Instala el controlador de NVIDIA y descarga los pesos del modelo por separado.
+Comprueba que **v0.20.1** figure en la lista de versiones antes de usar estos enlaces. Elige un paquete. Los archivos para Windows no están firmados. Instala el controlador de NVIDIA y descarga los pesos del modelo por separado.
 
 | Paquete | Uso e instalación |
 | --- | --- |
-| [`Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip) | **Aplicación y motores CUDA 13.5.** Cierra Strata, extrae todo en una ruta local corta y ejecuta `Start-Strata.cmd`. El primer inicio prepara una copia para tu cuenta. |
-| [`Strata-0.20.0-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-0.20.0-windows-x64-setup.exe) | **Actualizar la aplicación de escritorio.** Guarda una copia de los chats y ajustes, cierra Strata y selecciona la carpeta actual de instalación. Instala el motor por separado. |
-| [`Strata-0.20.0-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-0.20.0-windows-x64-portable.zip) | **Aplicación portátil.** Extrae todo el archivo en una carpeta nueva y ejecuta `strata-desktop.exe`. Instala el motor por separado. |
-| [`Strata-glimmer-v0.20.0-windows-x64-cuda135.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-glimmer-v0.20.0-windows-x64-cuda135.exe) | **Solo el motor Muse-Glimmer.** Para entornos CUDA ya configurados. En la primera instalación, usa el paquete All-in-One. |
+| [`Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip) | **Aplicación y motores CUDA 13.5.** Cierra Strata, extrae todo en una ruta local corta y ejecuta `Start-Strata.cmd`. El primer inicio prepara una copia para tu cuenta. |
+| [`Strata-0.20.1-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-0.20.1-windows-x64-setup.exe) | **Actualizar la aplicación de escritorio.** Guarda una copia de los chats y ajustes, cierra Strata y selecciona la carpeta actual de instalación. Instala el motor por separado. |
+| [`Strata-0.20.1-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-0.20.1-windows-x64-portable.zip) | **Aplicación portátil.** Extrae todo el archivo en una carpeta nueva y ejecuta `strata-desktop.exe`. Instala el motor por separado. |
 
-Antes de abrir el archivo, compara su SHA-256 completo con la entrada del mismo nombre en [`SHA256SUMS`](https://github.com/zapabob/Strata/releases/download/v0.20.0/SHA256SUMS) de esa versión. Este ejemplo de PowerShell comprueba el ZIP All-in-One.
+Antes de abrir el archivo, compara su SHA-256 completo con la entrada del mismo nombre en [`SHA256SUMS`](https://github.com/zapabob/Strata/releases/download/v0.20.1/SHA256SUMS) de esa versión. Este ejemplo de PowerShell comprueba el ZIP All-in-One.
 
 ```powershell
-Get-FileHash .\Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip -Algorithm SHA256
+Get-FileHash .\Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip -Algorithm SHA256
 ```
 
 ## Primera conversación
@@ -29,7 +28,7 @@ Get-FileHash .\Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip -Algorithm SHA2
 2. Envía una pregunta breve en **Chat**. Para adjuntar imágenes, selecciona un modelo de visión y el proyector correspondiente en **Settings**.
 3. Para conectar otra aplicación, copia la dirección y el identificador del modelo desde **Serving**. Mantén `127.0.0.1` para el acceso desde este PC.
 
-## Archivos GGUF mixtos en 0.20.0
+## Archivos GGUF mixtos en 0.20.1
 
 El decodificador Universal compilado con CMake lee **37 formatos de almacenamiento de tensores**. Un archivo con `Q4_K_M` en el nombre también puede contener tensores `Q6_K`. El lector valida el tipo, las dimensiones y el intervalo de bytes de cada tensor en el fragmento que lo contiene.
 

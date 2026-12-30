@@ -6,15 +6,17 @@ Hakua runs models locally through Strata's desktop app, terminal and HTTP API. U
 
 [Published downloads](https://github.com/zapabob/Strata/releases/latest) | [Hardware and models](docs/AI_REFERENCE.md) | [Troubleshooting](docs/TROUBLESHOOTING.md)
 
+**0.20.1** incorporates the catalogue fix below and upstream 0.2.47. The patch is for 0.20.0 only.
+
 ## [Windows v0.20.0 catalogue patch 1 (ZIP)](https://raw.githubusercontent.com/zapabob/Strata/refs/tags/catalog-patch-1-0.20.0/tools/release/catalog-patch/Strata-v0.20.0-Catalog-Patch-1-windows-x64.zip)
 
 If Models fails to open when the catalogue is incomplete, close Strata and extract both scripts beside `strata-desktop.exe`. Run `Strata-Catalog.cmd` and press **A** to apply, **C** to check or **R** to restore. Restart after **PATCHED** appears. This unsigned patch changes one UI file. The original v0.20.0 downloads do not include it.
 
 ZIP SHA-256 `23fcd113c7ee26e9f55b91a1e189c128d1e6dc6c46bb8a4aae7bee6cf1b49c53`
 
-## What changed in 0.20.0
+## What changed in 0.20.1
 
-This release integrates [upstream 0.2.46](https://github.com/Niko1221/Strata/releases/tag/v0.2.46).
+This release integrates [upstream 0.2.47](https://github.com/Niko1221/Strata/releases/tag/v0.2.47).
 
 | Workflow | What to expect |
 | --- | --- |
@@ -29,16 +31,16 @@ Check that the release lists the exact filename before downloading. Choose one p
 
 | Package | When to use it |
 | --- | --- |
-| `Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip` | **App and CUDA 13.5 engines.** Close Strata. Extract everything to a short local path and run `Start-Strata.cmd`. Setup creates a per-user copy on first launch. |
-| `Strata-0.20.0-windows-x64-setup.exe` | **Update the desktop app.** Back up chats and settings, close Strata and select your current installation folder. Install the engine separately. |
-| `Strata-0.20.0-windows-x64-portable.zip` | **Portable app.** Extract the entire archive to a fresh folder and run `strata-desktop.exe`. Install the engine separately. |
+| `Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip` | **App and CUDA 13.5 engines.** Close Strata. Extract everything to a short local path and run `Start-Strata.cmd`. Setup creates a per-user copy on first launch. |
+| `Strata-0.20.1-windows-x64-setup.exe` | **Update the desktop app.** Back up chats and settings, close Strata and select your current installation folder. Install the engine separately. |
+| `Strata-0.20.1-windows-x64-portable.zip` | **Portable app.** Extract the entire archive to a fresh folder and run `strata-desktop.exe`. Install the engine separately. |
 
 The All-in-One archive contains two builds of the unified engine. Control selects the appropriate model geometry, `flash_next` or `q4_lite`. Both builds include Muse-Glimmer. For the image runner, use `strata.exe --family muse-glimmer --glimmer-image` followed by the runner options. A separate Glimmer download is unnecessary.
 
 Before opening the file, compare its entire SHA-256 hash with the entry for that filename in `SHA256SUMS` from the same release. This PowerShell example checks the All-in-One ZIP.
 
 ```powershell
-Get-FileHash .\Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip -Algorithm SHA256
+Get-FileHash .\Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip -Algorithm SHA256
 ```
 
 ## Your first conversation
@@ -47,7 +49,7 @@ Get-FileHash .\Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip -Algorithm SHA2
 2. In **Chat**, send a short prompt. For images, choose a vision model and its matching projector in **Settings**, then attach the image.
 3. For another app, copy the address and model ID from **Serving**. Keep `127.0.0.1` for access from this PC.
 
-## Mixed GGUF files in 0.20.0
+## Mixed GGUF files in 0.20.1
 
 The Universal decoder built with CMake reads **37 tensor storage formats**. A file named `Q4_K_M` can contain `Q6_K` tensors too. The reader checks each tensor’s type, dimensions and byte range within its own shard.
 

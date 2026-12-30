@@ -1,6 +1,6 @@
-## Hakua 0.20.0 Windows x64
+## Hakua 0.20.1 Windows x64
 
-Current upstream documentation reference (app and Terminal 0.2.47, Control 0.1.99, engines 0.1.99). The Hakua app, Terminal, Control and CUDA engines use **0.20.0**.
+Current upstream documentation reference (app and Terminal 0.2.47, Control 0.1.99, engines 0.1.99). The Hakua app, Terminal, Control and CUDA engines use **0.20.1**.
 
 This Windows profile has three unsigned payloads and a SHA-256 receipt.
 Use the [download guide](../README.md) to choose an archive. The

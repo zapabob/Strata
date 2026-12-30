@@ -1,25 +1,25 @@
 {
-  "_about": "Hakua 0.20.0 unsigned Windows x64 manual release. Upstream and historical records are independent.",
-  "tag": "v0.20.0",
-  "product_version": "0.20.0",
-  "control_version": "0.20.0",
-  "engine_version": "0.20.0",
+  "_about": "Hakua 0.20.1 unsigned Windows x64 test candidate. Upstream and historical records are independent.",
+  "tag": "v0.20.1",
+  "product_version": "0.20.1",
+  "control_version": "0.20.1",
+  "engine_version": "0.20.1",
   "planned_families": [
     "ling32"
   ],
   "distribution": "unsigned-manual",
   "manual_profile": "windows-cuda135-unified",
-  "windows_qualified": true,
+  "windows_qualified": false,
   "additional_assets": [
-    "Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip"
+    "Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip"
   ],
-  "additional_assets_qualified": true,
+  "additional_assets_qualified": false,
   "installer_names": [
-    "Strata-0.20.0-windows-x64-setup.exe"
+    "Strata-0.20.1-windows-x64-setup.exe"
   ],
   "assets": [
-    "Strata-0.20.0-windows-x64-setup.exe",
-    "Strata-0.20.0-windows-x64-portable.zip",
+    "Strata-0.20.1-windows-x64-setup.exe",
+    "Strata-0.20.1-windows-x64-portable.zip",
     "SHA256SUMS"
   ],
   "upstream": {
@@ -652,8 +652,8 @@
       ]
     }
   ],
-  "terminal_version": "0.20.0",
-  "engine_source_version": "0.20.0",
+  "terminal_version": "0.20.1",
+  "engine_source_version": "0.20.1",
   "status": "unreleased",
   "upstream_patch": {
     "tag": "v0.2.47",

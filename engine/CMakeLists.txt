@@ -10,7 +10,7 @@
 # building for a pre-Ampere arch would produce a binary that runs and is wrong about its own performance, which is
 # the worst of both outcomes.
 cmake_minimum_required(VERSION 3.24)
-project(strata VERSION 0.20.0 LANGUAGES CXX)
+project(strata VERSION 0.20.1 LANGUAGES CXX)
 # Standalone tests and family targets may not inherit strata_warnings.
 # All translation units must use the same UTF-8 bytes for token separators.
 if(MSVC)

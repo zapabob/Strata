@@ -4,23 +4,22 @@
 
 Korzystaj z modelu językowego na swoim komputerze w oknie **Chat**, w terminalu lub przez lokalne API. Do modeli obsługujących obrazy możesz przesyłać zdjęcia. **Monitor** pokazuje zużycie pamięci oraz osobno szybkość przetwarzania wejścia i generowania tekstu. Porównuj wyniki przy tym samym modelu, tekście, limicie kontekstu, trybie generowania propozycji i temperaturze.
 
-[Wydania](https://github.com/zapabob/Strata/releases) · [Informacje o v0.20.0](https://github.com/zapabob/Strata/releases/tag/v0.20.0) · [Sprzęt i modele](docs/AI_REFERENCE.md) · [Rozwiązywanie problemów](docs/TROUBLESHOOTING.md)
+[Wydania](https://github.com/zapabob/Strata/releases) · [Informacje o v0.20.1](https://github.com/zapabob/Strata/releases/tag/v0.20.1) · [Sprzęt i modele](docs/AI_REFERENCE.md) · [Rozwiązywanie problemów](docs/TROUBLESHOOTING.md)
 
 ## Pierwsze kroki w Windows x64
 
-Przed skorzystaniem z poniższych łączy sprawdź, czy na liście wydań jest **v0.20.0**. Wybierz jeden pakiet. Pliki dla Windows nie mają podpisu cyfrowego. Sterownik NVIDIA i wagi modelu pobierz osobno.
+Przed skorzystaniem z poniższych łączy sprawdź, czy na liście wydań jest **v0.20.1**. Wybierz jeden pakiet. Pliki dla Windows nie mają podpisu cyfrowego. Sterownik NVIDIA i wagi modelu pobierz osobno.
 
 | Pakiet | Zastosowanie |
 | --- | --- |
-| [`Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip) | **Aplikacja i silniki CUDA 13.5.** Zamknij Strata, wypakuj całość do lokalnego folderu o krótkiej ścieżce i uruchom `Start-Strata.cmd`. Przy pierwszym starcie powstanie kopia dla twojego konta. |
-| [`Strata-0.20.0-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-0.20.0-windows-x64-setup.exe) | **Aktualizacja aplikacji.** Zrób kopię rozmów i ustawień, zamknij Strata i wskaż obecny folder instalacji. Silnik zainstaluj osobno. |
-| [`Strata-0.20.0-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-0.20.0-windows-x64-portable.zip) | **Aplikacja przenośna.** Wypakuj całe archiwum do nowego folderu i uruchom `strata-desktop.exe`. Silnik zainstaluj osobno. |
-| [`Strata-glimmer-v0.20.0-windows-x64-cuda135.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-glimmer-v0.20.0-windows-x64-cuda135.exe) | **Sam silnik Muse-Glimmer.** Do skonfigurowanego środowiska CUDA. Przy pierwszej instalacji wybierz pakiet All-in-One. |
+| [`Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip) | **Aplikacja i silniki CUDA 13.5.** Zamknij Strata, wypakuj całość do lokalnego folderu o krótkiej ścieżce i uruchom `Start-Strata.cmd`. Przy pierwszym starcie powstanie kopia dla twojego konta. |
+| [`Strata-0.20.1-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-0.20.1-windows-x64-setup.exe) | **Aktualizacja aplikacji.** Zrób kopię rozmów i ustawień, zamknij Strata i wskaż obecny folder instalacji. Silnik zainstaluj osobno. |
+| [`Strata-0.20.1-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-0.20.1-windows-x64-portable.zip) | **Aplikacja przenośna.** Wypakuj całe archiwum do nowego folderu i uruchom `strata-desktop.exe`. Silnik zainstaluj osobno. |
 
-Przed otwarciem pliku porównaj jego pełną sumę SHA-256 z wpisem dla tej samej nazwy w pliku [`SHA256SUMS`](https://github.com/zapabob/Strata/releases/download/v0.20.0/SHA256SUMS) z tego wydania. Poniższe polecenie PowerShell sprawdza archiwum All-in-One.
+Przed otwarciem pliku porównaj jego pełną sumę SHA-256 z wpisem dla tej samej nazwy w pliku [`SHA256SUMS`](https://github.com/zapabob/Strata/releases/download/v0.20.1/SHA256SUMS) z tego wydania. Poniższe polecenie PowerShell sprawdza archiwum All-in-One.
 
 ```powershell
-Get-FileHash .\Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip -Algorithm SHA256
+Get-FileHash .\Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip -Algorithm SHA256
 ```
 
 ## Pierwsza rozmowa
@@ -29,7 +28,7 @@ Get-FileHash .\Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip -Algorithm SHA2
 2. Wyślij krótkie pytanie w **Chat**. Aby dołączyć obraz, wybierz w **Settings** model obsługujący obrazy i odpowiedni dla niego projektor.
 3. Aby połączyć inną aplikację, skopiuj adres i identyfikator modelu z **Serving**. Do użytku wyłącznie na tym komputerze pozostaw `127.0.0.1`.
 
-## Pliki GGUF o mieszanej precyzji w wersji 0.20.0
+## Pliki GGUF o mieszanej precyzji w wersji 0.20.1
 
 Dekoder Universal zbudowany za pomocą CMake odczytuje **37 formatów zapisu tensorów**. Plik z oznaczeniem `Q4_K_M` w nazwie może również zawierać tensory `Q6_K`. Program sprawdza typ, wymiary i zakres bajtów każdego tensora w części pliku, która go zawiera.
 

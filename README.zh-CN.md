@@ -4,23 +4,22 @@
 
 在本机运行语言模型，通过 **Chat**、终端或本地 API 使用。支持视觉的模型还可以接收图片。**Monitor** 分别显示内存占用、输入处理速度和生成速度。比较性能时，请保持模型、输入、上下文上限、推测解码模式和温度一致。
 
-[版本列表](https://github.com/zapabob/Strata/releases) · [v0.20.0 发布说明](https://github.com/zapabob/Strata/releases/tag/v0.20.0) · [硬件与模型](docs/AI_REFERENCE.md) · [故障排查](docs/TROUBLESHOOTING.md)
+[版本列表](https://github.com/zapabob/Strata/releases) · [v0.20.1 发布说明](https://github.com/zapabob/Strata/releases/tag/v0.20.1) · [硬件与模型](docs/AI_REFERENCE.md) · [故障排查](docs/TROUBLESHOOTING.md)
 
 ## 在 Windows x64 上开始使用
 
-请先确认版本列表中已有 **v0.20.0**，再从下表中选择一个文件。Windows 文件没有数字签名。NVIDIA 驱动和模型权重需另行准备。
+请先确认版本列表中已有 **v0.20.1**，再从下表中选择一个文件。Windows 文件没有数字签名。NVIDIA 驱动和模型权重需另行准备。
 
 | 文件 | 用途与操作 |
 | --- | --- |
-| [`Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip) | **应用和 CUDA 13.5 引擎**。关闭 Strata，完整解压到路径较短的本地目录，运行 `Start-Strata.cmd`。首次启动时会为当前用户创建副本。 |
-| [`Strata-0.20.0-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-0.20.0-windows-x64-setup.exe) | **更新桌面应用**。备份对话和设置，关闭 Strata，然后选择原来的安装目录。引擎需另行安装。 |
-| [`Strata-0.20.0-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-0.20.0-windows-x64-portable.zip) | **便携版应用**。将整个压缩包解压到新目录，运行 `strata-desktop.exe`。引擎需另行安装。 |
-| [`Strata-glimmer-v0.20.0-windows-x64-cuda135.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.0/Strata-glimmer-v0.20.0-windows-x64-cuda135.exe) | **仅 Muse-Glimmer 引擎**。适用于已有 CUDA 环境的用户。首次安装建议选择 All-in-One 压缩包。 |
+| [`Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip) | **应用和 CUDA 13.5 引擎**。关闭 Strata，完整解压到路径较短的本地目录，运行 `Start-Strata.cmd`。首次启动时会为当前用户创建副本。 |
+| [`Strata-0.20.1-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-0.20.1-windows-x64-setup.exe) | **更新桌面应用**。备份对话和设置，关闭 Strata，然后选择原来的安装目录。引擎需另行安装。 |
+| [`Strata-0.20.1-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-0.20.1-windows-x64-portable.zip) | **便携版应用**。将整个压缩包解压到新目录，运行 `strata-desktop.exe`。引擎需另行安装。 |
 
-打开文件前，请将完整的 SHA-256 值与同一版本的 [`SHA256SUMS`](https://github.com/zapabob/Strata/releases/download/v0.20.0/SHA256SUMS) 中同名文件的记录逐位核对。下面的 PowerShell 示例用于检查 All-in-One 压缩包。
+打开文件前，请将完整的 SHA-256 值与同一版本的 [`SHA256SUMS`](https://github.com/zapabob/Strata/releases/download/v0.20.1/SHA256SUMS) 中同名文件的记录逐位核对。下面的 PowerShell 示例用于检查 All-in-One 压缩包。
 
 ```powershell
-Get-FileHash .\Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip -Algorithm SHA256
+Get-FileHash .\Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip -Algorithm SHA256
 ```
 
 ## 开始对话
@@ -29,7 +28,7 @@ Get-FileHash .\Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip -Algorithm SHA2
 2. 在 **Chat** 中发送一个简短问题。要附加图片，请在 **Settings** 中选择视觉模型及配套的视觉投影器，再添加图片。
 3. 要连接其他应用，请从 **Serving** 复制服务地址和模型 ID。仅在本机使用时，保留 `127.0.0.1`。
 
-## 0.20.0 的混合量化 GGUF 支持
+## 0.20.1 的混合量化 GGUF 支持
 
 通过 CMake 构建的 Universal 解码器可读取 **37 种张量存储格式**。即使文件名含有 `Q4_K_M`，其中也可能有 `Q6_K` 张量。读取器分别检查每个张量的类型、形状及其在所属分片内的字节范围。
 
