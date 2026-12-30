@@ -22,6 +22,8 @@ function stubFor(file,overrides){
 }
 const stubs={
  native:stubFor('native.ts',{useNative:'()=>globalThis.__native',nativeState:'()=>globalThis.__native',
+  // Array.find treats the default Promise stub as truthy even for failed jobs.
+  isNativeJobBusy:"job=>job.state==='running'||job.state==='cancelling'",
   installedListPending:'state=>state.checking===true||!state.installed'}),
  store:stubFor('store.ts',{useStore:'sel=>sel(globalThis.__store)',useLifecycle:'()=>({allowed:true})'}),
  'engine-setup':stubFor('engine-setup.ts',{useEngineNeeded:'()=>false'}),
@@ -42,7 +44,8 @@ async function load(){
  const entry=join(dir,'entry.tsx');
  const out=join(dir,'out.cjs');
  await build({
-  stdin:{contents:`export {firstChatModels} from ${JSON.stringify(resolve(root,'src/lib/first-chat-model.ts'))};
+  stdin:{contents:`export {setTranslationLanguage} from ${JSON.stringify(resolve(root,'src/lib/i18n.ts'))};
+   export {firstChatModels} from ${JSON.stringify(resolve(root,'src/lib/first-chat-model.ts'))};
    export {ChatWelcome} from ${JSON.stringify(resolve(root,'src/components/ChatWelcome.tsx'))};
    export {NativeModels} from ${JSON.stringify(resolve(root,'src/components/NativeModels.tsx'))};
    export {renderToString} from 'react-dom/server'; export {createElement} from 'react';`,resolveDir:root,sourcefile:'entry.tsx',loader:'tsx'},
@@ -51,6 +54,8 @@ async function load(){
  });
  globalThis.window??=globalThis;globalThis.matchMedia??=()=>({matches:false,addEventListener(){},removeEventListener(){}});
  mod=createRequire(import.meta.url)(out);
+ // The copy assertions below use the English source strings on every host.
+ await mod.setTranslationLanguage('en');
  return mod;
 }
 test.after(()=>{if(dir)rmSync(dir,{recursive:true,force:true});});
@@ -63,6 +68,7 @@ const catalogs={
  'no recommendation':{families:[],contexts:[32768]},
  'recommendation with nothing in it':{families:[],contexts:[],recommendation:{family:null,model:null}},
  'no families key':{contexts:[]},
+ 'a null families list':{contexts:[],families:null},
  'a family without sizes':{families:[{family:'qwen',title:'Qwen3.8-Flash-Next',sizes:[]}],contexts:[32768]},
 };
 

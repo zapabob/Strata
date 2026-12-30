@@ -186,7 +186,7 @@ export function NativeModels({ onOtherModels, onImport }: {
             if (!request.signal.aborted) setMuseOptions(keys);
         }).catch(() => { if (!request.signal.aborted) setMuseOptions([]); });
         return () => request.abort();
-    }, [native?.catalog?.families.length]);
+    }, [native?.catalog?.families?.length]);
     const families = useMemo(() => nativeCatalogModels(native?.catalog?.families ?? [], native),
         [native?.catalog?.families, native?.installed?.models, native?.servingPolicies]);
     const downloadedCount = useMemo(() => {

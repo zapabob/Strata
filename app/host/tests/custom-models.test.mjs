@@ -192,7 +192,8 @@ test('a Hy4-Flash GGUF (terminal-only in 0.2.24) shows the checker\'s `strata la
   assert.match(screen, /launch_only\?: boolean/, 'the checker\'s flag is part of the preview type');
   assert.match(screen, /const launchOnly = selection\?\.launch_only === true/);
   assert.match(screen, /if \(!usable \|\| !selection \|\| !checked \|\| launchOnly\)\s*return;/, 'prepare() refuses it as well as the button being gone');
-  assert.match(screen, /!launchOnly && <div className="native-model-actions">/, 'no Prepare and load button');
+  assert.match(screen, /launchOnly \? null : <div className="native-model-actions"><Btn [^>]*onClick=\{\(\) => copied \? void check\(copied\) : prepare\(\)\}/, 'launch-only files cannot be prepared');
+  assert.match(screen, /!launchOnly && allowExternal && selection\?\.family === 'qwen36'/, 'no external action for launch-only files');
   assert.match(screen, /checked\.preview\.messages\?\.map\(m => <p className="small muted" key=\{m\}>\{tr\(m\)\}<\/p>\)/, 'the checker\'s messages (the strata launch line) are shown');
 });
 
@@ -211,7 +212,8 @@ test('the host passes only a cleaned label to setup, never reuses the official i
 
 test('every instance of a custom build is listed under its display name with a Custom badge, and its id is the /v1/models name', async () => {
   const control = await src('server/native-control.mjs');
-  assert.match(control, /\.\.\.\(entry\.custom===true\?\{custom:true\}:\{\}\),label:\(entry\.display_name\|\|\(entry\.custom===true&&entry\.model_name\)\|\|friendlyModelName/);
+  assert.match(control, /const resolvedLabel=\(entry\.display_name\|\|\(entry\.custom===true&&entry\.model_name\)\|\|friendlyModelName/);
+  assert.match(control, /\.\.\.\(entry\.custom===true\?\{custom:true\}:\{\}\),label:resolvedLabel,/);
   assert.match(control, /diskBytes:entry\.diskBytes\?\?entry\.disk_bytes\?\?\(entry\.custom===true/);
   const chat = await src('src/components/ChatModelPicker.tsx');
   assert.match(chat, /version-tag--custom/);
@@ -237,7 +239,7 @@ test('#8588: a custom Qwen4 (or Ling) build is listed under its own model, not u
 
 test('#8588: the model settings panel looks the build up in the catalog with the custom builds merged in', async () => {
   const panel = await src('src/components/NativeSettings.tsx');
-  assert.match(panel, /nativeCatalogModels\(native\?\.catalog\?\.families \?\? \[\], native\?\.installed\?\.models\)/);
+  assert.match(panel, /const withCustom = nativeCatalogModels\(native\?\.catalog\?\.families \?\? \[\], native\)/);
   assert.match(panel, /const ownQuant4 = isQwen4 && !withCustom\.some/);
   const { KNOWN_KEYS } = await import('../server/run-config-check.mjs');
   for (const key of ['custom', 'display_name', 'base_family', 'base_model', 'custom_bytes', 'custom_source', 'own_gguf_dir', 'own_gguf_files']) assert.ok(KNOWN_KEYS.has(key), `${key} is a key Strata itself writes`);
