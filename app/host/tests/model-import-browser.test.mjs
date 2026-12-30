@@ -1,3 +1,4 @@
+import { testBrowserEnvironment } from './helpers/browser-executable.mjs';
 // Isolated GUI with the real routes, import screens and dialogs. No engine or disk I/O.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -25,12 +26,14 @@ test('a late scan, a failed path, an old verifier and a stale plan cannot change
   const server = createServer(vite.middlewares).listen(0,'127.0.0.1');
   t.after(() => { server.close(); server.closeAllConnections(); });
   await once(server, 'listening');
-  const browser = await chromium.launch({executablePath:process.env.STRATA_TEST_CHROME,headless:true});
+  const browser = await chromium.launch({ env: testBrowserEnvironment(), executablePath:process.env.STRATA_TEST_CHROME,headless:true});
   t.after(() => browser.close());
-  const page = await browser.newPage({viewport:{width:900,height:640}});
+  const page = await browser.newPage({ locale: 'en-US', viewport:{width:900,height:640}});
   // This fixture has no Vite HMR socket. Leave application connections alone.
   await page.routeWebSocket(/^ws:\/\/127\.0\.0\.1:\d+\/\?token=/, () => {});
   page.setDefaultTimeout(7500);
+  // The first navigation includes Vite's cold dependency scan. Keep interaction deadlines separate.
+  page.setDefaultNavigationTimeout(60000);
   const a = '/models/A.strata', b = '/models/B.strata';
   const posts = [], errors = [];
   const queue = [];

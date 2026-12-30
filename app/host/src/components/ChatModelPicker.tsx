@@ -75,6 +75,8 @@ function useNativeChoice(close: () => void, native: NativeState | null, allLocal
     const families = native?.catalog?.families;
     const option = (i: NativeInstance, current: boolean) => {
         const display = chatLocalModelDisplay(i, families, allLocal);
+        const devices = i.gpus?.map(index => `GPU ${index}`).join(' + ');
+        const subtitle = [display.subtitle, devices].filter(Boolean).join(' \u00b7 ');
         const busyLabel = switching === i.id ? tr('Working…')
             : i.status === 'loading' ? tr('Loading…')
             : i.status === 'unloading' ? tr('Unloading…')
@@ -88,7 +90,7 @@ function useNativeChoice(close: () => void, native: NativeState | null, allLocal
                 <span className="model-picker-simple">
                     <strong>{display.title}</strong>
                     {i.custom && <span className="version-tag version-tag--custom">{tr("Custom")}</span>}
-                    {busyLabel ? <small>{busyLabel}</small> : display.subtitle ? <small>{display.subtitle}</small> : null}
+                    {busyLabel ? <small>{busyLabel}</small> : subtitle ? <small>{subtitle}</small> : null}
                 </span>
                 {current ? <Icon name="check" size={15} className="menu__check"/>
                     : instanceReady(i) ? <span className="model-picker-state model-picker-state--loaded"><i className="model-picker-dot" aria-hidden="true"/>{tr('Loaded')}</span> : null}

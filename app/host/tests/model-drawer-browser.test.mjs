@@ -1,3 +1,5 @@
+import product from '../package.json' with { type: 'json' };
+import { testBrowserEnvironment } from './helpers/browser-executable.mjs';
 // The drawer should keep temporary edits per build and serialize only effective choices.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,17 +18,19 @@ test('Run settings keeps quant edits isolated, guards JSON and only requests the
   const server = createServer(vite.middlewares).listen(0, '127.0.0.1');
   t.after(() => { server.close(); server.closeAllConnections(); });
   await once(server, 'listening');
-  const browser = await chromium.launch({executablePath:process.env.STRATA_TEST_CHROME});
+  const browser = await chromium.launch({ env: testBrowserEnvironment(), executablePath:process.env.STRATA_TEST_CHROME});
   t.after(() => browser.close());
-  const page = await browser.newPage({viewport:{width:1400,height:840}});
+  const page = await browser.newPage({ locale: 'en-US', viewport:{width:1400,height:840}});
   await page.routeWebSocket(/^ws:\/\/127\.0\.0\.1:\d+\/\?token=/, () => {});
   page.setDefaultTimeout(7500);
+  // The first navigation includes Vite's cold dependency scan. Keep interaction deadlines separate.
+  page.setDefaultNavigationTimeout(60000);
   const errors = [], writes = [];
   page.on('pageerror', e => errors.push(e.message));
   const native = JSON.parse(readFileSync(new URL('./fixtures/ui-preview-native.json', import.meta.url), 'utf8'));
   const q4 = {id:'qwen4-35b-a3b-compact', model:'Compact', installed:true, offered:true, fit_gb:18, download_gb:38,
     qwen4:{build:'Compact', backend:'cuda', engine_exists:true, mode:'resident', dflash2_ready:true, ple:'Q8', kv:'int8',context:131072, vram_need_gib:18,ram_need_gib:13}};
-  const flash = native.catalog.families[0].sizes[0];
+  const [flash, alternate] = native.catalog.families[0].sizes;
   Object.assign(flash, {installed:true,on_this_pc:'fits'});
   native.catalog.families.push({family:'qwen4-35b-a3b',title:'Qwen4-35B-A3B',images:true,sizes:[q4]});
   native.hardware = {ram_gb:128,gpus:[{name:'RTX 4090',vendor:'nvidia',vram_gb:24,usable:true,index:0}]};
@@ -50,8 +54,9 @@ test('Run settings keeps quant edits isolated, guards JSON and only requests the
     }
     if (path === '/api/workspaces') return respond({workspaces:[]});
     if (path === '/api/chats') return respond({chats:[]});
-    if (path === '/api/setup') return respond({complete:true,app:{version:'0.2.35'}});
-    if (path === '/api/engine') return respond({engine:{version:'0.2.35'},beginner:{},expert:[]});
+    if (path === '/api/app/build') return respond({host:product.version,shell:null});
+    if (path === '/api/setup') return respond({complete:true,app:{version:product.version}});
+    if (path === '/api/engine') return respond({engine:{version:product.version},beginner:{},expert:[]});
     if (path === '/api/events') return route.fulfill({contentType:'text/event-stream',body:'data: {}\n\n'});
     if (path === '/api/skills') return respond([]);
     if (path === '/api/models') return respond({variants:[],families:[]});
@@ -68,11 +73,16 @@ test('Run settings keeps quant edits isolated, guards JSON and only requests the
   };
   const open = async () => page.getByRole('button',{name:/^Configure/}).first().click();
   const version = async name => {
-    await page.locator('[aria-label^="Model version"]').click();
-    await page.getByText(/All \d+ versions/).click();
-    await page.getByText(name,{exact:true}).first().click();
+    await page.getByRole('button',{name:/^Model version/}).click();
+    const all = page.getByRole('button', {name:/All \d+ versions/});
+    if (await all.isVisible()) await all.click();
+    await page.locator('.version-row').filter({hasText:name}).first().click();
   };
   select(flash,32768);
+  // The installed-model drawer only offers locally prepared builds.
+  Object.assign(alternate, {installed:true,on_this_pc:'fits'});
+  native.installed.models.push({...native.installed.models[0],model:alternate.id,
+    model_name:alternate.id,config:alternate.id+'.json'});
   native.instances.push({...native.instances[0],id:'second',model:'other',phase:'unavailable',label:'Second model'});
   await page.goto('http://127.0.0.1:'+server.address().port+'/#/models');
   // Readiness includes a cold Vite transform. Keep the action timeout below.
@@ -80,9 +90,9 @@ test('Run settings keeps quant edits isolated, guards JSON and only requests the
   await open();
   assert.match(await selectBox('Conversation context').innerText(),/32K/);
   await pick('Drafting','Off');
-  await version('IQ1_M');
+  await version(alternate.model);
   assert.match(await selectBox('Drafting').innerText(),/Auto/);
-  await version('Q2_0');
+  await version(flash.model);
   assert.match(await selectBox('Drafting').innerText(),/Off/);
   assert.match(await selectBox('Conversation context').innerText(),/32K/);
   await button('Revert changes').click();

@@ -1,3 +1,5 @@
+import product from '../package.json' with { type: 'json' };
+import { testBrowserEnvironment } from './helpers/browser-executable.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -17,10 +19,12 @@ async function openLibrary(t, ready = false) {
   const server = createServer(vite.middlewares).listen(0, '127.0.0.1');
   t.after(() => { server.close(); server.closeAllConnections(); });
   await once(server, 'listening');
-  const browser = await chromium.launch({ executablePath: process.env.STRATA_TEST_CHROME });
+  const browser = await chromium.launch({ env: testBrowserEnvironment(), executablePath: process.env.STRATA_TEST_CHROME });
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width:1280, height:820 } });
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width:1280, height:820 } });
   page.setDefaultTimeout(7500);
+  // The first navigation includes Vite's cold dependency scan. Keep interaction deadlines separate.
+  page.setDefaultNavigationTimeout(60000);
   // Vite injects its HMR client even when middleware mode has no HMR server.
   await page.routeWebSocket(/^ws:\/\/127\.0\.0\.1:\d+\/\?token=/, () => {});
   const errors = [], searches = [];
@@ -43,8 +47,9 @@ async function openLibrary(t, ready = false) {
     if (path.startsWith('/api/chats/')) return respond(req.method()==='GET' ?
       {session:chats.find(c=>c.id===path.split('/').pop()),rev:1}:{rev:2});
     if (path === '/api/workspaces') return respond({workspaces:[]});
-    if (path === '/api/setup') return respond({complete:true,app:{version:'0.2.35'}});
-    if (path === '/api/engine') return respond({engine:{version:'0.2.35'},beginner:{},expert:[]});
+    if (path === '/api/app/build') return respond({host:product.version,shell:null});
+    if (path === '/api/setup') return respond({complete:true,app:{version:product.version}});
+    if (path === '/api/engine') return respond({engine:{version:product.version},beginner:{},expert:[]});
     if (path === '/api/events') return route.fulfill({ contentType:'text/event-stream', body:'data: {}\n\n' });
     if (path === '/api/skills') return respond([]);
     if (path === '/api/native') return respond({available:true,installed:{models:[]},catalog:{families:[]},jobs:[],
@@ -186,7 +191,12 @@ test('opening a summary preserves inline previews, exclusions and duplicate atta
   await marks.first().waitFor();
   await button('Preview').click();
   await page.getByText('Preview only · Not sent',{exact:true}).waitFor();
-  await button('Files in this chat · 3 · 2 attached · 1 preview only').waitFor();
+  await button('Chat options').click();
+  const summary = page.getByTitle('Files in this chat · 3 · 2 attached · 1 preview only', {exact:true});
+  await summary.waitFor();
+  assert.equal(await summary.getAttribute('role'), 'menuitem');
+  await page.keyboard.press('Escape');
+  await summary.waitFor({state:'hidden'});
   // Loading a summary temporarily unmounts the split. A wide window must
   // still let the user edit attachments alongside the active preview.
   assert.equal(await page.getByRole('dialog').count(),0);

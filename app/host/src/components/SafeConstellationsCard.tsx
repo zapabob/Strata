@@ -149,6 +149,10 @@ export function SafeConstellationsCard() {
   async function loadStatus() {
     try {
       const next = await api.get<ScStatus>('/api/native/safe-constellations');
+      // A missing optional service must not take down the entire model library.
+      if (!Array.isArray(next?.models) || (next.banks != null && !Array.isArray(next.banks))) {
+        throw new Error('Invalid Safe Constellations status');
+      }
       setStatus(next);
       if (!modelId && next.models.length > 0) setModelId(next.models[0].model);
       if (!bankId && next.banks?.length) setBankId(next.banks[0].id);

@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
@@ -9,6 +10,10 @@ import react from '@vitejs/plugin-react';
  * origin, exactly like the packaged app does.
  */
 export default defineConfig({
+  // Browser tests must never clear a developer's Vite cache or another worker's dependencies.
+  cacheDir: process.env.NODE_TEST_CONTEXT && process.env.STRATA_TEST_SCRATCH
+    ? join(process.env.STRATA_TEST_SCRATCH, 'vite-' + process.pid)
+    : undefined,
   // The public full package supplies its own licensed icons and system-font
   // presentation. Never copy the unqualified supplied-UI artwork into it.
   publicDir: process.env.STRATA_PUBLIC_PACKAGE === '1' ? false : 'public',

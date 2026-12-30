@@ -44,7 +44,9 @@ test('actual Host connection and model/settings navigation in the production bun
     const start = await actual.page.request.get(host + '/api/setup');
     assert.ok(start.ok());
     const { complete, dismissed } = await start.json();
-    if (!complete && !dismissed) {
+    // The Hakua shell can expose Chat directly before setup is marked complete.
+    await setup.or(newChat).first().waitFor();
+    if (!complete && !dismissed && await setup.isVisible()) {
       await setup.getByRole('button', { name: /Go straight to the app|Only connect to Strata on another computer/ }).click();
       await setup.waitFor({ state: 'hidden' });
       const settings = actual.page.getByRole('dialog', { name: 'Settings', exact: true });
@@ -120,7 +122,7 @@ test(nativeOnly
     await page.getByRole('button', { name: 'Check', exact: true }).click();
     await page.getByRole('button', { name: 'Use as my own build…', exact: true }).click();
     assert.equal(await page.getByPlaceholder('Full path to the folder or the file').inputValue(), localPath);
-    await page.getByRole('button', { name: 'Prepare and load', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Review files', exact: true }).waitFor();
     const response = await page.request.get(preview + '/api/engine');
     assert.ok(response.ok());
     const backend = (await response.json()).expert.find(field => field.id === 'runtime.backend');

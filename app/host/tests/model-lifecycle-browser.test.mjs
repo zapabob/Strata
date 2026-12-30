@@ -1,3 +1,5 @@
+import product from '../package.json' with { type: 'json' };
+import { testBrowserEnvironment } from './helpers/browser-executable.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -22,10 +24,12 @@ test('library, Chat and Discover keep launch, preparation and transfer approvals
   }).listen(0,'127.0.0.1');
   t.after(() => { server.close(); server.closeAllConnections(); });
   await once(server,'listening');
-  const browser = await chromium.launch({executablePath:process.env.STRATA_TEST_CHROME});
+  const browser = await chromium.launch({ env: testBrowserEnvironment(), executablePath:process.env.STRATA_TEST_CHROME});
   t.after(() => browser.close());
-  const page = await browser.newPage({viewport:{width:1180,height:840},reducedMotion:'reduce'});
+  const page = await browser.newPage({ locale: 'en-US', viewport:{width:1180,height:840},reducedMotion:'reduce'});
   page.setDefaultTimeout(7500);
+  // The first navigation includes Vite's cold dependency scan. Keep interaction deadlines separate.
+  page.setDefaultNavigationTimeout(60000);
   await page.routeWebSocket(/^ws:\/\/127\.0\.0\.1:\d+\/\?token=/, () => {});
   const errors = [], operations = [], plans = [], transfers = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -80,8 +84,9 @@ test('library, Chat and Discover keep launch, preparation and transfer approvals
     }
     if (path === '/api/workspaces') return respond({workspaces:[]});
     if (path === '/api/chats' || path === '/api/agent/pending') return respond({chats:[]});
-    if (path === '/api/setup') return respond({complete:true,app:{version:'0.2.35'}});
-    if (path === '/api/engine') return respond({engine:{version:'0.2.35'},beginner:{},expert:[]});
+    if (path === '/api/app/build') return respond({host:product.version,shell:null});
+    if (path === '/api/setup') return respond({complete:true,app:{version:product.version}});
+    if (path === '/api/engine') return respond({engine:{version:product.version},beginner:{},expert:[]});
     if (path === '/api/serving') return respond({requests:[],stats:{running:0,waiting:0}});
     if (path === '/api/skills') return respond([]);
     if (path === '/api/models') return respond({variants:[],families:[]});
