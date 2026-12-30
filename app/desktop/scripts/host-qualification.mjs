@@ -1,7 +1,7 @@
 /**
  * Native-only release qualification: the packaged App Host is started and checked, not assumed.
  *
- * The Host has no lock file. Its single-instance lock is the exclusive loopback listener on
+ * The Host can encounter a busy chat store before it tries the exclusive loopback listener on
  * STRATA_PORT: a second Host that cannot bind asks /api/health whether the holder is an App Host
  * and attaches to it (exit 0, "already answers on port") instead of starting a second server
  * (app/host/server/index.mjs, #8819). This runs the Host the way the packaged shell does
@@ -12,7 +12,7 @@
  */
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -53,6 +53,23 @@ function portHeld(port) {
   });
 }
 
+// A busy chat store logs to stdout, while EADDRINUSE reports to stderr.
+export function reportedExistingHost({ stdout, stderr }, port) {
+  return [stdout, stderr].some(stream => stream.split(/\r?\n/).some(line => {
+    const match = /^\[strata\] A Strata host already answers on port (\d+)(?:\.|: not starting a second one, the app attaches to it\.)$/.exec(line);
+    return match?.[1] === String(port);
+  }));
+}
+
+// The installer rejects cache directories even when they are empty.
+export function assertNoControlBytecode(control) {
+  for (const entry of readdirSync(control, { withFileTypes: true, recursive: true })) {
+    if (/^__pycache__$|\.pyc$/i.test(entry.name)) {
+      throw new Error('Unexpected Python cache in staged Control: ' + join(entry.parentPath, entry.name));
+    }
+  }
+}
+
 function startHost(node, entry, cwd, env) {
   const child = spawn(node, [entry], { cwd, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
   const output = { stdout: '', stderr: '' };
@@ -61,7 +78,8 @@ function startHost(node, entry, cwd, env) {
   child.stderr.setEncoding('utf8').on('data', chunk => keep('stderr', chunk));
   const state = { exit: null };
   const exited = new Promise(resolveExit => {
-    child.once('exit', (code, signal) => { state.exit = { code, signal }; resolveExit(state.exit); });
+    // Wait for both pipes to drain before checking the attach message.
+    child.once('close', (code, signal) => { state.exit = { code, signal }; resolveExit(state.exit); });
     child.once('error', error => { state.exit = { code: null, signal: null, error }; resolveExit(state.exit); });
   });
   return { child, exited, output, state };
@@ -119,6 +137,8 @@ export async function qualifyPackagedHost({ root, resources }) {
   for (const key of Object.keys(env)) if (/^(STRATA_|LLAMA_|GGML_|NODE_|PYTHON|HAKUA_)/i.test(key)) delete env[key];
   const home = join(profile, 'home');
   Object.assign(env, {
+    // Control imports must not add bytecode to the hash-checked app stage.
+    PYTHONDONTWRITEBYTECODE: '1',
     HOME: home, USERPROFILE: home,
     LOCALAPPDATA: join(profile, 'Local'), APPDATA: join(profile, 'Roaming'),
     XDG_DATA_HOME: join(profile, 'xdg-data'), XDG_STATE_HOME: join(profile, 'xdg-state'), XDG_CONFIG_HOME: join(profile, 'xdg-config'),
@@ -140,7 +160,7 @@ export async function qualifyPackagedHost({ root, resources }) {
     second = startHost(node, entry, hostDir, env);
     const refusal = await within(second.exited, REFUSAL_TIMEOUT_MS, 'the second Host launch to be refused by the held port');
     if (refusal.code !== 0) throw new Error(`the second Host launch was not refused by the lock (${describeExit(refusal)}); stderr: ${tail(second.output.stderr)}`);
-    if (!/already answers on port/.test(second.output.stderr)) throw new Error(`the second Host launch exited 0 without naming the held port; stderr: ${tail(second.output.stderr)}`);
+    if (!reportedExistingHost(second.output, port)) throw new Error(`the second Host launch exited 0 without naming port ${port}; stdout: ${tail(second.output.stdout)}; stderr: ${tail(second.output.stderr)}`);
     if (first.state.exit) throw new Error(`the first Host exited while the second launch was refused (${describeExit(first.state.exit)}); stderr: ${tail(first.output.stderr)}`);
     const feature = await request(`http://127.0.0.1:${port}/api/app/build`);
     if (!feature.ok || feature.body?.host !== hostVersion)
@@ -154,6 +174,7 @@ export async function qualifyPackagedHost({ root, resources }) {
     if (alive(first.child.pid)) throw new Error(`the Host process ${first.child.pid} is still alive after its exit`);
     for (let tries = 0; tries < 50 && await portHeld(port); tries++) await sleep(100);
     if (await portHeld(port)) throw new Error(`port ${port} is still held after the Host exited: an orphan listener is left`);
+    assertNoControlBytecode(control);
     return `pid=${first.child.pid} port=${port}, /api/health ok (uptimeSec=${health.uptimeSec}, backend=${health.backend?.kind ?? 'none'}); lock held by the Host, second launch refused (exit 0: "already answers on port"); /api/app/build host=${feature.body.host}; stopped via /api/control/shutdown (exit 0), port released`;
   } finally {
     for (const host of [second, first]) {

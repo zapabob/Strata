@@ -26,7 +26,8 @@ Check that the release lists the exact filename before downloading. Choose one p
 | `Strata-All-in-One-v0.20.0-windows-x64-cuda135.zip` | **App and CUDA 13.5 engines.** Close Strata. Extract everything to a short local path and run `Start-Strata.cmd`. Setup creates a per-user copy on first launch. |
 | `Strata-0.20.0-windows-x64-setup.exe` | **Update the desktop app.** Back up chats and settings, close Strata and select your current installation folder. Install the engine separately. |
 | `Strata-0.20.0-windows-x64-portable.zip` | **Portable app.** Extract the entire archive to a fresh folder and run `strata-desktop.exe`. Install the engine separately. |
-| `Strata-glimmer-v0.20.0-windows-x64-cuda135.exe` | **Muse-Glimmer engine only.** For an existing CUDA setup. Choose the All-in-One ZIP for a first installation. |
+
+The All-in-One archive contains two builds of the unified engine. Control selects the appropriate model geometry, `flash_next` or `q4_lite`. Both builds include Muse-Glimmer. For the image runner, use `strata.exe --family muse-glimmer --glimmer-image` followed by the runner options. A separate Glimmer download is unnecessary.
 
 Before opening the file, compare its entire SHA-256 hash with the entry for that filename in `SHA256SUMS` from the same release. This PowerShell example checks the All-in-One ZIP.
 

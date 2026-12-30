@@ -1,0 +1,14 @@
+﻿# Strata dual246 on two physical GPUs
+
+## Scope and selection
+Reuse the completed GPUCC and GPUIR experiment to test the merged engine while independently building the two distribution profiles. No edits to the compiler checkout. C:/Dev/gpucc/build-win/dual246/strata.exe reports Strata 0.20.0, geometry flash_next, Q4S ON and nine families. SHA-256 7daf34957b2d242d215eda2e2facdaa07837210801ced802ee02f9b6c84cc799. The build uses C:/Dev/g246/engine with CUDA 86-real and 120-real, GPUIR run strata-1798619098673719900. It lacks a pinned STRATA_BUILD_ID and has the separate Glimmer, Q38 and Universal options disabled. Keep it separate from the distribution profiles.
+
+## Experiment
+Read-only local Muse-Glimmer-1.5-30B-CHiPS-Abliterated-UD-IQ4_XS.gguf (15,678,766,368 bytes). Set CUDA_DEVICE_ORDER=PCI_BUS_ID. In separate empty scratch directories run strata.exe --family muse-glimmer --model MODEL --tokens 3,1,4 --n 2 --device INDEX --qsa-index off --vram-budget-mib VRAM --ram-budget-mib RAM --nvme-dir SCRATCH --dump-logits SCRATCH/out.bin. Device 1 RTX 5060 Ti used limits 10000 and 8192 MiB, device 0 RTX 3080 used 7200 and 10240 MiB. The independent placement-only probe is excluded.
+
+## Evidence and limitations
+Both processes exited 0, read 13,885,401,088 bytes via direct GGUF and generated 13266 197. C:/Dev/dualinfer246 and C:/Dev/dualinfer86-246 contain model.log and out.bin. Each dump contains one 202,048-element little-endian float32 vector. All values finite, top index 13266, zero differences and matching SHA-256 dc4ed7c3b2fdd028d6783998b88990a3277dff8b3358c99a4765e37ca7def85b. This checks one prompt on one physical model. Recheck the distribution artifacts before publishing. No throughput comparison or full model coverage is claimed.
+
+## Reference suite and incremental check
+- python -B -m tools.oracle selftest returned ok=true (C:/Dev/oracle246-py.log). tools.oracle.parity.evaluate_parity_gate on the two real 202,048-value dumps gave top1 and top-100 Jaccard 1.0, KL, RMSE and max absolute error 0.0 (oracle246-parity.json). This is cross-device parity, not a full independent FP64 forward.
+- The existing b-oracle-native CMake cache belongs to a different source tree. Used the merged source only. After correcting PATH initialization for MSVC, cmake -G Ninja -S tools/oracle/native -B ../oracle246 -DCMAKE_BUILD_TYPE=Release "-DCMAKE_CUDA_ARCHITECTURES=86;120" and cmake --build ../oracle246 --parallel 2 produced the reference targets. strata-oracle-cpp20.exe and strata-oracle-cuda135-tc.exe passed C11/C++20 and both GPUs (oracle246-cpu.log and oracle246-gpu.log). Incremental recheck reported ninja: no work to do (oracle246-incremental.log). No additional full engine build was started. Reuse the engine object trees after the native build processes release their locks. The oracle cannot by itself change the geometry a binary supports.

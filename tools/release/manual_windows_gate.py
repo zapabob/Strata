@@ -16,6 +16,7 @@ from typing import BinaryIO
 PAYLOADS = ('Strata-0.12.7-windows-x64-setup.exe', 'Strata-0.12.7-windows-x64-portable.zip')
 SUMS = 'SHA256SUMS'
 WINDOWS_GLIMMER = 'windows-cuda135-glimmer'
+WINDOWS_UNIFIED = 'windows-cuda135-unified'
 
 
 def payload_names(tag: str) -> tuple[str, str]:
@@ -51,14 +52,16 @@ def contract(manifest: dict, tag: str, *, candidate: bool = False) -> tuple[str,
     if not isinstance(qualified, bool) or (not candidate and qualified is not True):
         raise ValueError('Windows release not qualified')
     windows_only = 'manual_profile' in manifest
-    if windows_only and manifest['manual_profile'] != WINDOWS_GLIMMER:
+    if windows_only and manifest['manual_profile'] not in (WINDOWS_GLIMMER, WINDOWS_UNIFIED):
         raise ValueError('unknown manual release profile')
     if windows_only or 'additional_assets' in manifest or 'additional_assets_qualified' in manifest:
         extra = windows_additional_names(tag) if windows_only else additional_names(tag)
+        if manifest.get('manual_profile') == WINDOWS_UNIFIED:
+            extra = extra[:1]
         approved = manifest.get('additional_assets_qualified')
         if manifest.get('additional_assets') != list(extra) or type(approved) is not bool:
             if windows_only:
-                raise ValueError('expected Windows All-in-One and standalone Glimmer with a separate approval')
+                raise ValueError('expected exact Windows profile assets with a separate approval')
             raise ValueError('expected both All-in-One packages and both Ubuntu engines with a separate approval')
         if any(manifest.get(key) != tag[1:] for key in ('engine_version', 'engine_source_version', 'control_version', 'terminal_version')):
             raise ValueError('additional assets require matching engine, Control and Terminal versions')
@@ -155,21 +158,22 @@ def verify(stage: Path, pin: str, payloads: tuple[str, ...] = PAYLOADS, *, requi
     # build_ubuntu uses the same receipt checker for its individual tarballs.
     if len(payloads) == 1 and payloads[0].endswith('.tar.gz'):
         return
-    if len(payloads) not in (2, 4, 6):
+    if len(payloads) not in (2, 3, 4, 6):
         raise ValueError('expected a Windows app pair or a complete release profile')
     version = payloads[0][len('Strata-'):-len('-windows-x64-setup.exe')]
     if payloads[:2] != payload_names('v' + version):
         raise ValueError('wrong Windows app pair')
-    if len(payloads) == 4 and payloads[2:] != windows_additional_names('v' + version):
+    if len(payloads) in (3, 4) and payloads[2:] != windows_additional_names('v' + version)[:len(payloads)-2]:
         raise ValueError('wrong Windows-only payloads')
     with checked_open(payloads[0]) as installer:
         check_pe_version(installer, version)
-    verify_portable(stage / payloads[1], version, require_cli=require_cli or len(payloads) == 4)
-    if len(payloads) == 4:
+    verify_portable(stage / payloads[1], version, require_cli=require_cli or len(payloads) in (3, 4))
+    if len(payloads) in (3, 4):
         hashes = {name: digest_path(stage / name) for name in payloads[:2]}
         source = verify_all_in_one(stage / payloads[2], version, hashes)
-        with checked_open(payloads[3]) as engine:
-            check_pe_version(engine, version, glimmer_source=source)
+        if len(payloads) == 4:
+            with checked_open(payloads[3]) as engine:
+                check_pe_version(engine, version, glimmer_source=source)
     elif len(payloads) == 6:
         verify_additional(stage, payloads)
 
@@ -495,7 +499,7 @@ def build_stage(stage: Path, manifest_path: Path, installed: Path) -> str:
         receipt = f'{setup_digest}  {names[0]}\n{archive_digest}  {names[1]}\n'.encode('ascii')
         (out / SUMS).write_bytes(receipt)
         pin = validate_receipt(receipt, names)
-        verify(out, pin, names, require_cli=manifest.get('manual_profile') == WINDOWS_GLIMMER)
+        verify(out, pin, names, require_cli=manifest.get('manual_profile') in (WINDOWS_GLIMMER, WINDOWS_UNIFIED))
         if os.path.lexists(stage):
             raise ValueError('stage is no longer fresh')
         out.rename(stage)
@@ -889,7 +893,7 @@ def build_all_in_one(output: Path, manifest_path: Path, app: Path, app_pin: str,
                      components: tuple[Path, Path], pins: tuple[str, str], dry_run: bool = False) -> tuple[str, str]:
     manifest = load_manifest(manifest_path)
     names = contract(manifest, manifest.get('tag'), candidate=True)
-    if len(names) not in (4, 6) or manifest['additional_assets_qualified'] is not False:
+    if len(names) not in (3, 4, 6) or manifest['additional_assets_qualified'] is not False:
         raise ValueError('declare the unqualified additional release assets before packaging')
     if not output.is_absolute() or '..' in output.parts or os.path.lexists(output):
         raise ValueError('provide a fresh absolute All-in-One output directory')
@@ -901,7 +905,7 @@ def build_all_in_one(output: Path, manifest_path: Path, app: Path, app_pin: str,
         if any(path.is_relative_to(other) or other.is_relative_to(path) for other in roots[:i]):
             raise ValueError('all input and output trees must be separate')
     version = manifest['product_version']
-    verify(app, app_pin, names[:2], require_cli=manifest.get('manual_profile') == WINDOWS_GLIMMER)
+    verify(app, app_pin, names[:2], require_cli=manifest.get('manual_profile') in (WINDOWS_GLIMMER, WINDOWS_UNIFIED))
     inputs = {name: app / name for name in names[:2]}
     commits = set()
     for directory, geometry, component, pin in zip(component_dirs(version), GEOMETRIES, components, pins, strict=True):

@@ -196,7 +196,7 @@ def sync_manual_manifest(data: dict, version: str) -> dict:
     if data.get("distribution") != "unsigned-manual":
         raise ValueError("expected the Hakua manual Windows contract")
     fields = manual_fields(version)
-    if "manual_profile" in data and data["manual_profile"] != "windows-cuda135-glimmer":
+    if "manual_profile" in data and data["manual_profile"] not in ("windows-cuda135-glimmer", "windows-cuda135-unified"):
         raise ValueError("unknown manual release profile")
     if "manual_profile" in data or "additional_assets" in data:
         # Archive names must never cross product versions. Approvals belong
@@ -207,7 +207,9 @@ def sync_manual_manifest(data: dict, version: str) -> dict:
             f"Strata-{version}-ubuntu-x86_64-cuda135-q4-lite.tar.gz",
             f"Strata-All-in-One-v{version}-ubuntu-x86_64-cuda135.tar.gz",
         ]
-        if "manual_profile" in data:
+        if data.get("manual_profile") == "windows-cuda135-unified":
+            expected = expected[:1]
+        elif "manual_profile" in data:
             expected = [expected[0], f"Strata-glimmer-v{version}-windows-x64-cuda135.exe"]
         if data.get("additional_assets") != expected or data.get("product_version") != version:
             fields.update(additional_assets=expected, additional_assets_qualified=False)

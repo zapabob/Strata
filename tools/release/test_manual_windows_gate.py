@@ -537,6 +537,19 @@ class AdditionalAssets(unittest.TestCase):
         self.declaration.write_text(json.dumps(self.data), encoding='utf-8')
         return (*self.base, self.extra[0], standalone)
 
+    def test_unified_windows_requires_exact_aio_and_both_approvals(self):
+        self.windows_profile()
+        self.data.update(manual_profile='windows-cuda135-unified', additional_assets=[self.extra[0]])
+        expected = (*self.base, self.extra[0])
+        self.assertEqual(gate.contract(self.data, self.tag, candidate=True), expected)
+        approved = dict(self.data, windows_qualified=True, additional_assets_qualified=True)
+        self.assertEqual(gate.contract(approved, self.tag), expected)
+        for change in (dict(windows_qualified=False), dict(additional_assets_qualified=False),
+                       dict(additional_assets=[]), dict(additional_assets=list(self.extra)),
+                       dict(manual_profile='windows-cuda135-glimmer')):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                gate.contract(dict(approved, **change), self.tag)
+
     def test_windows_only_requires_explicit_profile_and_distinct_approvals(self) -> None:
         names = self.windows_profile()
         self.assertEqual(gate.contract(self.data, self.tag, candidate=True), names)
@@ -556,8 +569,12 @@ class AdditionalAssets(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 gate.contract(dict(approved, **change), self.tag)
 
-    def stage_windows(self) -> tuple[str, ...]:
+    def stage_windows(self, *, unified=False) -> tuple[str, ...]:
         names = self.windows_profile()
+        if unified:
+            self.data.update(manual_profile='windows-cuda135-unified', additional_assets=[self.extra[0]])
+            self.declaration.write_text(json.dumps(self.data), encoding='utf-8')
+            names = names[:3]
         with zipfile.ZipFile(self.app / self.base[1], 'a') as app:
             for path in ('strata.py', 'strata_cli/__init__.py', 'strata_cli/launch/__init__.py',
                          'strata_control/__init__.py', 'serve/server.py'):
@@ -572,7 +589,8 @@ class AdditionalAssets(unittest.TestCase):
         self.assertEqual(self.build()[0], names[2])
         for name in self.base:
             (self.output / name).write_bytes((self.app / name).read_bytes())
-        (self.output / names[3]).write_bytes(glimmer_pe(self.version, self.commit))
+        if not unified:
+            (self.output / names[3]).write_bytes(glimmer_pe(self.version, self.commit))
         return names
 
     def pin_windows(self, names: tuple[str, ...]) -> str:
@@ -657,6 +675,16 @@ class AdditionalAssets(unittest.TestCase):
         result = subprocess.run([sys.executable, '-I', '-B', '-c', textwrap.dedent(body)], cwd=self.root,
                                 env=env, capture_output=True, timeout=120, text=True)
         self.assertEqual(result.returncode == 0, success, result.stderr)
+
+    def test_unified_windows_archive_and_tag_inspection(self):
+        self.output = self.root / 'files'
+        names = self.stage_windows(unified=True)
+        gate.verify(self.output, self.pin_windows(names), names)
+        self.inspect_workflow()
+        (self.output / names[2]).write_bytes(b'invalid archive')
+        with self.assertRaises((ValueError, zipfile.BadZipFile)):
+            gate.verify(self.output, self.pin_windows(names), names)
+        self.inspect_workflow(success=False)
 
     def test_tag_inspection_windows_only(self) -> None:
         self.output = self.root / 'files'

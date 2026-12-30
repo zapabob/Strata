@@ -4,12 +4,12 @@
 
 - **All-in-One ZIP** includes the desktop setup and two CUDA 13.5 engine components. Extract the whole archive into an empty folder and run `Start-Strata.cmd`.
 - **Setup EXE** updates the desktop, bundled CLI and Control. **Portable ZIP** carries the same app files for a separate directory. These two downloads need a separate engine.
-- **Glimmer EXE** is for an existing CUDA installation. Use the complete bundle for a new installation.
+- **Muse-Glimmer** is included in both unified engines in the All-in-One ZIP. A compatible DFlash drafter is a separate model file.
 - These Windows files are unsigned. Compare the SHA-256 of each downloaded file with its line in `SHA256SUMS` before use. Model weights, voice recordings, adapters and NVIDIA drivers are separate.
 
 ## Desktop, CLI and engine
 
-This release integrates [Strata v0.2.45](https://github.com/Niko1221/Strata/releases/tag/v0.2.45). Export a benchmark as a standard or ranked PNG without sending the result to an image service. For the unsigned Windows package, update manually. Window controls remain available while the in-app updater is disabled.
+This release integrates [Strata v0.2.46](https://github.com/Niko1221/Strata/releases/tag/v0.2.46). Export a benchmark as a standard or ranked PNG without sending the result to an image service. For the unsigned Windows package, update manually. Window controls remain available while the in-app updater is disabled.
 
 The unified executable selects the image-capable Muse runner with `--family muse-glimmer --glimmer-image`. Keep the research runner’s GPU ordinal list, RAM budgets and Julietta options separate from image options such as `--parallel`. For example, `--gpus 2` in image mode is a device count. The research runner accepts a comma-separated list such as `--gpus 0,1`.
 
@@ -34,7 +34,7 @@ We compared 4,373,048 sampled values per device against an independent C++20 FP6
 
 ## 日本語
 
-公式Strata v0.2.45を取り込みました。ベンチマーク画面から、標準版とランキング版の画像を端末内でPNGに書き出せます。Windowsの手動配布版では、アプリ内の自動更新を無効にし、ウィンドウ操作を使えるようにしています。
+公式Strata v0.2.46を取り込みました。ベンチマーク画面から、標準版とランキング版の画像を端末内でPNGに書き出せます。Windowsの手動配布版では、アプリ内の自動更新を無効にし、ウィンドウ操作を使えるようにしています。
 
 GUIとCLIで同じ統合エンジンを使えます。画像対応のMuseでは `--gpus 2` がGPUの台数を表します。研究版でGPU番号を列挙する `--gpus 0,1` やJuliettaの引数は、画像用オプションと分けて指定します。
 

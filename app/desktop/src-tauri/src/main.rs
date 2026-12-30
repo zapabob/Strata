@@ -389,6 +389,8 @@ fn apply_runtime_policy(cmd: &mut Command, res: &Path) {
     if MANUAL_UPDATES_ONLY {
         cmd.env("STRATA_DISTRIBUTION_PROFILE", "unsigned-manual");
     }
+    // Imports must leave the verified Control installation unchanged across launches.
+    cmd.env("PYTHONDONTWRITEBYTECODE", "1");
     cmd.env("STRATA_NO_ACQUIRE", "1");
     if let Some(dir) = control_dir(res) {
         cmd.env("STRATA_CONTROL_DIR", dir);
@@ -2023,6 +2025,7 @@ mod tests {
             import assert from 'node:assert/strict';
             const {LOCAL_BACKENDS,findLocalBackend}=await import(pathToFileURL(process.argv[2]));
             const env=process.env;
+            assert.equal(env.PYTHONDONTWRITEBYTECODE,'1');
             assert.equal(env.STRATA_NO_ACQUIRE,'1');
             assert.equal(env.STRATA_BIND,'127.0.0.1');
             assert.equal(env.STRATA_WINDOW_TOKEN,'test-window');
@@ -2077,6 +2080,7 @@ mod tests {
         assert_eq!(env.get("STRATA_PORT").map(String::as_str), Some("47831"));
         assert_eq!(env.get("STRATA_SHUTDOWN_TOKEN").map(String::as_str), Some("s3cret"));
         assert_eq!(env.get("STRATA_PACKAGED").map(String::as_str), Some("1"));
+        assert_eq!(env.get("PYTHONDONTWRITEBYTECODE").map(String::as_str), Some("1"));
         assert_eq!(env.get("STRATA_NO_ACQUIRE").map(String::as_str), Some("1"));
         if MANUAL_UPDATES_ONLY {
             assert_eq!(env.get("STRATA_DISTRIBUTION_PROFILE").map(String::as_str), Some("unsigned-manual"));
