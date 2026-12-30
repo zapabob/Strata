@@ -25,3 +25,9 @@ From app/host
 ## Remaining scope
 
 Component rendering covers missing families. The picker exercise does not simulate an incomplete catalogue in the installed desktop. The source checks for custom models depend on implementation syntax. Run the desktop tests against the next packaged release before claiming an installed fix. The full host suite was not rerun.
+
+## Browser follow-up
+
+Added app/host/tests/browser/catalog-recovery.mjs. Run node tests/browser/catalog-recovery.mjs from app/host. Playwright intercepts all requests and mounts the real NativeModels component with a synthetic native state. The test exercises an omitted families key, null and a restored empty array in one session. It checks the empty state, the second Muse probe and the resulting button, and rejects browser exceptions.
+
+Initial fixture review found that an unhandled /api/native refresh could overwrite the empty state with an error. Returning the same initial snapshot on refresh removed this race. Three consecutive runs passed. Substituting only the v0.20.0 NativeModels.tsx via an in-memory esbuild plugin reproduced the undefined length error before the first Muse probe. No packaged assets, GPU or user settings were involved.
