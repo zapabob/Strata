@@ -2,17 +2,17 @@
 
 [日本語](README.ja.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Français](README.fr.md) · [Polski](README.pl.md) · [Português do Brasil](README.pt-BR.md) · [简体中文](README.zh-CN.md)
 
-Windows 0.20.2 includes the Discover fix for model families with no available versions and the Muse TP2 synchronisation fix. Skip both 0.20.1 patches. If you installed TP2 Patch 2, restore its original routing with **R** in `Strata-TP2.cmd` before updating.
+Run models locally through the desktop app, CLI or HTTP API. Start a conversation in **Chat**, open **Serving** for the local endpoint and use **Monitor** to compare memory use, prompt processing and generation speed.
 
-Hakua runs models locally through Strata's desktop app, terminal and HTTP API. Use **Chat** for a first conversation, **Serving** for the local endpoint and **Monitor** to see memory, prompt processing and generation speed separately.
+**Windows x64 · v0.20.2** · [All-in-One ZIP](https://github.com/zapabob/Strata/releases/download/v0.20.2/Strata-All-in-One-v0.20.2-windows-x64-cuda135.zip) · [Desktop and CLI setup](https://github.com/zapabob/Strata/releases/download/v0.20.2/Strata-0.20.2-windows-x64-setup.exe) · [Release notes](https://github.com/zapabob/Strata/releases/tag/v0.20.2)
 
-[Published downloads](https://github.com/zapabob/Strata/releases/latest) | [Hardware and models](docs/AI_REFERENCE.md) | [Troubleshooting](docs/TROUBLESHOOTING.md)
-
-**Windows x64** · For a new installation, choose the [All-in-One ZIP](https://github.com/zapabob/Strata/releases/download/v0.20.2/Strata-All-in-One-v0.20.2-windows-x64-cuda135.zip). It includes the desktop app, CLI and both CUDA engine builds. See [installation and checksum verification](#get-started-on-windows-x64).
+Choose the ZIP for a first installation or to update both Flash and Q4 Lite engines. Setup updates the desktop app and CLI in place. Both downloads are unsigned. [Installation and checksums](#get-started-on-windows-x64) · [Hardware and models](docs/AI_REFERENCE.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
 
 ## What changed in 0.20.2
 
-This release integrates [upstream 0.2.47](https://github.com/Niko1221/Strata/releases/tag/v0.2.47). During launch planning, Strata reuses catalogue lookups while retaining per-model context limits and GPU roles. The Models page can recover from an incomplete catalogue. The 0.20.0 catalogue fix is already included.
+Built on [upstream 0.2.47](https://github.com/Niko1221/Strata/releases/tag/v0.2.47), this release keeps Discover usable when a model family has no available versions. Muse TP2 uses CUDA events to coordinate work across GPUs. Launch planning reuses catalogue lookups and keeps per-model context limits and GPU roles.
+
+**Upgrading from 0.20.1** · Both fixes are included. If you applied TP2 Patch 2, close Strata and select **R** in `Strata-TP2.cmd` to restore normal engine selection before updating.
 
 | Workflow | What to expect |
 | --- | --- |

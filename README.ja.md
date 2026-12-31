@@ -2,15 +2,17 @@
 
 [English](README.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Français](README.fr.md) · [Polski](README.pl.md) · [Português do Brasil](README.pt-BR.md) · [简体中文](README.zh-CN.md)
 
-Windows版 0.20.2には、利用可能なバージョンがないモデルで検索画面が開かなくなる問題と、Muse TP2のGPU間同期の修正が含まれます。0.20.1用のパッチは不要です。TP2 Patch 2を適用済みの場合は、更新前に `Strata-TP2.cmd` の **R** で元の起動設定に戻してください。
+手元のPCで言語モデルを動かし、デスクトップアプリ、CLI、ローカルHTTP APIから利用できます。**Chat** で対話し、**Monitor** でメモリ使用量、入力処理速度、生成速度を確認できます。
 
-手元のPCで言語モデルを動かし、**Chat**、ターミナル、ローカルAPIから利用できます。画像対応モデルには写真を添えて質問できます。**Monitor** にはメモリ使用量と、入力処理・回答生成それぞれの速度が表示されます。速度を比較するときは、モデル、入力文、コンテキスト上限、投機設定、温度を揃えてください。
+**Windows x64 · v0.20.2**　[エンジン込みの一括導入](https://github.com/zapabob/Strata/releases/download/v0.20.2/Strata-All-in-One-v0.20.2-windows-x64-cuda135.zip) · [アプリの上書き更新](https://github.com/zapabob/Strata/releases/download/v0.20.2/Strata-0.20.2-windows-x64-setup.exe) · [リリースノート](https://github.com/zapabob/Strata/releases/tag/v0.20.2)
 
-[配布一覧](https://github.com/zapabob/Strata/releases) · [v0.20.2 リリースノート](https://github.com/zapabob/Strata/releases/tag/v0.20.2) · [対応機器とモデル](docs/AI_REFERENCE.md) · [トラブル対処](docs/TROUBLESHOOTING.md)
+初めて使う方やエンジンも更新する方は、FlashとQ4 Liteを同梱したAll-in-One ZIPを選んでください。セットアップEXEはGUIとCLIを更新します。どちらも未署名です。[導入手順とSHA-256の確認](#windows-x64で使い始める) · [対応機器とモデル](docs/AI_REFERENCE.md) · [トラブル対処](docs/TROUBLESHOOTING.md)
 
 ## 0.20.2の変更点
 
-[公式 0.2.47](https://github.com/Niko1221/Strata/releases/tag/v0.2.47) を統合しました。モデル一覧のデータが一時的に欠けても、モデル管理画面を開いて再取得できます。0.20.0向けの修正パッチは適用不要です。
+[公式 0.2.47](https://github.com/Niko1221/Strata/releases/tag/v0.2.47)をベースに、利用可能なバージョンがない場合も「モデルを探す」を開けるよう修正しました。Muse TP2では、GPU間の処理順序をCUDAイベントで制御します。
+
+**0.20.1からの更新**　旧パッチの再適用は不要です。TP2 Patch 2を適用済みの場合は、更新前にStrataを終了し、`Strata-TP2.cmd` の **R** で元の起動設定に戻してください。
 
 - **起動設定**　モデルごとのコンテキスト上限やGPUの役割指定を維持し、起動プランの作成中にカタログの参照結果を再利用します。
 - **Muse**　画像を添える場合は画像対応の実行経路を選びます。Juliettaなどの研究用引数と画像用引数を同時に指定した場合は、起動時に理由を表示して停止します。
