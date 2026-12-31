@@ -23,6 +23,7 @@
 #include "strata/kernels/kv_q8.hpp"
 #include "strata/kernels/kv_q4.hpp"
 #include "strata/kernels/pdl.hpp"
+#include "strata/kernels/sol_attn2_sm120.hpp"
 #define STRATA_Q81_FASTMATH_DIV
 #include "strata/kernels/q8_1_finite.hpp"
 
@@ -8187,6 +8188,18 @@ bool qsa_prompt_attn_batch(const float* q, const QsaAttnPools& pools, const int3
         return launch_i8(q, pools, ids, steps, cap, s, attn, n_q, st);
     }
     if (!pools.k_pool || !pools.v_pool) return false;
+#if !defined(__HIPCC__)
+    // Opt-in Blackwell SM120 Sol-Attn2 (arXiv:2612.45446v1) for long FP16 paged-KV prefill (STRATA_SOL_ATTN2=1).
+    // Default OFF: existing FP16 prompt-attention paths remain unchanged.
+    if (pools.storage == memory::KvFormat::Fp16 && sol_attn2::enabled() && n_q >= 64) {
+        if (sol_attn2::qsa_prompt_attn_sol2_f16(q, pools.k_pool, pools.v_pool, pools.page_table, steps,
+                                                (int) s.n_head, (int) s.n_head_kv, (int) s.page_size,
+                                                (int) n_q, attn, stream)) {
+            strata::dispatch::Stats::get().note("qsa_prompt_sol_attn2");
+            return true;
+        }
+    }
+#endif
     if (volta && pools.storage==memory::KvFormat::Bf16)return false;
     if (volta) return launch70<0>(q, pools, ids, steps, cap, s, attn, n_q, st);
 #if !defined(__HIPCC__)
