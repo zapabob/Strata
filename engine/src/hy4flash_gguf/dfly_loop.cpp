@@ -201,6 +201,9 @@ DflyFinish dfly_generate(const std::string& gguf, const Geometry& g, const std::
         }
     }
     DflyConfidenceGate gate(gcfg, &rt.verify_costs);
+    strata_spec_runner_t unified_runner{};
+    strata_spec_runner_init(&unified_runner, 8);
+    const bool recovered_from_untrusted = (!rt.trusted && cache.len == 0);
     if (!rt.trusted && cache.len != 0) {
         err = "dfly: the cache is not trusted after an earlier failure; start from position 0";
         return DflyFinish::error;
@@ -221,6 +224,9 @@ DflyFinish dfly_generate(const std::string& gguf, const Geometry& g, const std::
         return DflyFinish::error;
     }
     rt.trusted = true;
+    if (recovered_from_untrusted) {
+        (void) strata_spec_record_rebuild_result(&unified_runner, 1);
+    }
     if (N >= cache.max_tokens) {
         err = "dfly: prompt + max_new exceeds the " + std::to_string(cache.max_tokens) + " reserved positions";
         return DflyFinish::error;
@@ -606,6 +612,7 @@ DflyFinish dfly_generate(const std::string& gguf, const Geometry& g, const std::
             st.propose_ms += propose_ms;
             if (r == DflyResult::safe_fallback) {
                 ++st.fallbacks;
+                (void) strata_spec_handle_propose_status(&unified_runner, STRATA_SPEC_STATUS_SAFE_FALLBACK);
                 if (log_on()) std::fprintf(stderr, "DFLY fallback a=%d: %s\n", a, err.c_str());
                 k = 0;
                 fell_back = true;
@@ -1023,6 +1030,18 @@ DflyFinish dfly_generate(const std::string& gguf, const Geometry& g, const std::
             if (dfly_k > 0) ++st.kv0_chosen;
         }
         ++st.k_rounds[(std::size_t) std::min(total_offered, DflyDrafter::kMaxK)];
+        {
+            strata_spec_verify_plan_t uplan{};
+            uplan.window_t = std::clamp(1 + total_offered, 1, STRATA_SPEC_MAX_WINDOW);
+            strata_spec_outcome_t uout{};
+            uout.window_t = uplan.window_t;
+            uout.accepted = std::max(0, r);
+            uout.emitted = std::max(0, m);
+            uout.used_prob_acceptance = 0;
+            uout.status = STRATA_SPEC_STATUS_OK;
+            (void) strata_spec_record_round(&unified_runner, &uplan, &uout);
+            st.unified_telemetry = unified_runner.telemetry;
+        }
         if (log_on()) {
             char cs[64] = "-";
             int o = 0;

@@ -52,6 +52,10 @@ class SmallPacks(unittest.TestCase):
         cls.packer = _load("strata_dflash2_pack_sel", "tools/dflash2_pack.py")
 
     def setUp(self):
+        # A locally installed selector-aware engine would trigger the offline fallback for the tiny fixture.
+        installed = mock.patch.object(drafting, "installed_engine_exe", return_value=None)
+        installed.start()
+        self.addCleanup(installed.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.dir = Path(self.tmp.name)

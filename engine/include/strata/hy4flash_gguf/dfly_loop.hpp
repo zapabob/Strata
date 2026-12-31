@@ -6,6 +6,7 @@
 #include "strata/hy4flash_gguf/forward.hpp"
 #include "strata/hy4flash_gguf/sampler.hpp"
 #include "strata/hy4flash_gguf/suffix_sam.hpp"
+#include "strata/spec/unified_spec_core.h"
 
 #include <cstdint>
 #include <functional>
@@ -35,6 +36,7 @@ struct DflyStats {
     std::vector<long> reach, hit;              ///< per draft position: compared, matched
     std::map<std::pair<int, int>, long> kr;    ///< (kv, r) of each counted round
     double prefill_ms = 0, decode_ms = 0, propose_ms = 0, verify_ms = 0;
+    strata_spec_telemetry_t unified_telemetry{}; ///< Unified C99 speculative control telemetry (depth-wise & fallbacks)
 };
 
 enum class DflyFinish { stop, length, nonfinite, cancel, error, restart_worker };

@@ -10,11 +10,14 @@
 # building for a pre-Ampere arch would produce a binary that runs and is wrong about its own performance, which is
 # the worst of both outcomes.
 cmake_minimum_required(VERSION 3.24)
-project(strata VERSION 0.21.0 LANGUAGES CXX)
+project(strata VERSION 0.21.0 LANGUAGES C CXX)
+set(CMAKE_C_STANDARD 99)
+set(CMAKE_C_STANDARD_REQUIRED ON)
 # Standalone tests and family targets may not inherit strata_warnings.
 # All translation units must use the same UTF-8 bytes for token separators.
 if(MSVC)
-  add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/utf-8>
+  add_compile_options($<$<COMPILE_LANGUAGE:C>:/utf-8>
+                      $<$<COMPILE_LANGUAGE:CXX>:/utf-8>
                       $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=/utf-8>)
 endif()
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/strata_geometry.cmake)   # -DSTRATA_GEOMETRY=<name>: the model shape the kernels are compiled for (default flash_next, no flag added)

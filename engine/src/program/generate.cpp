@@ -5,6 +5,7 @@
 #include "strata/perf131k/trace.hpp"
 #include "strata/core/tap_plan.hpp"
 #include "strata/core/p2p_safe.hpp"
+#include "strata/spec/unified_spec_core.h"
 #include "../comm/split_dflash2.hpp"
 // src/program/generate.cpp - P2.S6: `strata generate`.
 //
@@ -41654,6 +41655,9 @@ int main(int argc, char** argv) {
                     --T;
                     T_mtp = std::min(T_mtp, T);
                     chain_n = std::max(0, T - T_mtp);
+                    strata_spec_runner_t oom_runner{};
+                    strata_spec_runner_init(&oom_runner, 8);
+                    (void) strata_spec_handle_propose_status(&oom_runner, STRATA_SPEC_STATUS_SAFE_FALLBACK);
                     if (linear_on && !stage_gen()) {
                         std::printf("ERR linear GEN retry window\n");
                         return 1;
@@ -41788,6 +41792,20 @@ int main(int argc, char** argv) {
                 if (chain_n > 0) { ++chain_windows; chain_drafts += chain_n; chain_ok += std::max(0, a - (T_mtp - 1)); }
                 if (!from_sfx && !first_window)
                     for (int d = 0; d < T_mtp - 1 && d < 8 && d <= a; ++d) { ++dp_tested[d]; dp_ok[d] += d < a; }
+                {
+                    strata_spec_verify_plan_t uplan{};
+                    uplan.window_t = std::clamp(T, 1, STRATA_SPEC_MAX_WINDOW);
+                    uplan.use_prob_q = (gated_proposal || strata::spec::mtp_q_applies(use_mtp, req_df2, use_mtp && active_mtp().prob(), from_sfx, first_window, T_mtp)) ? 1 : 0;
+                    strata_spec_outcome_t uout{};
+                    uout.window_t = uplan.window_t;
+                    uout.accepted = std::max(0, a);
+                    uout.emitted = std::max(1, a + 1);
+                    uout.used_prob_acceptance = uplan.use_prob_q;
+                    uout.status = STRATA_SPEC_STATUS_OK;
+                    static thread_local strata_spec_runner_t srv_unified_runner{};
+                    if (first_window) strata_spec_runner_init(&srv_unified_runner, 8);
+                    (void) strata_spec_record_round(&srv_unified_runner, &uplan, &uout);
+                }
                 if (strata::core::MtpDrafter::top2_env() && !from_sfx && !first_window && a < T_mtp - 1 && a < 8) {
                     ++t2_rej[a];
                     if (active_mtp().top2(a) == outv[(size_t) a]) ++t2_hit[a];

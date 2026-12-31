@@ -281,7 +281,8 @@ class WindowsAmd(unittest.TestCase):
                            {"vendor": "1002", "device": 0x744C, "name": "AMD Radeon RX 7900 XTX", "vram_gb": 24.0}]
     IGPU_ONLY = [{"vendor": "1002", "device": 0x15BF, "name": "AMD Radeon 780M Graphics", "vram_gb": 0.5}]
 
-    def test_a_removed_nvidia_card_left_in_the_registry_does_not_win(self):      # #3892
+    @mock.patch.object(ec, "_windows_present_adapters_native", return_value=[])
+    def test_a_removed_nvidia_card_left_in_the_registry_does_not_win(self, _native):      # #3892
         old = {"vendor": "10de", "device": 0x2684, "name": "NVIDIA GeForce RTX 4090", "vram_gb": 24.0}
         new = self.TESTER_A[0]
         with mock.patch.object(ec, "_windows_display_adapters_registry", return_value=[old, new]),                 mock.patch.object(ec, "_windows_adapters_cim", return_value=[dict(new)]):
@@ -303,8 +304,10 @@ class WindowsAmd(unittest.TestCase):
         self.assertEqual(ec._windows_vendor_backend(self.RYZEN_IGPU_AND_CARD), "hip")
         self.assertEqual([c["arch"] for c in ec.windows_amd_cards(self.RYZEN_IGPU_AND_CARD)], ["gfx1100"])
 
-    def test_an_integrated_radeon_alone_is_no_gpu_for_the_engine(self):
-        self.assertIsNone(ec._windows_vendor_backend(self.IGPU_ONLY))
+    def test_supported_and_unsupported_integrated_radeons(self):
+        self.assertEqual(ec._windows_vendor_backend(self.IGPU_ONLY), "hip")
+        self.assertEqual(ec.windows_amd_cards(self.IGPU_ONLY)[0]["arch"], "gfx1103")
+        self.assertIsNone(ec._windows_vendor_backend([self.OWNER_PC[1]]))
         self.assertIsNone(ec._windows_vendor_backend([]))
 
     def test_an_unknown_id_with_its_own_memory_is_a_card_without_an_arch(self):
@@ -320,7 +323,7 @@ class WindowsAmd(unittest.TestCase):
         import setup as strata_setup
         self.assertEqual({k: v for k, v in strata_setup._WIN_AMD_DID.items() if k not in strata_setup.AMD_IGPU_PCI},
                          ec.WIN_AMD_DEVICE_ARCH)
-        self.assertEqual({k: v for k, v in strata_setup.AMD_IGPU_PCI.items() if v == strata_setup.STRIX_HALO_ARCH}, ec.WIN_AMD_UMA_IDS)
+        self.assertEqual({k: v for k, v in strata_setup.AMD_IGPU_PCI.items() if v in {"gfx1151", "gfx1150", "gfx1103"}}, ec.WIN_AMD_UMA_IDS)
         for device in strata_setup.AMD_IGPU_PCI:
             if device not in ec.WIN_AMD_UMA_IDS:
                 self.assertIn(device, ec.WIN_AMD_IGPU_IDS)
@@ -350,7 +353,7 @@ class WrongCardFamily(unittest.TestCase):
         with mock.patch.object(ec, "hip_archs_present", return_value=[]):
             note = ec.status(self.root, backend="cuda")["notice"]
         self.assertTrue(note.startswith("This Strata is for AMD RX 9000 cards. Your PC has an NVIDIA card: download the NVIDIA version from "), note)
-        self.assertIn("https://github.com/Niko1221/Strata/releases", note)
+        self.assertIn("https://github.com/zapabob/Strata/releases", note)
 
     def test_the_matching_family_is_not_blocked(self):
         with mock.patch.object(ec, "hip_archs_present", return_value=["gfx1201"]):

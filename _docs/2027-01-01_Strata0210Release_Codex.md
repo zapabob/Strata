@@ -1,0 +1,23 @@
+# Strata 0.21.0 Windows release qualification
+
+## Scope, baseline and decisions
+
+Preserve the fork and integrate upstream v0.2.48. See the three-way integration record for commit identities and the four registry reviews. git ls-remote upstream HEAD still resolves to the second parent of 3a8c4254a. No new goal or clean rebuild. The canonical CLAUDE-FABLE-5.md and self-review skill were unavailable. Applied the local AGENTS, implementation gate, security, MILSPECLLMOps and hakua-strata-upstream guidance. No PC reboot or new driver operation.
+
+## Changes and evidence
+
+- APP-01. Restored toml_edit 0.20.2 in app/desktop/src-tauri/Cargo.lock after the previous product version replacement also affected that library. Kept the dependency checksum and --locked --offline. cargo build --release --features native-only,tauri/custom-protocol --jobs 1 passed with two warnings. The Control package built from the corrected sources reports 29 models and 7 families. Matched hashes for serve/server.py and serve/nemochonk_kind.py. The sole NCX launch failure from an earlier 67-case run passed in the corrected six-test launch subset.
+- GUI-01. The Edge run timed out. Re-ran the unchanged production-gui.mjs suite using pinned Playwright Chromium headless shell in isolated test directories. Both scenarios passed (inc248/e2e2.log).
+- Q4-01. First wider test attempt used unittest without pytest and allowed discovery of the installed engine and actual Windows adapters. Updated terminal/tests/test_drafting_selector_q4.py and test_engine_component.py to isolate these inputs, verify supported and unsupported UMA, and check the fork download target. Offline pytest on six suites including selector, Q4 Lite, control, component detection and startup returned 110 passed, two skipped, four subtests passed (inc248/q4final.log).
+- BUILD-01. Both parallel attempts hit internal failures in different compiler phases. Compared Git blobs from both parents. q4s_expert.cu matches both, loop_adapter.cu matches the fork, native_mmvq.cu and ncx_kernels.cu match upstream. No evidence sufficient to attribute crashes to the merge or diagnose hardware. The first Flash serial retry recovered three of four compilation failures. Interrupted processes verified absent before resuming. A separate byte-identical copy of build.ninja for Ninja dry runs avoids the unconditional VerifyGlobs check masking the plan. Actual builds use the original graph. inc248/next.py resumed 2 Flash and 20 Q4 compile actions plus linking with LINKREPRO, one and two jobs respectively. No full rebuild. GPUCC and GPUIR accelerate selected steps only.
+- ROLLBACK-01. robocopy /J of installed-0.17.0/Strata and Python check_backup.py verified all 27,741 files with uncached hashes (inc248/backup.json). Keep inc248/rollback private. Do not publish local profiles.
+
+## Review and remaining gates
+
+Scope includes the eight README variants, release metadata and _docs/RELEASE_NOTES_v0.21.0.md. Version substitution errors require scoped lockfile checks. No relaxation of package or hash gates. Upstream issues 12531 and 12807 concern configure diagnostics and TP2 runtime performance respectively. Neither explains compilation failure. Native checks, local update and publication remain pending at this checkpoint.
+
+## Consolidation after interruption
+
+The Windows boot timestamp changed to 01:56:28. After confirming process exit, resumed one Flash and 17 Q4 compile actions. No hardware cause established. The first Flash executable failed cuobjdump -lelf. Isolated ling32_kernels.cu.obj and archived the bad output under inc248/f/invalid-elf. Relative to the recompiled sm_86 image, the original at offset 0x1d5088 contained 16 repeated bytes. Removing these for comparison only gave byte equality. The two sm_120 images were identical. Replayed original object, library and executable commands without byte patching. All 318 images enumerated in the intermediate Flash link.
+
+Another workstream supplied the unified speculative control changes during that build. Treat those intermediate binaries as unqualified. Include the provided C99 control core, C++20 adapters and tests in a new source pin. Explicit STRATA_SPEC_GPUCC enables Win64 GPU compilation of the C core. Other builds retain the C compiler. The Python driver now reports synthetic coverage only and requires a zero failure count. Re-ran python -B tools/spec_acceptance_harness.py with verify-v025, C99 GPU 161.68 ms, unit and acceptance exit zero, max KLD 0.000627, max TVD 0.01275. These are synthetic tests, not model benchmarks. The in-engine changes record control outcomes. They do not make drafter weights interchangeable. Keep the other workstream's local log private.
