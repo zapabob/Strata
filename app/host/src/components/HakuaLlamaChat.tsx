@@ -108,7 +108,7 @@ export function HakuaLlamaChat({access,onClose,onOpenNativePage}:{access:LlamaMe
     <label className="input-field"><span>{tr('Message')}</span><textarea className="st-input" rows={4} maxLength={16384}
       value={input} disabled={busy} onChange={event=>setInput(event.target.value)}/></label>
     <div className="hakua-memory-consent">
-      <label><input type="checkbox" checked={read} disabled={busy} onChange={event=>setRead(event.target.checked)}/>{tr('Read my saved memories for this turn')}</label>
+      <label><input type="checkbox" checked={read} disabled={busy} onChange={event=>setRead(event.target.checked)}/>{tr('Read my saved memories for this turn')} (SOUL.md, MEMORY.md, hakua-memory)</label>
       <label><input type="checkbox" checked={save} disabled={busy} onChange={event=>setSave(event.target.checked)}/>{tr('Save a summary after this answer completes')}</label>
     </div>
     {access.memorySessionId?<fieldset className="hakua-agent-memory" disabled={busy}>

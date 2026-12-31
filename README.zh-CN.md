@@ -4,22 +4,22 @@
 
 在本机运行语言模型，通过 **Chat**、终端或本地 API 使用。支持视觉的模型还可以接收图片。**Monitor** 分别显示内存占用、输入处理速度和生成速度。比较性能时，请保持模型、输入、上下文上限、推测解码模式和温度一致。
 
-[版本列表](https://github.com/zapabob/Strata/releases) · [v0.20.2 发布说明](https://github.com/zapabob/Strata/releases/tag/v0.20.2) · [硬件与模型](docs/AI_REFERENCE.md) · [故障排查](docs/TROUBLESHOOTING.md)
+[版本列表](https://github.com/zapabob/Strata/releases) · [v0.21.0 发布说明](https://github.com/zapabob/Strata/releases/tag/v0.21.0) · [硬件与模型](docs/AI_REFERENCE.md) · [故障排查](docs/TROUBLESHOOTING.md)
 
 ## 在 Windows x64 上开始使用
 
-请先确认版本列表中已有 **v0.20.2**，再从下表中选择一个文件。Windows 文件没有数字签名。NVIDIA 驱动和模型权重需另行准备。
+请先确认版本列表中已有 **v0.21.0**，再从下表中选择一个文件。Windows 文件没有数字签名。NVIDIA 驱动和模型权重需另行准备。
 
 | 文件 | 用途与操作 |
 | --- | --- |
-| [`Strata-All-in-One-v0.20.2-windows-x64-cuda135.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.2/Strata-All-in-One-v0.20.2-windows-x64-cuda135.zip) | **应用和 CUDA 13.5 引擎**。关闭 Strata，完整解压到路径较短的本地目录，运行 `Start-Strata.cmd`。首次启动时会为当前用户创建副本。 |
-| [`Strata-0.20.2-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.2/Strata-0.20.2-windows-x64-setup.exe) | **更新桌面应用**。备份对话和设置，关闭 Strata，然后选择原来的安装目录。引擎需另行安装。 |
-| [`Strata-0.20.2-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.2/Strata-0.20.2-windows-x64-portable.zip) | **便携版应用**。将整个压缩包解压到新目录，运行 `strata-desktop.exe`。引擎需另行安装。 |
+| [`Strata-All-in-One-v0.21.0-windows-x64-cuda135.zip`](https://github.com/zapabob/Strata/releases/download/v0.21.0/Strata-All-in-One-v0.21.0-windows-x64-cuda135.zip) | **应用和 CUDA 13.5 引擎**。关闭 Strata，完整解压到路径较短的本地目录，运行 `Start-Strata.cmd`。首次启动时会为当前用户创建副本。 |
+| [`Strata-0.21.0-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.21.0/Strata-0.21.0-windows-x64-setup.exe) | **更新桌面应用**。备份对话和设置，关闭 Strata，然后选择原来的安装目录。引擎需另行安装。 |
+| [`Strata-0.21.0-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.21.0/Strata-0.21.0-windows-x64-portable.zip) | **便携版应用**。将整个压缩包解压到新目录，运行 `strata-desktop.exe`。引擎需另行安装。 |
 
-打开文件前，请将完整的 SHA-256 值与同一版本的 [`SHA256SUMS`](https://github.com/zapabob/Strata/releases/download/v0.20.2/SHA256SUMS) 中同名文件的记录逐位核对。下面的 PowerShell 示例用于检查 All-in-One 压缩包。
+打开文件前，请将完整的 SHA-256 值与同一版本的 [`SHA256SUMS`](https://github.com/zapabob/Strata/releases/download/v0.21.0/SHA256SUMS) 中同名文件的记录逐位核对。下面的 PowerShell 示例用于检查 All-in-One 压缩包。
 
 ```powershell
-Get-FileHash .\Strata-All-in-One-v0.20.2-windows-x64-cuda135.zip -Algorithm SHA256
+Get-FileHash .\Strata-All-in-One-v0.21.0-windows-x64-cuda135.zip -Algorithm SHA256
 ```
 
 ## 开始对话

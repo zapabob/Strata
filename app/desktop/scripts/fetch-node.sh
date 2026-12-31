@@ -15,25 +15,25 @@
 #   app/desktop/scripts/fetch-node.sh --target linux-x64
 #   app/desktop/scripts/fetch-node.sh --check         # verify what is already installed
 #
-# The Node version must satisfy the App Host's own `engines.node` (>= 24.22.3).
+# The Node version must satisfy the App Host's own `engines.node` (>= 24.24.0).
 set -euo pipefail
 
-NODE_VERSION="${STRATA_NODE_VERSION:-24.22.3}"
-if [ "$NODE_VERSION" != "24.22.3" ]; then echo "fetch-node: no recorded checksum for v$NODE_VERSION; update both fetch scripts first" >&2; exit 1; fi
+NODE_VERSION="${STRATA_NODE_VERSION:-24.24.0}"
+if [ "$NODE_VERSION" != "24.24.0" ]; then echo "fetch-node: no recorded checksum for v$NODE_VERSION; update both fetch scripts first" >&2; exit 1; fi
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEST="$HERE/../src-tauri/resources/node"
 
 # Published SHA-256 of each official nodejs.org archive, recorded so a tampered or truncated
 # download is refused rather than shipped. Add a row when bumping the version.
-# Taken from nodejs.org's own SHASUMS256.txt for v24.22.3, which is published over HTTPS beside
+# Taken from nodejs.org's own SHASUMS256.txt for v24.24.0, which is published over HTTPS beside
 # the archives. Recorded here so the fetch is verified against a value that does not come from the
 # same response as the payload.
 digest_for() {
   case "$1" in
-    darwin-arm64) echo "ff6e17d4874b76d272212b908cc020d6e815fba5a6c7eaaa06add725840307fd" ;;
-    linux-x64)    echo "061ec3e3062115705b56b51fa9cc330ab50d34b6969387d4e4b1a50c6809acc2" ;;
-    linux-arm64)  echo "261af2af250dfd7e9f25cf151d1b2713a0adf8f10a9ad116c4947f68627affe8" ;;
-    win-x64)      echo "e612af99f626ab415ea225af6bce5c971feb448cb5cae250bb1c3fa50c5f7d9f" ;;
+    darwin-arm64) echo "a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14" ;;
+    linux-x64)    echo "dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937" ;;
+    linux-arm64)  echo "b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8" ;;
+    win-x64)      echo "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc" ;;
     *)            echo "" ;;
   esac
 }

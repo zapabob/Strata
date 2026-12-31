@@ -329,11 +329,19 @@ export function createLlmProxy({ targetOf, samplingNow, onMarker = null, onBytes
       const nativeAgent = /^strata-local(?:-|~|$)/.test(key);
       // Only the app's native routes advertise the completion floor. A user's compatible API keeps its own contract.
       const passthrough = nativeAgent && !key.includes('~');
-      if (!passthrough && req.method === 'POST' && /\/chat\/completions\/?$/.test(rest) && body.length && (budget || sampling || nativeAgent || hy4 || hy41 || /hy4(?:\.1)?-flash/i.test(body.toString('utf8', 0, Math.min(body.length, 512))))) {
+      if ((!passthrough || applyChatDocuments) && req.method === 'POST' && /\/chat\/completions\/?(?:\?|$)/.test(rest) && body.length && (budget || sampling || nativeAgent || hy4 || hy41 || /hy4(?:\.1)?-flash/i.test(body.toString('utf8', 0, Math.min(body.length, 512))))) {
         try {
           const parsed = JSON.parse(body.toString('utf8'));
-          if (nativeAgent && applyChatDocuments && Array.isArray(parsed?.messages)) parsed.messages = applyChatDocuments(base, parsed.messages, { agent: true });
-          body = Buffer.from(JSON.stringify(shapeBody(parsed, { sampling, budget, nativeAgent, hy4, hy41, hy41TwoLevel })));
+          const original = parsed?.messages;
+          if (nativeAgent && applyChatDocuments && Array.isArray(original)) {
+            parsed.messages = applyChatDocuments(base, original, { agent: true });
+          }
+          // Helpers retain their exact request bytes unless a local profile was applied.
+          if (passthrough) {
+            if (parsed?.messages !== original) body = Buffer.from(JSON.stringify(parsed));
+          } else {
+            body = Buffer.from(JSON.stringify(shapeBody(parsed, { sampling, budget, nativeAgent, hy4, hy41, hy41TwoLevel })));
+          }
         } catch { /* not JSON: pass it on untouched */ }
       }
       // The route's address is the model's own base (it ends in /v1): the assistant's /v1 is that same prefix.

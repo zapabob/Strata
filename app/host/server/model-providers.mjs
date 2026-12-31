@@ -1,4 +1,4 @@
-/** Saved API connections. Secrets never leave the host's private credentials file. */
+import { defaultProviderEnvironment, environmentRows } from './provider-environment.mjs';
 import { contextOfRow, modelReadsPictures, modelSupportsReasoning, outputOfRow } from './vision-probe.mjs';
 import { connectionReasoningEfforts, connectionReasoningFormat, isQwen4ModelId, QWEN4_EFFORT_API_LEVELS, QWEN4_LOCAL_EFFORTS, REASONING_FORMATS } from './agent/profile.mjs';
 import { olderHalf, PICTURE_LEFT_OUT, PICTURES_REFUSED, validateChatImages } from './chat-images.mjs';
@@ -62,7 +62,7 @@ export function normalizeBaseUrl(value) {
 const openAI = 'https://api.openai.com/v1';
 const anthropic = 'https://api.anthropic.com/v1';
 const directApi = baseUrl => baseUrl === openAI || baseUrl === anthropic;
-const publicConnection = ({ apiKey, ...connection }) => ({
+const publicConnection = ({ apiKey, apiKeyEnv, ...connection }) => ({
   ...connection, apiKeySet: !!apiKey, windowedHistory: directApi(connection.baseUrl),
 });
 
@@ -161,12 +161,13 @@ function providerHistory(history, protocol, vision, currentPictures, refused, bu
   }).filter(Boolean);
 }
 
-export function createModelProviders({ directory, changed = () => {}, fetchImpl = fetch, reads = (_connection, model) => model.vision !== false, knownThinks = () => null, knownOutput = () => null, knownContext = () => null }) {
+export function createModelProviders({ directory, environment = defaultProviderEnvironment, changed = () => {}, fetchImpl = fetch, reads = (_connection, model) => model.vision !== false, knownThinks = () => null, knownOutput = () => null, knownContext = () => null }) {
   mkdirSync(directory, { recursive: true });
   const file = join(directory, 'model-providers.json');
   // A file that is damaged is set aside with its keys; one that another program holds is read as soon as it is free. Neither stops the start.
-  const saved = jsonFile(file, {
-    empty: () => [], onRead: () => changed(list()),
+  const storage = jsonFile(file, {
+    immediate: !!environment,
+    empty: () => [], onRead: () => { saved.migrate?.(); changed(list()); },
     valid(rows) {
       if (!Array.isArray(rows) || !rows.every(c => c?.id && Array.isArray(c.models) && c.models.every(m => typeof m?.id === 'string'))) return false;
       for (const c of rows) for (const m of c.models) m.contextMax = modelContext(c.baseUrl, m.id, m.contextMax);
@@ -176,6 +177,7 @@ export function createModelProviders({ directory, changed = () => {}, fetchImpl 
     prepare(temp) { try { makePrivate(temp); } catch (e) { throw new Error('Nothing was saved: Windows could not limit the file with your API keys to your account.', { cause: e }); } },
   });
   if (existsSync(file)) try { makePrivate(file); } catch (e) { console.warn(`[strata] ${file} could not be made private: ${e.message}`); }
+  const saved = environmentRows(storage, directory, environment);
   function list() { return { catalog: PROVIDER_CATALOG, connections: saved.known().map(publicConnection) }; }
   function persist(next) { saved.set(next); changed(list()); return list(); }
   function draft(body) {
@@ -193,9 +195,11 @@ export function createModelProviders({ directory, changed = () => {}, fetchImpl 
     if (!name) fail('Give this connection a display name.');
     const baseUrl = normalizeBaseUrl(body.baseUrl || catalog?.baseUrl);
     const sameDestination = existing && existing.baseUrl === baseUrl && existing.protocol === protocol;
+    if (sameDestination && existing.apiKeyEnv && !existing.apiKey && !body.clearKey && !text(body.apiKey, 4096))
+      fail('The saved API key is unavailable. Re-enter it or explicitly clear it.');
     // An unchanged blank key means keep it; changing the destination requires a new key.
     const apiKey = body.clearKey ? '' : text(body.apiKey, 4096) || (sameDestination ? existing.apiKey : '') || '';
-    if (/[\r\n]/.test(apiKey)) fail('The API key contains an invalid character.');
+    if (/[\r\n\0]/.test(apiKey)) fail('The API key contains an invalid character.');
     if (kind === 'provider' && !apiKey) fail('Enter this provider’s API key.');
     const rows = Array.isArray(body.models) ? body.models : [];
     if (rows.length > 100) fail('Add up to 100 models to one connection.');
@@ -216,6 +220,7 @@ export function createModelProviders({ directory, changed = () => {}, fetchImpl 
     const connection = saved.get().find(c => c.id === selection?.connectionId);
     const model = connection?.models.find(m => m.id === selection?.modelId);
     if (!connection || !model) fail('This API model is no longer available. Choose another model in the chat picker.');
+    if (connection.apiKeyEnv && !connection.apiKey) fail('The saved API key is unavailable. Reopen Strata or re-enter the key.');
     return { connection, model };
   }
   function headers(connection) {
@@ -397,6 +402,6 @@ export function createModelProviders({ directory, changed = () => {}, fetchImpl 
     onFrame({ type: 'done', ...result }); return result;
   }
   /** Connections WITH their keys, for the host's own agent bridge only; never serialised to a client. */
-  function withSecrets() { return saved.known().map(c => ({ ...c, models: c.models.map(m => ({ ...m })) })); }
+  function withSecrets() { return saved.known().filter(c => !c.apiKeyEnv || c.apiKey).map(c => ({ ...c, models: c.models.map(m => ({ ...m })) })); }
   return { list, save, remove, discover, resolve, stream, withSecrets };
 }

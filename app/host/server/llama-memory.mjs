@@ -1,3 +1,4 @@
+import { withHakuaDocuments } from './local-chat-documents.mjs';
 /** Authenticated, per-turn worker for the owned PrismML / TurboQuant runtime. */
 import {spawn} from 'node:child_process';
 import {createHash,timingSafeEqual} from 'node:crypto';
@@ -76,6 +77,7 @@ export function createLlamaMemory({directory,control,enable,target,onBeforeStop,
       try{if(String(target().pid)!==runtimeIdentity)throw new Error();}
       catch{return error(res,409,'The loaded model changed. Close and reopen memory chat.');}
     }
+    request.messages = withHakuaDocuments(directory, identity.profileRoot, request);
     const childEnv=controlEnvironment(control,{env});
     for(const name of Object.keys(childEnv))if(/(?:API_KEY|TOKEN|SECRET|PASSWORD|ATTEST_KEY)$/.test(name))delete childEnv[name];
     childEnv[DESKTOP_MEMORY_KEY_ENV]=identity.profileKey;

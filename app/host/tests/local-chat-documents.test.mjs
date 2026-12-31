@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createMemoryDocumentStore } from '../server/memory-documents.mjs';
-import { withLocalChatDocuments } from '../server/local-chat-documents.mjs';
+import { withLocalChatDocuments, withHakuaDocuments } from '../server/local-chat-documents.mjs';
 import { createLlmProxy } from '../server/agent/llm-shape.mjs';
 
 function profile(t) {
@@ -63,7 +63,7 @@ test('the local Agent forwarder sends profile context to the native model only',
   });
   const front = await listen(createServer((req, res) => forward(req, res, req.url.slice(1), '/v1/chat/completions')));
   const messages = [{role:'system', content:'Harness instructions'}, {role:'user', content:'Hello'}];
-  for (const key of ['strata-local~s0', 'external~s0']) {
+  for (const key of ['strata-local~s0', 'external~s0', 'strata-local', 'strata-local-second']) {
     const r = await fetch(front + '/' + key, { method:'POST', body: JSON.stringify({messages}) });
     assert.equal(r.status, 200);
     await r.text();
@@ -71,4 +71,20 @@ test('the local Agent forwarder sends profile context to the native model only',
   assert.match(captured[0].messages[0].content, /Harness instructions[\s\S]*Local persona/);
   assert.match(captured[0].messages[1].content, /Private note[\s\S]*Hello/);
   assert.deepEqual(captured[1].messages, messages);
+  for (const helper of captured.slice(2)) assert.deepEqual(helper, { messages: captured[0].messages });
+});
+
+test('Hakua documents stay with the desktop profile and respect both turn limits', t => {
+  const { dir, store } = profile(t);
+  store.put('MEMORY.md', { content: 'profile A', revision: null });
+  const messages = [{role:'user', content:'hello'}];
+  const request = { messages, strata_memory:{read:true,store_summary:false,turn_id:'a'} };
+  const root = join(dir, 'hakua-memory', 'local');
+  assert.equal(withHakuaDocuments(dir, join(dir, 'hakua-memory', 'other'), request), messages);
+  for (const full of [Array(32).fill(messages[0]), [{role:'user',content:'a'.repeat(65536)}]]) {
+    assert.equal(withHakuaDocuments(dir, root, {...request, messages:full}), full);
+  }
+  assert.equal(withHakuaDocuments(dir, root, {...request, strata_memory:{read:false,store_summary:true}}), messages);
+  assert.match(withHakuaDocuments(dir, root, request)[0].content, /profile A/);
+  assert.deepEqual(messages, [{role:'user', content:'hello'}]);
 });

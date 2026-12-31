@@ -152,6 +152,9 @@ async function freePort() {
   const port = s.address().port; await new Promise(r => s.close(r)); return port;
 }
 test('actual Host API enforces local browser security and revision-safe document CRUD', async t => {
+  // Windows keeps the profile locked until the child exits. Hooks run in registration order.
+  let host, exited;
+  t.after(async () => { if (host?.exitCode === null) host.kill(); await exited; });
   const f = fixture(t), home = join(f.root, 'host-home'), dist = join(f.root, 'dist');
   mkdirSync(dist); writeFileSync(join(dist, 'index.html'), '<html><head></head><body>synthetic</body></html>');
   const port = await freePort(), base = `http://127.0.0.1:${port}`;
@@ -160,10 +163,9 @@ test('actual Host API enforces local browser security and revision-safe document
     STRATA_REAL_ENGINE: '0', STRATA_NO_ACQUIRE: '1', STRATA_COMPONENTS_DIR: join(f.root, 'components'),
     STRATA_SETTINGS_FILE: join(f.root, 'app-settings.json'), HERMES_HOME: join(f.root, 'hermes') };
   for (const key of ['HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'XDG_STATE_HOME', 'STRATA_PROFILE_DIR', 'STRATA_RUNTIME_DIR']) env[key] = join(f.root, key);
-  const host = spawn(process.execPath, ['server/index.mjs', '--dist', dist], { cwd: fileURLToPath(new URL('..', import.meta.url)), env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  host = spawn(process.execPath, ['server/index.mjs', '--dist', dist], { cwd: fileURLToPath(new URL('..', import.meta.url)), env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let diagnostics = ''; for (const stream of [host.stdout, host.stderr]) stream.on('data', b => { diagnostics = (diagnostics + b).slice(-5000); });
-  const exited = new Promise(r => host.once('exit', r));
-  t.after(async () => { if (host.exitCode === null) host.kill(); await exited; });
+  exited = new Promise(r => host.once('exit', r));
   let ready = false;
   for (let i = 0; i < 150 && host.exitCode === null; ++i) {
     try { if ((await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(1000) })).ok) { ready = true; break; } } catch { /* starting */ }

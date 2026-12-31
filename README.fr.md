@@ -4,22 +4,22 @@
 
 Utilisez un modèle de langage sur votre PC depuis **Chat**, le terminal ou une API locale. Avec un modèle compatible, vous pouvez joindre des images. **Monitor** distingue la mémoire utilisée, la vitesse de traitement de la demande et la vitesse de génération. Pour comparer les performances, gardez le même modèle, la même consigne, la même limite de contexte, le même mode de brouillon et la même température.
 
-[Versions](https://github.com/zapabob/Strata/releases) · [Notes de la v0.20.2](https://github.com/zapabob/Strata/releases/tag/v0.20.2) · [Matériel et modèles](docs/AI_REFERENCE.md) · [Dépannage](docs/TROUBLESHOOTING.md)
+[Versions](https://github.com/zapabob/Strata/releases) · [Notes de la v0.21.0](https://github.com/zapabob/Strata/releases/tag/v0.21.0) · [Matériel et modèles](docs/AI_REFERENCE.md) · [Dépannage](docs/TROUBLESHOOTING.md)
 
 ## Démarrer sous Windows x64
 
-Vérifiez que **v0.20.2** figure dans la liste des versions avant de suivre ces liens. Choisissez un paquet. Les fichiers Windows ne sont pas signés. Installez le pilote NVIDIA et téléchargez les poids du modèle séparément.
+Vérifiez que **v0.21.0** figure dans la liste des versions avant de suivre ces liens. Choisissez un paquet. Les fichiers Windows ne sont pas signés. Installez le pilote NVIDIA et téléchargez les poids du modèle séparément.
 
 | Paquet | Utilisation |
 | --- | --- |
-| [`Strata-All-in-One-v0.20.2-windows-x64-cuda135.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.2/Strata-All-in-One-v0.20.2-windows-x64-cuda135.zip) | **Application et moteurs CUDA 13.5.** Fermez Strata, décompressez toute l’archive dans un dossier local au chemin court et lancez `Start-Strata.cmd`. Le premier démarrage prépare une copie pour votre compte. |
-| [`Strata-0.20.2-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.2/Strata-0.20.2-windows-x64-setup.exe) | **Mise à jour de l’application de bureau.** Sauvegardez les conversations et les réglages, fermez Strata et choisissez le dossier d’installation actuel. Installez le moteur séparément. |
-| [`Strata-0.20.2-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.2/Strata-0.20.2-windows-x64-portable.zip) | **Application portable.** Décompressez toute l’archive dans un nouveau dossier et ouvrez `strata-desktop.exe`. Installez le moteur séparément. |
+| [`Strata-All-in-One-v0.21.0-windows-x64-cuda135.zip`](https://github.com/zapabob/Strata/releases/download/v0.21.0/Strata-All-in-One-v0.21.0-windows-x64-cuda135.zip) | **Application et moteurs CUDA 13.5.** Fermez Strata, décompressez toute l’archive dans un dossier local au chemin court et lancez `Start-Strata.cmd`. Le premier démarrage prépare une copie pour votre compte. |
+| [`Strata-0.21.0-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.21.0/Strata-0.21.0-windows-x64-setup.exe) | **Mise à jour de l’application de bureau.** Sauvegardez les conversations et les réglages, fermez Strata et choisissez le dossier d’installation actuel. Installez le moteur séparément. |
+| [`Strata-0.21.0-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.21.0/Strata-0.21.0-windows-x64-portable.zip) | **Application portable.** Décompressez toute l’archive dans un nouveau dossier et ouvrez `strata-desktop.exe`. Installez le moteur séparément. |
 
-Avant d’ouvrir le fichier, comparez son empreinte SHA-256 complète à l’entrée du même nom dans le fichier [`SHA256SUMS`](https://github.com/zapabob/Strata/releases/download/v0.20.2/SHA256SUMS) de cette version. Cet exemple PowerShell vérifie l’archive All-in-One.
+Avant d’ouvrir le fichier, comparez son empreinte SHA-256 complète à l’entrée du même nom dans le fichier [`SHA256SUMS`](https://github.com/zapabob/Strata/releases/download/v0.21.0/SHA256SUMS) de cette version. Cet exemple PowerShell vérifie l’archive All-in-One.
 
 ```powershell
-Get-FileHash .\Strata-All-in-One-v0.20.2-windows-x64-cuda135.zip -Algorithm SHA256
+Get-FileHash .\Strata-All-in-One-v0.21.0-windows-x64-cuda135.zip -Algorithm SHA256
 ```
 
 ## Première conversation

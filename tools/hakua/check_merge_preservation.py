@@ -323,7 +323,7 @@ def inspect(args):
     complete = 0
     for path in inputs:
         tables = []
-        cap = LARGE_LIMIT if path in (REGISTER, MAIN, "engine/src/nemochonk/ncx/ncx_main.cu") else SMALL_LIMIT
+        cap = 4 * 1024 * 1024 if path == REGISTER else LARGE_LIMIT if path in (MAIN, "engine/src/nemochonk/ncx/ncx_main.cu") else SMALL_LIMIT
         for role, tree in zip(ROLES, trees):
             entry = tree.get(path)
             if entry is None or entry[2] == 0:

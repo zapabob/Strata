@@ -1,4 +1,5 @@
 /** Text-only Hakua dialog transport for an exact Host-owned native load. */
+import { withHakuaDocuments } from './local-chat-documents.mjs';
 import http from 'node:http';
 import { isAbsolute } from 'node:path';
 import { sameMemoryOrigin } from './llama-memory.mjs';
@@ -75,7 +76,7 @@ function nativeCompletion(target, body, signal) {
   });
 }
 
-export function createNativeHakuaChat({ target, agentMemoryBridge = null, timeoutMs = 600000, now = Date.now, sessionMs = 30 * 60 * 1000 } = {}) {
+export function createNativeHakuaChat({ directory, target, agentMemoryBridge = null, timeoutMs = 600000, now = Date.now, sessionMs = 30 * 60 * 1000 } = {}) {
   const sessions = new Map(), active = new Map();
   function owned(instanceId) {
     let value;
@@ -138,6 +139,7 @@ export function createNativeHakuaChat({ target, agentMemoryBridge = null, timeou
       }
       if (abort.signal.aborted) throw problem('The memory turn stopped before generation.', 409);
       sameLoad(session);
+      request.messages = withHakuaDocuments(directory, session.profileRoot, request);
       const response = await nativeCompletion(session, request, abort.signal);
       sameLoad(session);
       if (abort.signal.aborted || res.destroyed) return;

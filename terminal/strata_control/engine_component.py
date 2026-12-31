@@ -290,8 +290,12 @@ def _cached_shape_offers(last: dict, base: Path) -> dict:
     for shape, row in shapes.items():
         if not isinstance(row, dict) or not shape_engine.valid(shape) or not row.get("version"):
             continue
-        have = shape_engine.newest_version(shape, base, backend=row.get("backend"))
-        if not have or have != row.get("installed") or _version_key(str(row["version"])) <= _version_key(have):
+        backend = row.get("backend")
+        any_have = shape_engine.newest_version(shape, base)
+        if not any_have:
+            continue
+        have = shape_engine.newest_version(shape, base, backend=backend) if backend else any_have
+        if have != row.get("installed") or (have is not None and _version_key(str(row["version"])) <= _version_key(have)):
             continue
         out[shape] = {"version": str(row["version"]), "title": str(row.get("title") or shape), "installed": have, "bytes": int(row.get("bytes") or 0)}
     return out
@@ -989,15 +993,18 @@ def windows_display_adapters() -> list[dict]:
     Win32_VideoController when the key lists nothing: {"vendor": "10de"|"1002"|"8086"|..., "device": int, "name",
     "vram_gb"}. Empty off Windows or when neither can be read."""
     found = _windows_display_adapters_registry()
-    if len({a.get("vendor") for a in found} & {"10de", "1002", "8086"}) > 1:
-        # The registry keeps the driver entry of a card that was taken out (an NVIDIA card swapped for a Radeon or Arc,
-        # #3892 / #8780): when more than one make is listed, only the adapters Windows reports as present now count.
-        # Ask native Win32 cfgmgr32 (~0.3 ms) first; fall back to the cached PowerShell query only if it returns nothing.
-        live = _windows_present_adapters_native() or _windows_adapters_cim()
-        present = {(a["vendor"], a["device"]) for a in live}
-        now = [a for a in found if (a["vendor"], a["device"]) in present]
-        if now:
-            return now
+    if found:
+        # The registry keeps the driver entry of a card that was taken out (#3892, #8780, #12563).
+        # Ask native Win32 cfgmgr32 (~0.3 ms, 0 subprocesses) whenever registry adapters exist; fall back to
+        # the cached CIM query only when multiple vendors are listed and native returns nothing.
+        live = _windows_present_adapters_native()
+        if not live and len({a.get("vendor") for a in found} & {"10de", "1002", "8086"}) > 1:
+            live = _windows_adapters_cim()
+        if live:
+            present = {(a["vendor"], a["device"]) for a in live}
+            now = [a for a in found if (a["vendor"], a["device"]) in present]
+            if now:
+                return now
     return found or _windows_adapters_cim()
 
 
@@ -2012,8 +2019,14 @@ def expand(value: str, cfg: dict | None = None, *, root: Path | None = None, ful
     """The engine path for `value`: unchanged when it is a path, resolved when it is a component reference. This is the
     start path, so every file's SHA-256 is checked (`full`): a changed file refuses the start instead of running.
     "component:<id>/<program>" resolves the component the same way (hashes, signature) and returns that program from the same folder."""
+    exe, _ = expand_with_backend(value, cfg, root=root, full=full)
+    return exe
+
+
+def expand_with_backend(value: str, cfg: dict | None = None, *, root: Path | None = None, full: bool = True) -> tuple[str, str | None]:
+    """The executable path and the selected component's backend, if a component was resolved."""
     if not is_reference(value):
-        return value
+        return value, None
     name, program = split_reference(value)
     backend = (cfg or {}).get("backend")
     if program and not PROGRAM_RE.fullmatch(program):
@@ -2027,10 +2040,10 @@ def expand(value: str, cfg: dict | None = None, *, root: Path | None = None, ful
                                   title=(cfg or {}).get("shape_title"), cuda_devices=cuda_devices_of_config(cfg),
                                   allow_unified=not program, cfg=cfg, program=program or None)
         if not program:
-            return str(found.exe)
+            return str(found.exe), found.backend
         wanted = program_path(found.exe, program)
         if wanted.is_file():
-            return str(wanted)
+            return str(wanted), found.backend
         raise shape_engine.ShapeEngineMissing(shape, f"the installed engine {found.version} has no {program}", shape_engine.root(shape, root),
                                               title=(cfg or {}).get("shape_title"), plain=shape_engine.missing_program_words(shape, (cfg or {}).get("shape_title"), program))
     if program:
@@ -2038,14 +2051,15 @@ def expand(value: str, cfg: dict | None = None, *, root: Path | None = None, ful
             found = resolve(root, backend=backend if backend in BACKEND_MATRIX else None, full=full, cuda_devices=cuda_devices_of_config(cfg))
             wanted = program_path(found.exe, program)
             if wanted.is_file():
-                return str(wanted)
+                return str(wanted), getattr(found, "backend", None)
             raise EngineMissing(f"the installed engine {found.version} has no {program}", root or components_dir())
         raise EngineMissing(f"the run config names a program {program!r} of the component {name or COMPONENT_ID!r}, which has only its own", root or components_dir())
     runner = (cfg or {}).get("native_runner")
     if runner is None and cfg and native_family(cfg) == "ncx":
         from strata_control import shape_engine
-        return str(shape_engine.find(shape_engine.NEMOCHONK_SHAPE, root, backend=backend if backend in BACKEND_MATRIX else None,
-                                     full=full, cuda_devices=cuda_devices_of_config(cfg), cfg=cfg).exe)
+        selected = shape_engine.find(shape_engine.NEMOCHONK_SHAPE, root, backend=backend if backend in BACKEND_MATRIX else None,
+                                     full=full, cuda_devices=cuda_devices_of_config(cfg), cfg=cfg)
+        return str(selected.exe), selected.backend
     if runner is not None and runner != "qwen38_dense":
         raise EngineIntegrityError("unknown dedicated native runner", root)
     if runner == "qwen38_dense":
@@ -2056,7 +2070,7 @@ def expand(value: str, cfg: dict | None = None, *, root: Path | None = None, ful
                               component_id=shape_engine.component_id(runner))
             if verify_signature(package) != "verified":
                 raise EngineIntegrityError("Q38 Dense requires a signed component", package.root)
-            return str(package.exe)
+            return str(package.exe), package.backend
     selected = resolve(root, backend=backend if backend in BACKEND_MATRIX else None, full=True if runner else full, cuda_devices=cuda_devices_of_config(cfg))
     if runner:
         name = "strata-q38.exe" if selected.platform.startswith("windows-") else "strata-q38"
@@ -2065,13 +2079,13 @@ def expand(value: str, cfg: dict | None = None, *, root: Path | None = None, ful
         # The selected main entrypoint already passed resolve(full=True). A
         # separate helper retains its original signed-package requirement.
         if name not in covered and not helper.exists() and family_args(selected.exe, "qwen35"):
-            return str(selected.exe)
+            return str(selected.exe), selected.backend
         if verify_signature(selected) != "verified":
             raise EngineIntegrityError("dedicated runner requires a verified signed parent component", selected.root)
         if name not in covered or helper.is_symlink() or not helper.is_file() or helper.resolve().parent != selected.root.resolve():
             raise EngineIntegrityError("dedicated runner is missing, uncovered or escapes component", selected.root)
-        return str(helper)
-    return str(selected.exe)
+        return str(helper), selected.backend
+    return str(selected.exe), selected.backend
 
 
 def status(root: Path | None = None, *, backend: str | None = None, full: bool = False) -> dict:

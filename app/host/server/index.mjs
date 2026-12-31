@@ -145,7 +145,7 @@ import { createEngineLibrary } from './engine-library.mjs';
 import { forbidden as acquisitionForbidden } from './acquisition.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { nativeGateway } from './native-gateway.mjs';
-import { nativeModelEntries } from './native-models.mjs';
+import { nativeModelEntries, lazyModelEntries } from './native-models.mjs';
 import { apiPath } from './api-paths.mjs';
 import { appHostAnswers, findFreePort, listenProblem } from './ports.mjs';
 import { validateChatImages } from './chat-images.mjs';
@@ -171,7 +171,7 @@ const cleanupApiTokenFile = (() => {
 })();
 process.once('exit', cleanupApiTokenFile);
 const SHELL_SECRET = process.env.STRATA_SHUTDOWN_TOKEN ?? '';
-for (const name of ['STRATA_WINDOW_TOKEN', 'STRATA_SHUTDOWN_TOKEN', 'STRATA_ALLOW_LOCAL_SCRIPTS', 'STRATA_API_TOKEN_FILE']) delete process.env[name];   // held here only. Before anything copies the environment or starts a program
+for (const name of ['STRATA_WINDOW_TOKEN', 'STRATA_SHUTDOWN_TOKEN', 'STRATA_ALLOW_LOCAL_SCRIPTS', 'STRATA_BROWSER_UI', 'STRATA_API_TOKEN_FILE']) delete process.env[name];   // held here only. Before anything copies the environment or starts a program
 /* The folder for chats that chose none: Documents\Strata\Workspace, made on first use, or STRATA_WORKSPACE. Never the app's own folder (the working directory
  *  of an installed app): the agent could write into the app. */
 function defaultWorkspace() {
@@ -273,7 +273,7 @@ const control = createControl({ control: CONTROL, log: line => console.log(line)
 const agentMemoryBridge=createAgentMemoryBridge({enabled:()=>cognitiveMemoryEnabled(),workspaces:()=>workspaces,
   recall:options=>existsSync(cognitiveMemoryStore.dbPath)?cognitiveMemoryStore.recall(options):[]});
 const llamaMemory=createLlamaMemory({directory:store.DATA_DIR,control:CONTROL,enable:()=>supervisor.enableMemory(),target:()=>supervisor.memoryTarget(),onBeforeStop:supervisor.onBeforeStop,agentMemoryBridge});
-const nativeHakuaChat=createNativeHakuaChat({target:instanceId=>native.hakuaMemoryTarget(instanceId),agentMemoryBridge});
+const nativeHakuaChat=createNativeHakuaChat({directory:store.DATA_DIR,target:instanceId=>native.hakuaMemoryTarget(instanceId),agentMemoryBridge});
 /* The app window, or a browser tab where that cannot run: app-ui.mjs. */
 const appUi = createAppUi({ shutdown: () => shutdown() });
 function appVersion() { return appVersionFrom({ env: process.env, here: HERE }); }
@@ -328,7 +328,7 @@ const startupRelease = control && process.env.STRATA_PACKAGED === '1'
     if (!result?.ok) console.warn('[strata] Some earlier runtimes could not be verified. They were left alone.');
   }).catch(() => console.warn('[strata] Could not check earlier runtimes.'))
   : Promise.resolve();
-const native=createNativeControl({control,apiKey:()=>store.get().serving?.apiKey??null,beforeUpdate:()=>agent.prepareForUpdate(),afterUpdate:()=>agent.resumeAfterUpdate(),ready:Promise.all([bundledEngine,startupRelease]),appUpdater,hardwareProbe:()=>(hardware.cachedHardware()?.gpus??[]).map((g,n)=>({index:g.index??n,vram_gb:g.vramGb})),directory:store.DATA_DIR,modelsDirectory:()=>store.MODELS_DIR,nativeDataDirectory:store.nativeDataDirectory,providersFile:join(store.DATA_DIR,'model-providers.json'),beforeLoad:async()=>{if(models.REAL&&models.library().loaded){if(serving.state().requests.some(r=>runtimeModels.state().instances.some(i=>i.id===r.instanceId)&&["queued","generating"].includes(r.state)))throw new Error("Finish requests before switching engines.");await models.unload();runtimeState();}},requests:()=>serving.state().requests,changed:value=>hub.send('native',value)});
+const native=createNativeControl({control,apiKey:()=>store.get().serving?.apiKey??null,beforeUpdate:()=>agent.prepareForUpdate(),afterUpdate:()=>agent.resumeAfterUpdate(),ready:Promise.all([bundledEngine,startupRelease]),appUpdater,hardwareProbe:()=>(hardware.cachedHardware()?.gpus??[]).map((g,n)=>({index:g.index??n,vram_gb:g.vramGb})),directory:store.DATA_DIR,modelsDirectory:()=>store.MODELS_DIR,nativeDataDirectory:store.nativeDataDirectory,providerConnections:()=>modelProviders.withSecrets(),beforeLoad:async()=>{if(models.REAL&&models.library().loaded){if(serving.state().requests.some(r=>runtimeModels.state().instances.some(i=>i.id===r.instanceId)&&["queued","generating"].includes(r.state)))throw new Error("Finish requests before switching engines.");await models.unload();runtimeState();}},requests:()=>serving.state().requests,changed:value=>hub.send('native',value)});
 const engineLibrary = createEngineLibrary({ control, native, otherWork: () =>
   agent.runningTurns().length > 0 || serving.state().requests.some(r => ['queued', 'generating'].includes(r.state)) });
 /* The Harness is a component of its own (STRATA_HARNESS_DIR). When it is missing the chat goes the direct way and says so, never to another model. */
@@ -2184,6 +2184,8 @@ async function api(req, res, path, method, url) {
   if(tunePreset&&method==='POST')return send(await native.tunePresets.action(tunePreset[2],tunePreset[1],await readBody(req)));
   const nativeOperation=/^\/api\/native\/operations\/([a-z0-9-]+)\/cancel$/.exec(path);
   if(nativeOperation&&method==='POST')return send(await native.cancel(nativeOperation[1]));
+  const nativeOperationDismiss=/^\/api\/native\/operations\/([a-z0-9-]+)\/dismiss$/.exec(path);
+  if(nativeOperationDismiss&&method==='POST')return send(native.dismissJob(nativeOperationDismiss[1]));
   const nativeInstance=/^\/api\/native\/instances\/([a-z0-9-]+)\/(unload|default)$/.exec(path);
   if(nativeInstance&&method==='POST'){
     if(nativeInstance[2]==='unload'){
@@ -3850,13 +3852,33 @@ async function openai(req, res, path, method, via) {
 }
 
 async function routeInference(req, res, path, method, via) {
+  const maxBody = inferenceBodyLimit();
+  const lazyList = typeof native.lazyModels === 'function' ? native.lazyModels() : [];
   if(native.state().instances.length){
+    if(path==='/v1/models'&&method==='GET'&&lazyList.length){const liveRows=nativeModelEntries(native.readyInstances());return json(res,200,{object:'list',data:[...liveRows,...lazyModelEntries(lazyList,new Set(liveRows.map(r=>r.id)))]});}
     if(path==='/v1/models'&&method==='GET')return json(res,200,{object:'list',data:nativeModelEntries(native.readyInstances())});
     if (method === 'POST' && ['/v1/chat/completions', '/v1/messages', '/v1/responses'].includes(path)) {
       if (store.get().serving?.pauseServing) return error(res, 503, 'New API requests are paused.');
       if (path === '/v1/responses' && !native.state().capabilities.responses) return error(res, 501, 'Update the native Strata installation to use the Responses API.');
       const body = await readBody(req, inferenceBodyLimit());
       return nativeGateway({ req, res, path, body, control: native, serving, mcpAllowed: model => serving.mcpToolsAllowed(req, via, model) });
+    }
+  } else if (lazyList.length) {
+    // #12568: when no instance is running yet but installed model(s) have `lazy_load: true`,
+    // keep them discoverable on /v1/models and auto-load on the first API request instead of 409.
+    if (path === '/v1/models' && method === 'GET') {
+      return json(res, 200, { object: 'list', data: lazyModelEntries(lazyList) });
+    }
+    if (method === 'POST' && ['/v1/chat/completions', '/v1/messages', '/v1/responses'].includes(path)) {
+      if (store.get().serving?.pauseServing) return error(res, 503, 'New API requests are paused.');
+      const body = await readBody(req, maxBody);
+      if (typeof native.ensureLazyLoaded === 'function') {
+        await native.ensureLazyLoaded(body?.model);
+      }
+      if (native.state().instances.length) {
+        if (path === '/v1/responses' && !native.state().capabilities.responses) return error(res, 501, 'Update the native Strata installation to use the Responses API.');
+        return nativeGateway({ req, res, path, body, control: native, serving, mcpAllowed: model => serving.mcpToolsAllowed(req, via, model) });
+      }
     }
   }
   if(path==='/v1/responses'&&method==='POST')return error(res,503,'Load a native Strata model to use the Responses API.');

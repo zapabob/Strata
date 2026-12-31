@@ -4,13 +4,17 @@
 
 Run models locally through the desktop app, CLI or HTTP API. Start a conversation in **Chat**, open **Serving** for the local endpoint and use **Monitor** to compare memory use, prompt processing and generation speed.
 
-**Windows x64 · v0.20.2** · [All-in-One ZIP](https://github.com/zapabob/Strata/releases/download/v0.20.2/Strata-All-in-One-v0.20.2-windows-x64-cuda135.zip) · [Desktop and CLI setup](https://github.com/zapabob/Strata/releases/download/v0.20.2/Strata-0.20.2-windows-x64-setup.exe) · [Release notes](https://github.com/zapabob/Strata/releases/tag/v0.20.2)
+**Windows x64 · v0.21.0** · [All-in-One ZIP](https://github.com/zapabob/Strata/releases/download/v0.21.0/Strata-All-in-One-v0.21.0-windows-x64-cuda135.zip) · [Desktop and CLI setup](https://github.com/zapabob/Strata/releases/download/v0.21.0/Strata-0.21.0-windows-x64-setup.exe) · [Release notes](https://github.com/zapabob/Strata/releases/tag/v0.21.0)
 
 Choose the ZIP for a first installation or to update both Flash and Q4 Lite engines. Setup updates the desktop app and CLI in place. Both downloads are unsigned. [Installation and checksums](#get-started-on-windows-x64) · [Hardware and models](docs/AI_REFERENCE.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
 
-## What changed in 0.20.2
+## What changed in 0.21.0
 
-Built on [upstream 0.2.47](https://github.com/Niko1221/Strata/releases/tag/v0.2.47), this release keeps Discover usable when a model family has no available versions. Muse TP2 uses CUDA events to coordinate work across GPUs. Launch planning reuses catalogue lookups and keeps per-model context limits and GPU roles.
+Built on [upstream 0.2.48](https://github.com/Niko1221/Strata/releases/tag/v0.2.48), this release brings the updated model catalogue and serving fixes to both engine configurations. It retains Muse TP2, the Flash and Q4 Lite launch paths, and local memory controls.
+
+- **Local memory**. In Hakua Chat, select read access for a turn to include your managed SOUL.md and MEMORY.md. Saving a summary is a separate choice.
+- **Long chats**. Settings → Chat → Chat context → Summarize older messages controls automatic compaction. The optional 20% target keeps recent messages and instructions.
+- **Cloud connections on Windows**. The desktop moves API keys into per-user environment variables and stores only references after verifying the migration. These variables are unencrypted. Keep your old profile private if migration fails. Moving the data directory requires entering keys again.
 
 **Upgrading from 0.20.1** · Both fixes are included. If you applied TP2 Patch 2, close Strata and select **R** in `Strata-TP2.cmd` to restore normal engine selection before updating.
 
@@ -27,16 +31,16 @@ Check that the release lists the exact filename before downloading. Choose one p
 
 | Package | When to use it |
 | --- | --- |
-| `Strata-All-in-One-v0.20.2-windows-x64-cuda135.zip` | **App and CUDA 13.5 engines.** Close Strata. Extract everything to a short local path and run `Start-Strata.cmd`. Setup creates a per-user copy on first launch. |
-| `Strata-0.20.2-windows-x64-setup.exe` | **Update the desktop app.** Back up chats and settings, close Strata and select your current installation folder. Install the engine separately. |
-| `Strata-0.20.2-windows-x64-portable.zip` | **Portable app.** Extract the entire archive to a fresh folder and run `strata-desktop.exe`. Install the engine separately. |
+| `Strata-All-in-One-v0.21.0-windows-x64-cuda135.zip` | **App and CUDA 13.5 engines.** Close Strata. Extract everything to a short local path and run `Start-Strata.cmd`. Setup creates a per-user copy on first launch. |
+| `Strata-0.21.0-windows-x64-setup.exe` | **Update the desktop app.** Back up chats and settings, close Strata and select your current installation folder. Install the engine separately. |
+| `Strata-0.21.0-windows-x64-portable.zip` | **Portable app.** Extract the entire archive to a fresh folder and run `strata-desktop.exe`. Install the engine separately. |
 
 The All-in-One archive contains two builds of the unified engine. Control selects the appropriate model geometry, `flash_next` or `q4_lite`. Both builds include Muse-Glimmer. For the image runner, use `strata.exe --family muse-glimmer --glimmer-image` followed by the runner options. A separate Glimmer download is unnecessary.
 
 Before opening the file, compare its entire SHA-256 hash with the entry for that filename in `SHA256SUMS` from the same release. This PowerShell example checks the All-in-One ZIP.
 
 ```powershell
-Get-FileHash .\Strata-All-in-One-v0.20.2-windows-x64-cuda135.zip -Algorithm SHA256
+Get-FileHash .\Strata-All-in-One-v0.21.0-windows-x64-cuda135.zip -Algorithm SHA256
 ```
 
 ## Your first conversation

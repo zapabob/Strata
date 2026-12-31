@@ -65,7 +65,11 @@ test('connections persist, redact keys, retain unchanged keys, and validate endp
   assert.equal(saved.apiKeySet, true); assert.equal('apiKey' in saved, false);
   assertPrivate(join(directory, 'model-providers.json'));
   service.save({ ...saved, apiKey: '' });
-  assert.equal(JSON.parse(readFileSync(join(directory, 'model-providers.json')))[0].apiKey, 'test-key');
+  const disk = JSON.parse(readFileSync(join(directory, 'model-providers.json')))[0];
+  if (process.platform === 'win32') {
+    assert.equal('apiKey' in disk, false);
+    assert.match(disk.apiKeyEnv, /^STRATA_CLOUD_/);
+  } else assert.equal(disk.apiKey, 'test-key');
   const reopened = createModelProviders({ directory });
   assert.deepEqual(reopened.list(), service.list());
   reopened.save({ ...saved, apiKey: '', baseUrl: 'http://192.168.1.21:1234/v1' });

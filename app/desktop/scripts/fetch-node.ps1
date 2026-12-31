@@ -8,7 +8,7 @@
 #   ... -File fetch-node.ps1 -Check                  # verify what is already installed
 #   ... -File fetch-node.ps1 -FromFile node.zip      # verify and install a zip you already have (offline)
 #
-# The Node version must satisfy the App Host's own engines.node (>= 24.22.3).
+# The Node version must satisfy the App Host's own engines.node (>= 24.24.0).
 [CmdletBinding()]
 param(
     [switch]$Check,
@@ -17,11 +17,11 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-$NodeVersion = if ($env:STRATA_NODE_VERSION) { $env:STRATA_NODE_VERSION } else { '24.22.3' }
-if ($NodeVersion -ne '24.22.3') { throw 'Node version has no recorded checksum; update both fetch scripts before installing it.' }
+$NodeVersion = if ($env:STRATA_NODE_VERSION) { $env:STRATA_NODE_VERSION } else { '24.24.0' }
+if ($NodeVersion -ne '24.24.0') { throw 'Node version has no recorded checksum; update both fetch scripts before installing it.' }
 $Target = 'win-x64'
-# SHA-256 of node-v24.22.3-win-x64.zip from nodejs.org's SHASUMS256.txt; keep equal to fetch-node.sh.
-$Expected = 'e612af99f626ab415ea225af6bce5c971feb448cb5cae250bb1c3fa50c5f7d9f'
+# SHA-256 of node-v24.24.0-win-x64.zip from nodejs.org's SHASUMS256.txt; keep equal to fetch-node.sh.
+$Expected = '97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc'
 if (-not $Dest) { $Dest = Join-Path $PSScriptRoot '..\src-tauri\resources\node' }
 $Installed = Join-Path $Dest 'node.exe'
 

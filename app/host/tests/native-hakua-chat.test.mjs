@@ -1,3 +1,7 @@
+import { tmpdir } from 'node:os';
+import { randomUUID } from 'node:crypto';
+import { createMemoryDocumentStore } from '../server/memory-documents.mjs';
+import { rmSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -27,13 +31,14 @@ async function fixture(t, { bridge = true, timeoutMs = 2000, recallProvider = nu
     res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'SYNTHETIC_NATIVE_ANSWER' }, finish_reason: 'stop' }], memory: 'stored' }));
   });
   const port = await listen(upstream);
-  let runtime = { instanceId: 'native-a', runtimeId: 'load-a', port, model: 'owned-model-alias', profileKey: key, profileRoot: resolve('synthetic-profile/hakua-memory/local') };
+  const directory = resolve(tmpdir(), 'strata-native-docs-' + randomUUID());
+  let runtime = { instanceId: 'native-a', runtimeId: 'load-a', port, model: 'owned-model-alias', profileKey: key, profileRoot: resolve(directory, 'hakua-memory/local') };
   const agentMemoryBridge = bridge ? createAgentMemoryBridge({ enabled: () => true, workspaces: () => workspaces, recall: async options => {
     recalls.push(options);
     if (recallProvider) return await recallProvider(options);
     return [{ scope: 'workspace', workspacePath: options.workspacePath, content: 'SYNTHETIC_AGENT_HINT', title: 'synthetic note' }];
   } }) : null;
-  const adapter = createNativeHakuaChat({ target: id => { if (!runtime || id !== runtime.instanceId) throw new Error(); return runtime; }, agentMemoryBridge, timeoutMs });
+  const adapter = createNativeHakuaChat({ directory, target: id => { if (!runtime || id !== runtime.instanceId) throw new Error(); return runtime; }, agentMemoryBridge, timeoutMs });
   const access = adapter.access('native-a');
   let guard;
   const host = http.createServer(async (req, res) => {
@@ -52,7 +57,7 @@ async function fixture(t, { bridge = true, timeoutMs = 2000, recallProvider = nu
   const post = (value = body(), headers = {}, signal) => fetch(`${base}/api/hakua/native-chat`, { method: 'POST', signal,
     headers: { 'content-type': 'application/json', authorization: `Bearer ${key}`, ...headers }, body: JSON.stringify(value) });
   const frames = async response => { assert.equal(response.status, 200, await response.clone().text()); return (await response.text()).trim().split('\n').map(JSON.parse); };
-  return { adapter, access, calls, recalls, workspaces, base, guard, body, post, frames, setMode: value => { mode = value; },
+  return { directory, adapter, access, calls, recalls, workspaces, base, guard, body, post, frames, setMode: value => { mode = value; },
     setRuntime: value => { runtime = value; }, getRuntime: () => runtime, disconnected: () => disconnected };
 }
 
@@ -174,5 +179,25 @@ test('native-control exposes app access only for managed profiles, rotates load 
     await f.cleanup();
     if (before === undefined) delete process.env.STRATA_HAKUA_CHATBOT; else process.env.STRATA_HAKUA_CHATBOT = before;
     if (oldKey === undefined) delete process.env.STRATA_HAKUA_LOCAL_KEY; else process.env.STRATA_HAKUA_LOCAL_KEY = oldKey;
+  }
+});
+
+test('owned Hakua worker receives desktop documents only for consented reads', async t => {
+  const f = await fixture(t);
+  t.after(() => rmSync(f.directory, { recursive:true, force:true }));
+  const store = createMemoryDocumentStore({dataDir:f.directory});
+  store.put('SOUL.md', {content:'STYLE_ONLY',revision:null});
+  store.put('MEMORY.md', {content:'PRIVATE_NOTE',revision:null});
+  for (const read of [false, true]) {
+    const strata_memory = {read,store_summary:!read,turn_id:'choice_'+read};
+    await f.frames(await f.post(f.body({strata_memory})));
+    const sent = f.calls.at(-1).body;
+    assert.deepEqual(sent.strata_memory, strata_memory);
+    assert.deepEqual(sent.messages.at(-1), f.body().messages[0]);
+    assert.equal(sent.messages.length, read ? 2 : 1);
+    if (read) {
+      assert.equal(sent.messages[0].role, 'system');
+      assert.match(sent.messages[0].content,/STYLE_ONLY.*PRIVATE_NOTE/);
+    }
   }
 });

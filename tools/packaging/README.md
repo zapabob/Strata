@@ -1,7 +1,7 @@
 # Hakua / Strata packaging
 
 This page is for developers who build the desktop app, the Terminal archive and the engine packages. To install Strata, use
-[docs/INSTALL.md](../../docs/INSTALL.md). It describes the current release (app and Terminal 0.2.47, Control 0.1.99, engines 0.1.99).
+[docs/INSTALL.md](../../docs/INSTALL.md). It describes the current release (app and Terminal 0.2.48, Control 0.1.100, engines 0.1.100).
 How packages are signed and published is in [UPDATES.md](UPDATES.md), and the package format is in [ENGINE-COMPONENT.md](ENGINE-COMPONENT.md).
 
 For Hakua portable all-engines builds, use the [fork release instructions](../../README.md) and `zapabob/Strata` assets, not upstream installers or signing keys.

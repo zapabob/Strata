@@ -1,3 +1,4 @@
+import { createMemoryDocumentStore } from '../server/memory-documents.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
@@ -127,9 +128,9 @@ test('authenticated Hakua turn consumes only selected real SQLite workspace as t
   const store=createCognitiveMemoryStore({dataDir});
   t.after(()=>{store.close();rmSync(dataDir,{recursive:true,force:true});});
   const first=resolve('synthetic-project-a'),second=resolve('synthetic-project-b');
-  store.remember({title:'Scoped rule',content:'Synthetic alpha convention',scope:'workspace',workspacePath:first});
-  store.remember({title:'Other rule',content:'Synthetic beta convention',scope:'workspace',workspacePath:second});
-  store.remember({title:'Global rule',content:'Synthetic global convention',scope:'global'});
+  store.remember({source:'user',title:'Scoped rule',content:'Synthetic alpha convention',scope:'workspace',workspacePath:first});
+  store.remember({source:'user',title:'Other rule',content:'Synthetic beta convention',scope:'workspace',workspacePath:second});
+  store.remember({source:'user',title:'Global rule',content:'Synthetic global convention',scope:'global'});
   const bridge=createAgentMemoryBridge({enabled:()=>true,workspaces:()=>[{id:'first',path:first},{id:'second',path:second}],recall:args=>store.recall(args)});
   const f=await fixture(t,{agentMemoryBridge:bridge,frames:[{done:true,memory:'not-requested'}]});
   const access=await f.gateway.access();
@@ -181,4 +182,26 @@ test('runtime replacement during lookup cannot start an old or replacement infer
   await ready;f.target.pid=67890;finish([]);
   const response=await pending;assert.equal(response.status,409);await response.text();
   assert.equal(f.worker,undefined);
+});
+
+test('owned Hakua worker receives desktop documents only for consented reads', async t => {
+  const f = await fixture(t);
+  t.after(() => rmSync(f.directory, { recursive:true, force:true }));
+  const store = createMemoryDocumentStore({dataDir:f.directory});
+  store.put('SOUL.md', {content:'STYLE_ONLY',revision:null});
+  store.put('MEMORY.md', {content:'PRIVATE_NOTE',revision:null});
+  await f.gateway.access();
+  for (const read of [false, true]) {
+    const strata_memory = {read,store_summary:!read,turn_id:'choice_'+read};
+    const response = await chat(f, {strata_memory});
+    assert.equal(response.status, 200, await response.text());
+    const sent = f.captured.request;
+    assert.deepEqual(sent.strata_memory, strata_memory);
+    assert.deepEqual(sent.messages.at(-1), request.messages[0]);
+    assert.equal(sent.messages.length, read ? 2 : 1);
+    if (read) {
+      assert.equal(sent.messages[0].role, 'system');
+      assert.match(sent.messages[0].content,/STYLE_ONLY.*PRIVATE_NOTE/);
+    }
+  }
 });

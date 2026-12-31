@@ -1,10 +1,10 @@
-## Hakua 0.20.2 Windows x64
+## Hakua 0.21.0 Windows x64
 
-Current upstream documentation reference (app and Terminal 0.2.47, Control 0.1.99, engines 0.1.99). The Hakua app, Terminal, Control and CUDA engines use **0.20.2**.
+Current upstream documentation reference (app and Terminal 0.2.48, Control 0.1.100, engines 0.1.100). The Hakua app, Terminal, Control and CUDA engines use **0.21.0**.
 
 This Windows profile has three unsigned payloads and a SHA-256 receipt.
 Use the [download guide](../README.md) to choose an archive. The
-[0.20.2 notes](../_docs/RELEASE_NOTES_v0.20.2.md) cover installation and verification.
+[0.21.0 notes](../_docs/RELEASE_NOTES_v0.21.0.md) cover installation and verification.
 The [0.20.0 notes](../_docs/RELEASE_NOTES_v0.20.0.md) describe the Muse controls,
 the network implications of remote Engram lookup and the limits of the
 [37-format audit](../engine/tests/muse_glimmer/FP64_AUDIT.md). The

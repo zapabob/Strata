@@ -4,13 +4,17 @@
 
 手元のPCで言語モデルを動かし、デスクトップアプリ、CLI、ローカルHTTP APIから利用できます。**Chat** で対話し、**Monitor** でメモリ使用量、入力処理速度、生成速度を確認できます。
 
-**Windows x64 · v0.20.2**　[エンジン込みの一括導入](https://github.com/zapabob/Strata/releases/download/v0.20.2/Strata-All-in-One-v0.20.2-windows-x64-cuda135.zip) · [アプリの上書き更新](https://github.com/zapabob/Strata/releases/download/v0.20.2/Strata-0.20.2-windows-x64-setup.exe) · [リリースノート](https://github.com/zapabob/Strata/releases/tag/v0.20.2)
+**Windows x64 · v0.21.0**　[エンジン込みの一括導入](https://github.com/zapabob/Strata/releases/download/v0.21.0/Strata-All-in-One-v0.21.0-windows-x64-cuda135.zip) · [アプリの上書き更新](https://github.com/zapabob/Strata/releases/download/v0.21.0/Strata-0.21.0-windows-x64-setup.exe) · [リリースノート](https://github.com/zapabob/Strata/releases/tag/v0.21.0)
 
 初めて使う方やエンジンも更新する方は、FlashとQ4 Liteを同梱したAll-in-One ZIPを選んでください。セットアップEXEはGUIとCLIを更新します。どちらも未署名です。[導入手順とSHA-256の確認](#windows-x64で使い始める) · [対応機器とモデル](docs/AI_REFERENCE.md) · [トラブル対処](docs/TROUBLESHOOTING.md)
 
-## 0.20.2の変更点
+## 0.21.0の変更点
 
-[公式 0.2.47](https://github.com/Niko1221/Strata/releases/tag/v0.2.47)をベースに、利用可能なバージョンがない場合も「モデルを探す」を開けるよう修正しました。Muse TP2では、GPU間の処理順序をCUDAイベントで制御します。
+[公式 0.2.48](https://github.com/Niko1221/Strata/releases/tag/v0.2.48)のモデル管理・推論サーバーの更新を取り込み、Muse TP2、FlashとQ4 Liteの起動経路、ローカル記憶機能を維持しました。
+
+- **Hakuaチャット**で読み取りを許可すると、そのターンに限り管理中のSOUL.mdとMEMORY.mdを参照します。要約の保存は別に選べます。
+- **設定 → チャット → チャットコンテキスト → 古いメッセージを要約**から自動要約の開始条件と20%目標を設定できます。
+- **クラウド接続**のAPIキーはWindowsのユーザー環境変数に保存します。暗号化はされません。移行時に読み戻しを確認してからJSONのキーを変数名に置き換えます。保存先を別フォルダーに移した場合は再入力してください。
 
 **0.20.1からの更新**　旧パッチの再適用は不要です。TP2 Patch 2を適用済みの場合は、更新前にStrataを終了し、`Strata-TP2.cmd` の **R** で元の起動設定に戻してください。
 
@@ -20,18 +24,18 @@
 
 ## Windows x64で使い始める
 
-配布一覧に **v0.20.2** があることを確認してから、用途に合うファイルを1つ選びます。Windows版は未署名です。NVIDIAドライバーとモデルの重みは別途用意してください。
+配布一覧に **v0.21.0** があることを確認してから、用途に合うファイルを1つ選びます。Windows版は未署名です。NVIDIAドライバーとモデルの重みは別途用意してください。
 
 | ファイル | 用途と手順 |
 | --- | --- |
-| [`Strata-All-in-One-v0.20.2-windows-x64-cuda135.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.2/Strata-All-in-One-v0.20.2-windows-x64-cuda135.zip) | **アプリとCUDA 13.5エンジンをまとめて導入**。Strataを閉じ、短いパスの空フォルダーにすべて展開して `Start-Strata.cmd` を実行します。初回はユーザーごとのフォルダーに配置します。 |
-| [`Strata-0.20.2-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.2/Strata-0.20.2-windows-x64-setup.exe) | **既存アプリの更新**。会話と設定をバックアップしてStrataを閉じ、従来と同じインストール先を指定します。エンジンは別に導入します。 |
-| [`Strata-0.20.2-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.2/Strata-0.20.2-windows-x64-portable.zip) | **ポータブル版**。新しいフォルダーに全体を展開し、`strata-desktop.exe` を起動します。エンジンは別に導入します。 |
+| [`Strata-All-in-One-v0.21.0-windows-x64-cuda135.zip`](https://github.com/zapabob/Strata/releases/download/v0.21.0/Strata-All-in-One-v0.21.0-windows-x64-cuda135.zip) | **アプリとCUDA 13.5エンジンをまとめて導入**。Strataを閉じ、短いパスの空フォルダーにすべて展開して `Start-Strata.cmd` を実行します。初回はユーザーごとのフォルダーに配置します。 |
+| [`Strata-0.21.0-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.21.0/Strata-0.21.0-windows-x64-setup.exe) | **既存アプリの更新**。会話と設定をバックアップしてStrataを閉じ、従来と同じインストール先を指定します。エンジンは別に導入します。 |
+| [`Strata-0.21.0-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.21.0/Strata-0.21.0-windows-x64-portable.zip) | **ポータブル版**。新しいフォルダーに全体を展開し、`strata-desktop.exe` を起動します。エンジンは別に導入します。 |
 
-ファイルを開く前に、同じリリースの [`SHA256SUMS`](https://github.com/zapabob/Strata/releases/download/v0.20.2/SHA256SUMS) にある同名ファイルの値と、SHA-256の全桁を照合します。All-in-One ZIPなら、ダウンロード先で次のPowerShellコマンドを実行します。
+ファイルを開く前に、同じリリースの [`SHA256SUMS`](https://github.com/zapabob/Strata/releases/download/v0.21.0/SHA256SUMS) にある同名ファイルの値と、SHA-256の全桁を照合します。All-in-One ZIPなら、ダウンロード先で次のPowerShellコマンドを実行します。
 
 ```powershell
-Get-FileHash .\Strata-All-in-One-v0.20.2-windows-x64-cuda135.zip -Algorithm SHA256
+Get-FileHash .\Strata-All-in-One-v0.21.0-windows-x64-cuda135.zip -Algorithm SHA256
 ```
 
 ## 最初の会話

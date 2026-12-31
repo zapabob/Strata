@@ -50,7 +50,7 @@ const controlVersion=read(join(root,'CONTROL_VERSION')).trim();
 if(!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(controlVersion))throw new Error('Invalid Control release version');
 verifyHost(join(root,'app/host'));
 const uiBuild=json(join(root,'app/host/dist/release-build.json'));
-if(uiBuild.recipe?.nodeVersion!=='24.22.3'||uiBuild.recipe?.publicPackage!==true||uiBuild.recipe?.publicAssetCommit!=='03f11e2d6adc319ea21e9a1d5820a99cd3767257')throw new Error('Rebuild with the public-package assets and system-font policy');
+if(uiBuild.recipe?.nodeVersion!=='24.24.0'||uiBuild.recipe?.publicPackage!==true||uiBuild.recipe?.publicAssetCommit!=='03f11e2d6adc319ea21e9a1d5820a99cd3767257')throw new Error('Rebuild with the public-package assets and system-font policy');
 if(Object.keys(uiBuild.assets).some(name=>/gtwalsheim/i.test(name)))throw new Error('Unqualified supplied font in the release UI');
 for(const name of ['icon.png','icon.ico'])if(sha256(join(root,'app/desktop/src-tauri/icons',name))!==uiBuild.recipe.publicAssets?.[name])throw new Error('Stage the approved public shell icon before bundling');
 const nsis=json(join(root,'app/desktop/src-tauri/tauri.conf.json')).bundle?.windows?.nsis;
@@ -167,11 +167,11 @@ if(process.platform==='win32') {
  if(searchSource.version!==RUSTXNG_VERSION || searchSource.profile!=='full' || searchSource.sourceCommit!==RUSTXNG_COMMIT || searchSource.unmodifiedOfficialBinary!==true || sha256(join(search,'rustxng.exe'))!==RUSTXNG_SHA256)throw new Error('Stage the pinned RustXNG Full distribution');
  for(const name of ['LICENSE','NOTICE','corresponding-source.tar.gz'])if(!searchSource.files?.[name] || sha256(join(search,name))!==searchSource.files[name].sha256)throw new Error('RustXNG source or attribution changed: '+name);
  const node=join(resources,'node/node.exe');
- if(sha256(join(resources,'node/LICENSE'))!=='ed34dd8e3f0a78dbaf00d0444ce8e285b015b765379c2e17880455f70370f8e9')throw new Error('Stage the official Node 24.22.3 licence');
- // nodejs.org/dist/v24.22.3/SHASUMS256.txt: win-x64/node.exe.
- if(sha256(node)!=='86fc4785327db5f5c7558dc6156c543b433c313e813a222e088086222ab4afa6')throw new Error('Stage the verified Node 24.22.3 Windows runtime');
+ if(sha256(join(resources,'node/LICENSE'))!=='64baf6633cdbe45fcb8c0cabcb9c278b325b1ff1f828b51481d4e4e2b4c8c7c6')throw new Error('Stage the official Node 24.24.0 licence');
+ // nodejs.org/dist/v24.24.0/SHASUMS256.txt: win-x64/node.exe.
+ if(sha256(node)!=='48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e')throw new Error('Stage the verified Node 24.24.0 Windows runtime');
  const nodeProbe=spawnSync(node,['--version'],{encoding:'utf8',timeout:15000,windowsHide:true});
- if(nodeProbe.status!==0||nodeProbe.stdout.trim()!=='v24.22.3')throw new Error('Bundled Node runtime version mismatch');
+ if(nodeProbe.status!==0||nodeProbe.stdout.trim()!=='v24.24.0')throw new Error('Bundled Node runtime version mismatch');
  const release=json(join(root,'docs/data/release.json'));
  if(nativeOnly||product==='0.11.19'||release.assets?.some(name=>name.startsWith('Strata-Dense-'))){
   verifySeparateWindowsRuntimes(release);

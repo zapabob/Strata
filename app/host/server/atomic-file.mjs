@@ -126,7 +126,7 @@ export function saveOrKeep(file, text, { prepare } = {}) {
  * A small JSON file that lives in memory. While another program holds it, its content is not known: `get` and `set` throw `held` (a sentence for
  * the person), `known` answers with the empty value, and `onRead` tells when it was read after all.
  */
-export function jsonFile(file, { empty, held, valid, prepare, onRead = () => {} }) {
+export function jsonFile(file, { empty, held, valid, prepare, immediate = false, onRead = () => {} }) {
   let value;
   const look = wait => { value = readJsonOrSetAside(file, console.error, { wait, valid }) ?? empty(); };
   const lookAgain = () => { if (value === undefined) { look(work => work()); onRead(); } };
@@ -134,6 +134,10 @@ export function jsonFile(file, { empty, held, valid, prepare, onRead = () => {} 
   const get = () => { try { lookAgain(); } catch (e) { throw Object.assign(new Error(held), { code: 'file-held', status: 503, cause: e }); } return value; };
   return {
     get, known: () => value ?? empty(),
-    set(next) { const before = get(); value = next; try { return saveOrKeep(file, () => JSON.stringify(value, null, 2), { prepare }); } catch (e) { value = before; throw e; } },
+    set(next) { const before = get(); value = next; try {
+      // A second store may retire the old key only after a durable replacement.
+      if (immediate) return replaceFile(file, JSON.stringify(value, null, 2), { prepare });
+      return saveOrKeep(file, () => JSON.stringify(value, null, 2), { prepare });
+    } catch (e) { value = before; throw e; } },
   };
 }

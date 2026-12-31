@@ -12,7 +12,7 @@ Load a supported native Strata model, then open **Hakua memory** in the sidebar.
 
 On the local page, select a memory checkbox to enter memory mode. Open **About → Settings** and paste the profile key. Before each message, select **read memory**, **save summary**, or both. The page clears those choices after sending. Closing the Host dialog clears its displayed key.
 
-Reading and saving are independent. Ordinary chat does not implicitly grant either permission. No SOUL.md, USER.md or MEMORY.md file is imported automatically. The profile lives under the app's data directory, outside its program files; back up that directory before migrating or rolling back the app.
+Reading and saving are independent. Ordinary chat does not implicitly grant either permission. The desktop's managed SOUL.md and MEMORY.md are included as transient profile context for an authorised read on the owned local profile, within the message and text limits. They do not replace the current question used for recall and summary. No files are copied into the Hakua database. The local Agent and its local helpers also receive managed documents at the model transport. This does not grant Agent tools permission to read or write the Hakua database. The profile lives under the app's data directory, outside its program files; back up that directory before migrating or rolling back the app.
 
 The app preserves explicit operator settings, including a disabled harness. Its automatic local profile applies to the native Strata route, not DeepSeek's separate engine. It disables the native prompt and conversation caches for memory requests and uses the same policy when tuning. No performance improvement is claimed for that policy.
 

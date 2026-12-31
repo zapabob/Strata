@@ -153,6 +153,10 @@ void kq256_gu_rows(int type, const uint8_t* blob, size_t gu_row, size_t up_off, 
     const float inv_beta = situ ? (1.0f / situ_beta) : 0.0f;
     const float inv_lb = (situ && situ_linear_beta > 0.f) ? (1.0f / situ_linear_beta) : 0.0f;
     if (!situ && kqd::kq256_zen3_enabled()) {
+#ifdef STRATA_Q4_LITE
+        if (type == 10) { kqd::q2k_gu_rows_zen3(blob, gu_row, up_off, n, act, nt, ff, r0, r1); return; }
+        if (type == 11) { kqd::q3k_gu_rows_zen3(blob, gu_row, up_off, n, act, nt, ff, r0, r1); return; }
+#endif
         if (type == 12) { kqd::q4k_gu_rows_zen3(blob, gu_row, up_off, n, act, nt, ff, r0, r1); return; }
         if (type == 14) { kqd::q6k_gu_rows_zen3(blob, gu_row, up_off, n, act, nt, ff, r0, r1); return; }
     }
@@ -475,8 +479,15 @@ void kq256_gu_t1_q5k(const uint8_t* blob, size_t gu_row, size_t up_off, int n, c
 void kq256_rows(int type, const uint8_t* w, size_t row_bytes, int n, const void* const* act, int nt, float* const* out,
                 int r0, int r1) {
     if (kqd::kq256_zen3_enabled()) {
+#ifdef STRATA_Q4_LITE
+        if (type == 10) { kqd::q2k_rows_zen3(w, row_bytes, n, act, nt, out, r0, r1); return; }
+        if (type == 11) { kqd::q3k_rows_zen3(w, row_bytes, n, act, nt, out, r0, r1); return; }
+#endif
         if (type == 12) { kqd::q4k_rows_zen3(w, row_bytes, n, act, nt, out, r0, r1); return; }
         if (type == 14) { kqd::q6k_rows_zen3(w, row_bytes, n, act, nt, out, r0, r1); return; }
+#ifdef STRATA_Q4_LITE
+        if (kqd::short_down_rows_zen3(type, w, row_bytes, n, act, nt, out, r0, r1)) return;
+#endif
     }
     for (int t0 = 0; t0 < nt; t0 += MAXT) {
         const int m = nt - t0 < MAXT ? nt - t0 : MAXT;

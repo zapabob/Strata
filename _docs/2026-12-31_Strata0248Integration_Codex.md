@@ -1,0 +1,13 @@
+# Hakua Strata 0.21.0 integration record
+
+## Scope and source
+Merge Niko1221/Strata 0ad1f3d24c201765f14a0946cff9b4547b2c0daf (0.2.48) into fork b25c53cedd6e96e7526ebbeffcaa12e62361f66d with merge base 03bfd7fa6b43cb5cde8f060b01ffb526eda0d7b3. Keep the Windows fork, independent quantisation and CUDA kernels, unified family selectors, TP2 and local profiles. The requested Windows distribution is unsigned. No installer is qualified at this source checkpoint.
+
+## Implementation and evidence
+- git merge --no-commit --no-ff with diff3. Reconciled Windows and upstream changes to engine configuration, quantised layouts, native family routing, Control, CLI, GUI, provenance checks and release documents. No unmerged paths. Preserve imported upstream records and CRLF data verbatim, including upstream whitespace. The strict registry check originally refused the 3,187,157-byte regenerated file. Bound just this input at 4 MiB, keeping the aggregate limit.
+- tools/hakua/check_merge_preservation.py --strict reported no coverage errors after the change. C:/Dev/inc248/preserve2.json flagged four registry metadata combinations for review. DS4_PIN_BY_NEED combines the Windows rollback label and the new default-on flag representation, ROUTE_TAIL_SKIP retains the integer parser and adds Metal, KV_GROW_STEP keeps the numeric default with the merged backend list and PF_FUSED_TILE retains the fork's integer and SYCL coverage. No automatic acceptance of the strict report.
+- Reused the Host 24.24.0 pinned runtime and public asset receipts. GUI type check passed, selected host suites 81/81, CLI v0248 regression 42/42, release_manifest.py --check passed. See 2027-01-01_StrataHarnessAndProviderEnvironment_Codex.md for additional tests. Restore exact ncx/ncx.exe aliases alongside the architecture-qualified unified entry and forward output adapter keys for ordinary GEN/GENI. Launch tests 6/6 after repair.
+- C:/Dev/inc248/config.cmd and start.cmd use Ninja, GPUCC for selected entries and kernels, GPUIR helper, CUDA 13.5 and MSVC for the rest. Release architectures 86 and 120. Keep both object trees. Initial parallel compilation produced tool crashes and a host diagnostic, including Q4 native_mmvq.cu, ada_fp8_prefill.cu and universal_main.cpp. Retry failed objects serially after the original Ninja exits and regenerate only the DS4 source identity dependency before final linking.
+
+## Open gates
+Final native link reproduction, scanner results, packaging, install, hashes and tag publication still pending. No hardware fault diagnosis follows from a compiler crash. No claim of full inference or two-GPU verification. See C:/Dev/inc248 for local command logs.
