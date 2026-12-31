@@ -4,22 +4,22 @@
 
 Nutze ein Sprachmodell auf deinem PC über **Chat**, das Terminal oder die lokale API. Mit einem passenden Modell kannst du Bilder anhängen. **Monitor** zeigt Speicherbedarf und Geschwindigkeit bei Eingabeverarbeitung und Textausgabe getrennt an. Vergleiche Messungen mit demselben Modell, Prompt, Kontextlimit, Entwurfsmodus und derselben Temperatur.
 
-[Veröffentlichungen](https://github.com/zapabob/Strata/releases) · [Hinweise zu v0.20.1](https://github.com/zapabob/Strata/releases/tag/v0.20.1) · [Hardware und Modelle](docs/AI_REFERENCE.md) · [Fehlerbehebung](docs/TROUBLESHOOTING.md)
+[Veröffentlichungen](https://github.com/zapabob/Strata/releases) · [Hinweise zu v0.20.2](https://github.com/zapabob/Strata/releases/tag/v0.20.2) · [Hardware und Modelle](docs/AI_REFERENCE.md) · [Fehlerbehebung](docs/TROUBLESHOOTING.md)
 
 ## Einstieg unter Windows x64
 
-Prüfe zuerst, ob **v0.20.1** auf der Veröffentlichungsseite steht. Wähle dann ein Paket aus. Die Windows-Dateien sind unsigniert. NVIDIA-Treiber und Modellgewichte brauchst du zusätzlich.
+Prüfe zuerst, ob **v0.20.2** auf der Veröffentlichungsseite steht. Wähle dann ein Paket aus. Die Windows-Dateien sind unsigniert. NVIDIA-Treiber und Modellgewichte brauchst du zusätzlich.
 
 | Paket | Einsatz und Einrichtung |
 | --- | --- |
-| [`Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip) | **App mit CUDA-13.5-Engines.** Schließe Strata, entpacke alle Dateien in einen kurzen lokalen Pfad und starte `Start-Strata.cmd`. Beim ersten Start wird eine Kopie für dein Benutzerkonto eingerichtet. |
-| [`Strata-0.20.2-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-0.20.2-windows-x64-setup.exe) | **Desktop-App aktualisieren.** Sichere Chats und Einstellungen, schließe Strata und wähle deinen bisherigen Installationsordner. Installiere die Engine separat. |
-| [`Strata-0.20.2-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-0.20.2-windows-x64-portable.zip) | **Portable App.** Entpacke das ganze Archiv in einen neuen Ordner und öffne `strata-desktop.exe`. Installiere die Engine separat. |
+| [`Strata-All-in-One-v0.20.2-windows-x64-cuda135.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.2/Strata-All-in-One-v0.20.2-windows-x64-cuda135.zip) | **App mit CUDA-13.5-Engines.** Schließe Strata, entpacke alle Dateien in einen kurzen lokalen Pfad und starte `Start-Strata.cmd`. Beim ersten Start wird eine Kopie für dein Benutzerkonto eingerichtet. |
+| [`Strata-0.20.2-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.2/Strata-0.20.2-windows-x64-setup.exe) | **Desktop-App aktualisieren.** Sichere Chats und Einstellungen, schließe Strata und wähle deinen bisherigen Installationsordner. Installiere die Engine separat. |
+| [`Strata-0.20.2-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.2/Strata-0.20.2-windows-x64-portable.zip) | **Portable App.** Entpacke das ganze Archiv in einen neuen Ordner und öffne `strata-desktop.exe`. Installiere die Engine separat. |
 
-Vergleiche vor dem Öffnen den vollständigen SHA-256-Wert mit dem Eintrag für denselben Dateinamen in [`SHA256SUMS`](https://github.com/zapabob/Strata/releases/download/v0.20.1/SHA256SUMS) aus dieser Veröffentlichung. Dieses PowerShell-Beispiel prüft das All-in-One-Archiv.
+Vergleiche vor dem Öffnen den vollständigen SHA-256-Wert mit dem Eintrag für denselben Dateinamen in [`SHA256SUMS`](https://github.com/zapabob/Strata/releases/download/v0.20.2/SHA256SUMS) aus dieser Veröffentlichung. Dieses PowerShell-Beispiel prüft das All-in-One-Archiv.
 
 ```powershell
-Get-FileHash .\Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip -Algorithm SHA256
+Get-FileHash .\Strata-All-in-One-v0.20.2-windows-x64-cuda135.zip -Algorithm SHA256
 ```
 
 ## Das erste Gespräch

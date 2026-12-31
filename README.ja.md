@@ -2,19 +2,13 @@
 
 [English](README.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Français](README.fr.md) · [Polski](README.pl.md) · [Português do Brasil](README.pt-BR.md) · [简体中文](README.zh-CN.md)
 
-**[Muse TP2 Patch 2 (ZIP)](https://github.com/zapabob/Strata/releases/download/tp2-patch-2-0.20.1/Strata-v0.20.1-TP2-Patch-2-windows-x64.zip)** Windows CUDA 13版v0.20.1のMuse CHiPS UD-IQ4_XS用です。Strataを終了し、ZIPをstrata-desktop.exeと同じ場所に展開してStrata-TP2.cmdを実行します。Cで確認、Aで適用、Rで復元します。未署名です。ソース版0.20.2は開発中です。
-
-SHA-256 `aaf85b9819a18a3cd59e9f98a808fa546b081db542602a0212f8ceee18f5414c`
-
-**Windows v0.20.1専用 · [モデル検索の修正パッチ1（ZIP）](https://raw.githubusercontent.com/zapabob/Strata/refs/tags/discover-patch-1-0.20.1/tools/release/discover-patch/Strata-v0.20.1-Discover-Patch-1-windows-x64.zip)**　利用可能なバージョンがないと「モデルを探す」が開けない問題を修正します。Strataを終了し、ZIP内のスクリプト2点をインストール先の `strata-desktop.exe` と同じフォルダーに展開してください。`Strata-Discover.cmd` で **A** を選ぶと適用、**C** で確認、**R** で復元できます。未署名で、元の配布物には含まれません。
-
-SHA-256 `04aaf6a21c4077cb23f48ac69c56c19622cdf5997563e170fcc8f80b11430d7f`
+Windows版 0.20.2には、利用可能なバージョンがないモデルで検索画面が開かなくなる問題と、Muse TP2のGPU間同期の修正が含まれます。0.20.1用のパッチは不要です。TP2 Patch 2を適用済みの場合は、更新前に `Strata-TP2.cmd` の **R** で元の起動設定に戻してください。
 
 手元のPCで言語モデルを動かし、**Chat**、ターミナル、ローカルAPIから利用できます。画像対応モデルには写真を添えて質問できます。**Monitor** にはメモリ使用量と、入力処理・回答生成それぞれの速度が表示されます。速度を比較するときは、モデル、入力文、コンテキスト上限、投機設定、温度を揃えてください。
 
-[配布一覧](https://github.com/zapabob/Strata/releases) · [v0.20.1 リリースノート](https://github.com/zapabob/Strata/releases/tag/v0.20.1) · [対応機器とモデル](docs/AI_REFERENCE.md) · [トラブル対処](docs/TROUBLESHOOTING.md)
+[配布一覧](https://github.com/zapabob/Strata/releases) · [v0.20.2 リリースノート](https://github.com/zapabob/Strata/releases/tag/v0.20.2) · [対応機器とモデル](docs/AI_REFERENCE.md) · [トラブル対処](docs/TROUBLESHOOTING.md)
 
-## 0.20.1の変更点
+## 0.20.2の変更点
 
 [公式 0.2.47](https://github.com/Niko1221/Strata/releases/tag/v0.2.47) を統合しました。モデル一覧のデータが一時的に欠けても、モデル管理画面を開いて再取得できます。0.20.0向けの修正パッチは適用不要です。
 
@@ -24,18 +18,18 @@ SHA-256 `04aaf6a21c4077cb23f48ac69c56c19622cdf5997563e170fcc8f80b11430d7f`
 
 ## Windows x64で使い始める
 
-配布一覧に **v0.20.1** があることを確認してから、用途に合うファイルを1つ選びます。Windows版は未署名です。NVIDIAドライバーとモデルの重みは別途用意してください。
+配布一覧に **v0.20.2** があることを確認してから、用途に合うファイルを1つ選びます。Windows版は未署名です。NVIDIAドライバーとモデルの重みは別途用意してください。
 
 | ファイル | 用途と手順 |
 | --- | --- |
-| [`Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip) | **アプリとCUDA 13.5エンジンをまとめて導入**。Strataを閉じ、短いパスの空フォルダーにすべて展開して `Start-Strata.cmd` を実行します。初回はユーザーごとのフォルダーに配置します。 |
-| [`Strata-0.20.2-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-0.20.2-windows-x64-setup.exe) | **既存アプリの更新**。会話と設定をバックアップしてStrataを閉じ、従来と同じインストール先を指定します。エンジンは別に導入します。 |
-| [`Strata-0.20.2-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-0.20.2-windows-x64-portable.zip) | **ポータブル版**。新しいフォルダーに全体を展開し、`strata-desktop.exe` を起動します。エンジンは別に導入します。 |
+| [`Strata-All-in-One-v0.20.2-windows-x64-cuda135.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.2/Strata-All-in-One-v0.20.2-windows-x64-cuda135.zip) | **アプリとCUDA 13.5エンジンをまとめて導入**。Strataを閉じ、短いパスの空フォルダーにすべて展開して `Start-Strata.cmd` を実行します。初回はユーザーごとのフォルダーに配置します。 |
+| [`Strata-0.20.2-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.2/Strata-0.20.2-windows-x64-setup.exe) | **既存アプリの更新**。会話と設定をバックアップしてStrataを閉じ、従来と同じインストール先を指定します。エンジンは別に導入します。 |
+| [`Strata-0.20.2-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.2/Strata-0.20.2-windows-x64-portable.zip) | **ポータブル版**。新しいフォルダーに全体を展開し、`strata-desktop.exe` を起動します。エンジンは別に導入します。 |
 
-ファイルを開く前に、同じリリースの [`SHA256SUMS`](https://github.com/zapabob/Strata/releases/download/v0.20.1/SHA256SUMS) にある同名ファイルの値と、SHA-256の全桁を照合します。All-in-One ZIPなら、ダウンロード先で次のPowerShellコマンドを実行します。
+ファイルを開く前に、同じリリースの [`SHA256SUMS`](https://github.com/zapabob/Strata/releases/download/v0.20.2/SHA256SUMS) にある同名ファイルの値と、SHA-256の全桁を照合します。All-in-One ZIPなら、ダウンロード先で次のPowerShellコマンドを実行します。
 
 ```powershell
-Get-FileHash .\Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip -Algorithm SHA256
+Get-FileHash .\Strata-All-in-One-v0.20.2-windows-x64-cuda135.zip -Algorithm SHA256
 ```
 
 ## 最初の会話
