@@ -302,15 +302,17 @@ struct GlimmerSoloRoute {
     bool tp2;
     bool mapped_fallback;
     bool graphs;
+    bool event_tp2 = false;
 
     constexpr bool use_pseudo_p2p(bool direct_peer) const noexcept {
-        return tp2 || (mapped_fallback && !direct_peer);
+        return !event_tp2 && (tp2 || (mapped_fallback && !direct_peer));
     }
 };
 
 constexpr GlimmerSoloRoute plan_glimmer_solo(bool resident, bool tp2_eligible,
-                                             bool mapped_fallback) noexcept {
+                                             bool mapped_fallback, bool event_transport = false) noexcept {
     if (resident) return {false, false, false};
+    if (tp2_eligible && event_transport) return {true, false, false, true};
     return {tp2_eligible, mapped_fallback, true};
 }
 

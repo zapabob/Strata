@@ -2037,6 +2037,7 @@ struct GlimmerEngine::Impl {
     CudaEventGuard ev_tap_done;
     CudaEventGuard ev_draft_out;
     CudaEventGuard ev_stage_h2d[2];
+    CudaEventGuard ev_ffn_copy[2];
     int stage_h2d_dev = -1;
     bool stage_h2d_pending = false;
 
@@ -2665,8 +2666,14 @@ struct GlimmerEngine::Impl {
             throw std::invalid_argument("--tp 1 needs two GPUs, one slot and no CPU split, split layer, resident, QSA or Engram");
         load_opts.tp_mode = split == GlimmerSplit::Full;
         const char* env_pp2p = std::getenv("GLIMMER_PSEUDO_P2P");
+        // WDDM can defer a producer while the other GPU spins on a mapped flag.
+#ifdef _WIN32
+        constexpr bool event_transport = true;
+#else
+        constexpr bool event_transport = false;
+#endif
         solo_route = plan_glimmer_solo(resident || load_opts.tp_mode, split == GlimmerSplit::Ffn,
-                                      !env_pp2p || std::atoi(env_pp2p) != 0);
+                                      !env_pp2p || std::atoi(env_pp2p) != 0, event_transport);
         if (solo_route.tp2) {
             // Keep the calibrated SM86 preference before applying the two memory constraints.
             const double raw_bw0 = (preq.mem_bw_gbs[0] > 1.0) ? preq.mem_bw_gbs[0] : 1.0;
@@ -2991,6 +2998,13 @@ struct GlimmerEngine::Impl {
             h_stage_res.alloc(static_cast<size_t>(kMaxChunk) * static_cast<size_t>(H));
             if (model.df_cfg.enabled) {
                 h_stage_taps.alloc(5u * static_cast<size_t>(kMaxSoloVerify) * static_cast<size_t>(H));
+            }
+            if (solo_route.event_tp2) {
+                for (int d = 0; d < 2; ++d) {
+                    ev_ffn_copy[d].create(d, cudaEventDisableTiming);
+                    h_tp_ar[d].alloc(static_cast<size_t>(std::max(kMaxChunk, kMaxSoloVerify)) * H);
+                }
+                std::fprintf(stderr, "[glimmer] TP2: event-ordered pinned FFN exchange\n");
             }
             if (solo_route.use_pseudo_p2p(p2p_ok)) {
                 const char* env_fp32 = std::getenv("GLIMMER_PSEUDO_P2P_FP32");
@@ -3912,6 +3926,7 @@ struct GlimmerEngine::Impl {
         ev_tap[1].reset();
         ev_tap_done.reset();
         ev_draft_out.reset();
+        for (auto& event : ev_ffn_copy) event.reset();
         ev_stage_h2d[0].reset();
         ev_stage_h2d[1].reset();
         stage_h2d_dev = -1;
@@ -6057,6 +6072,46 @@ struct GlimmerEngine::Impl {
         return true;
     }
 
+    // Enqueue each producer before its consumer. The return copy fences the
+    // next input, including when attention ownership changes at the split.
+    void run_event_ffn(DeviceWorkspace& owner, int l, const GlimmerLayerWeights& lw, int T) {
+        auto& peer = ws[lw.tp2_peer_dev];
+        if (T <= 0 || T > std::max(kMaxChunk, kMaxSoloVerify))
+            throw std::logic_error("TP2 panel exceeds exchange capacity");
+        const int n = T * model.cfg.n_embd;
+        auto transfer = [&](DeviceWorkspace& src, const void* from, DeviceWorkspace& dst, void* to,
+                            float* stage, size_t bytes) {
+            GLIMMER_CUDA_CHECK(cudaSetDevice(src.dev));
+            GLIMMER_CUDA_CHECK(cudaMemcpyAsync(stage, from, bytes, cudaMemcpyDeviceToHost, src.stream));
+            auto event = ev_ffn_copy[src.dev].get();
+            GLIMMER_CUDA_CHECK(cudaEventRecord(event, src.stream));
+            GLIMMER_CUDA_CHECK(cudaSetDevice(dst.dev));
+            GLIMMER_CUDA_CHECK(cudaStreamWaitEvent(dst.stream, event, 0));
+            GLIMMER_CUDA_CHECK(cudaMemcpyAsync(to, stage, bytes, cudaMemcpyHostToDevice, dst.stream));
+        };
+        // Fused projections can leave q8_1 invalid despite Q8-capable weights.
+        const bool q8 = owner.q8_1_valid && T <= kMaxSoloVerify &&
+                        will_use_q8_1_proj(peer, lw.peer_wffn_gate, T, false);
+        if (q8)
+            transfer(owner, owner.q8_1, peer, peer.q8_1, h_tp_ar[0].get(), size_t(n / 32) * 36);
+        else
+            transfer(owner, owner.x_norm, peer, peer.x_norm, h_tp_ar[0].get(), size_t(n) * sizeof(float));
+        peer.q8_1_valid = q8;
+        peer.x_f16_fmt = ActBufFormat::Invalid;
+        peer.sm120_w2.invalidate_q8();
+        GlimmerLayerWeights slice{};
+        slice.device = peer.dev;
+        slice.wffn_gate = lw.peer_wffn_gate;
+        slice.wffn_up = lw.peer_wffn_up;
+        slice.wffn_down = lw.peer_wffn_down;
+        run_gpu_ffn_slice(peer, l, slice, T, lw.tp2_peer_ff, false);
+        GLIMMER_CUDA_CHECK(cudaSetDevice(owner.dev));
+        run_gpu_ffn_slice(owner, l, lw, T, lw.tp2_owner_ff, false);
+        // The local projection has consumed x_norm before the return copy.
+        transfer(peer, peer.branch, owner, owner.x_norm, h_tp_ar[1].get(), size_t(n) * sizeof(float));
+        kernels::k_add<<<(n + 255) / 256, 256, 0, owner.stream>>>(owner.branch, owner.x_norm, n);
+    }
+
     void run_ffn_and_post_norm(DeviceWorkspace& w, int l, const GlimmerLayerWeights& lw,
                                int T, const float* next_w, bool is_batched_decode,
                                bool emit_next_q8 = false) {
@@ -6064,7 +6119,9 @@ struct GlimmerEngine::Impl {
         const int H = cfg.n_embd;
 
         if (!lw.host_ffn.active()) {
-            if (lw.tp2_ffn && pseudo_p2p_.active) {
+            if (lw.tp2_ffn && solo_route.event_tp2) {
+                run_event_ffn(w, l, lw, T);
+            } else if (lw.tp2_ffn && pseudo_p2p_.active) {
                 const bool peer_wants_q8 = (T <= kMaxSoloVerify) && w.q8_1_valid &&
                                            will_use_q8_1_proj(ws[lw.tp2_peer_dev], lw.peer_wffn_gate, T, false);
                 if (peer_wants_q8) {
@@ -7747,7 +7804,7 @@ struct GlimmerEngine::Impl {
             GLIMMER_CUDA_CHECK(cudaMemcpyAsync(ws[1].res, emb_f32, emb_bytes, cudaMemcpyHostToDevice, ws[1].stream));
         }
         note_target_kv_write(pos0, T);
-        if (model.num_gpus == 2 && solo_route.tp2) {
+        if (model.num_gpus == 2 && solo_route.tp2 && !solo_route.event_tp2) {
             forward_target_tp2_eager(T, logit_mode, capture_taps, /*gpu_emb=*/false);
             return;
         }
@@ -8028,7 +8085,7 @@ struct GlimmerEngine::Impl {
                 return;
             }
         }
-        if (model.num_gpus == 2 && solo_route.tp2) {
+        if (model.num_gpus == 2 && solo_route.tp2 && !solo_route.event_tp2) {
             forward_target_tp2_eager(T, logit_mode, capture_taps, gpu_emb);
             return;
         }

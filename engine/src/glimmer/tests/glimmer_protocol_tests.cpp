@@ -112,6 +112,15 @@ void test_solo_routes_and_placement() {
         const bool fallback = (bits & 4) != 0;
         const bool direct = (bits & 8) != 0;
         const auto route = plan_glimmer_solo(resident, eligible, fallback);
+        const auto events = plan_glimmer_solo(resident, eligible, fallback, true);
+        if (eligible && !resident) {
+            CHECK(events.tp2 && events.event_tp2 && !events.graphs && !events.use_pseudo_p2p(direct),
+                  "event TP2 requires ordered peer submission without mapped waits");
+        } else {
+            CHECK(!events.event_tp2 && events.tp2 == route.tp2 && events.graphs == route.graphs &&
+                  events.use_pseudo_p2p(direct) == route.use_pseudo_p2p(direct),
+                  "event transport must not change resident or layer split routes");
+        }
         if (resident) {
             CHECK(!route.tp2 && !route.graphs && !route.use_pseudo_p2p(direct),
                   "resident history must advance once in a full eager forward");
