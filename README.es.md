@@ -13,8 +13,8 @@ Comprueba que **v0.20.1** figure en la lista de versiones antes de usar estos en
 | Paquete | Uso e instalación |
 | --- | --- |
 | [`Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip) | **Aplicación y motores CUDA 13.5.** Cierra Strata, extrae todo en una ruta local corta y ejecuta `Start-Strata.cmd`. El primer inicio prepara una copia para tu cuenta. |
-| [`Strata-0.20.1-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-0.20.1-windows-x64-setup.exe) | **Actualizar la aplicación de escritorio.** Guarda una copia de los chats y ajustes, cierra Strata y selecciona la carpeta actual de instalación. Instala el motor por separado. |
-| [`Strata-0.20.1-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-0.20.1-windows-x64-portable.zip) | **Aplicación portátil.** Extrae todo el archivo en una carpeta nueva y ejecuta `strata-desktop.exe`. Instala el motor por separado. |
+| [`Strata-0.20.2-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-0.20.2-windows-x64-setup.exe) | **Actualizar la aplicación de escritorio.** Guarda una copia de los chats y ajustes, cierra Strata y selecciona la carpeta actual de instalación. Instala el motor por separado. |
+| [`Strata-0.20.2-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-0.20.2-windows-x64-portable.zip) | **Aplicación portátil.** Extrae todo el archivo en una carpeta nueva y ejecuta `strata-desktop.exe`. Instala el motor por separado. |
 
 Antes de abrir el archivo, compara su SHA-256 completo con la entrada del mismo nombre en [`SHA256SUMS`](https://github.com/zapabob/Strata/releases/download/v0.20.1/SHA256SUMS) de esa versión. Este ejemplo de PowerShell comprueba el ZIP All-in-One.
 

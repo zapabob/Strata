@@ -48,7 +48,7 @@ class VersionBump(unittest.TestCase):
         agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
         self.assertIn(f"Hakua product version {product}", agents)
         self.assertIn(f"engine {product}", agents)
-        self.assertIn("Version 0.2.45, engine 0.1.97", agents)
+        self.assertIn("Version 0.2.47, engine 0.1.99", agents)
         for name in ("README.md", "README.de.md", "README.es.md", "README.fr.md", "README.ja.md", "README.pl.md", "README.pt-BR.md", "README.zh-CN.md"):
             text = (ROOT / name).read_text(encoding="utf-8")
             # Every fork README links to this product, rather than an upstream installer.

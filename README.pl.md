@@ -13,8 +13,8 @@ Przed skorzystaniem z poniższych łączy sprawdź, czy na liście wydań jest *
 | Pakiet | Zastosowanie |
 | --- | --- |
 | [`Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip) | **Aplikacja i silniki CUDA 13.5.** Zamknij Strata, wypakuj całość do lokalnego folderu o krótkiej ścieżce i uruchom `Start-Strata.cmd`. Przy pierwszym starcie powstanie kopia dla twojego konta. |
-| [`Strata-0.20.1-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-0.20.1-windows-x64-setup.exe) | **Aktualizacja aplikacji.** Zrób kopię rozmów i ustawień, zamknij Strata i wskaż obecny folder instalacji. Silnik zainstaluj osobno. |
-| [`Strata-0.20.1-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-0.20.1-windows-x64-portable.zip) | **Aplikacja przenośna.** Wypakuj całe archiwum do nowego folderu i uruchom `strata-desktop.exe`. Silnik zainstaluj osobno. |
+| [`Strata-0.20.2-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-0.20.2-windows-x64-setup.exe) | **Aktualizacja aplikacji.** Zrób kopię rozmów i ustawień, zamknij Strata i wskaż obecny folder instalacji. Silnik zainstaluj osobno. |
+| [`Strata-0.20.2-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-0.20.2-windows-x64-portable.zip) | **Aplikacja przenośna.** Wypakuj całe archiwum do nowego folderu i uruchom `strata-desktop.exe`. Silnik zainstaluj osobno. |
 
 Przed otwarciem pliku porównaj jego pełną sumę SHA-256 z wpisem dla tej samej nazwy w pliku [`SHA256SUMS`](https://github.com/zapabob/Strata/releases/download/v0.20.1/SHA256SUMS) z tego wydania. Poniższe polecenie PowerShell sprawdza archiwum All-in-One.
 

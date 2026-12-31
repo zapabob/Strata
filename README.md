@@ -2,6 +2,10 @@
 
 [日本語](README.ja.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Français](README.fr.md) · [Polski](README.pl.md) · [Português do Brasil](README.pt-BR.md) · [简体中文](README.zh-CN.md)
 
+**[Muse TP2 Patch 2 (ZIP)](https://github.com/zapabob/Strata/releases/download/tp2-patch-2-0.20.1/Strata-v0.20.1-TP2-Patch-2-windows-x64.zip)** Unsigned v0.20.1 update for Muse CHiPS UD-IQ4_XS on Windows CUDA 13. Close Strata, extract beside strata-desktop.exe and run Strata-TP2.cmd. Choose C to check, A to apply or R to restore. The 0.20.2 source version is in development.
+
+SHA-256 `aaf85b9819a18a3cd59e9f98a808fa546b081db542602a0212f8ceee18f5414c`
+
 **Windows v0.20.1 · [Discover Patch 1 (ZIP)](https://raw.githubusercontent.com/zapabob/Strata/refs/tags/discover-patch-1-0.20.1/tools/release/discover-patch/Strata-v0.20.1-Discover-Patch-1-windows-x64.zip)** fixes a crash when a model family has no available versions. Close Strata and extract both scripts beside the installed `strata-desktop.exe`. Run `Strata-Discover.cmd` and select **A** to apply, **C** to check or **R** to restore. This unsigned patch is separate from the original downloads.
 
 SHA-256 `04aaf6a21c4077cb23f48ac69c56c19622cdf5997563e170fcc8f80b11430d7f`
@@ -30,8 +34,8 @@ Check that the release lists the exact filename before downloading. Choose one p
 | Package | When to use it |
 | --- | --- |
 | `Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip` | **App and CUDA 13.5 engines.** Close Strata. Extract everything to a short local path and run `Start-Strata.cmd`. Setup creates a per-user copy on first launch. |
-| `Strata-0.20.1-windows-x64-setup.exe` | **Update the desktop app.** Back up chats and settings, close Strata and select your current installation folder. Install the engine separately. |
-| `Strata-0.20.1-windows-x64-portable.zip` | **Portable app.** Extract the entire archive to a fresh folder and run `strata-desktop.exe`. Install the engine separately. |
+| `Strata-0.20.2-windows-x64-setup.exe` | **Update the desktop app.** Back up chats and settings, close Strata and select your current installation folder. Install the engine separately. |
+| `Strata-0.20.2-windows-x64-portable.zip` | **Portable app.** Extract the entire archive to a fresh folder and run `strata-desktop.exe`. Install the engine separately. |
 
 The All-in-One archive contains two builds of the unified engine. Control selects the appropriate model geometry, `flash_next` or `q4_lite`. Both builds include Muse-Glimmer. For the image runner, use `strata.exe --family muse-glimmer --glimmer-image` followed by the runner options. A separate Glimmer download is unnecessary.
 

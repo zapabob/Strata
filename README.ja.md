@@ -2,6 +2,10 @@
 
 [English](README.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Français](README.fr.md) · [Polski](README.pl.md) · [Português do Brasil](README.pt-BR.md) · [简体中文](README.zh-CN.md)
 
+**[Muse TP2 Patch 2 (ZIP)](https://github.com/zapabob/Strata/releases/download/tp2-patch-2-0.20.1/Strata-v0.20.1-TP2-Patch-2-windows-x64.zip)** Windows CUDA 13版v0.20.1のMuse CHiPS UD-IQ4_XS用です。Strataを終了し、ZIPをstrata-desktop.exeと同じ場所に展開してStrata-TP2.cmdを実行します。Cで確認、Aで適用、Rで復元します。未署名です。ソース版0.20.2は開発中です。
+
+SHA-256 `aaf85b9819a18a3cd59e9f98a808fa546b081db542602a0212f8ceee18f5414c`
+
 **Windows v0.20.1専用 · [モデル検索の修正パッチ1（ZIP）](https://raw.githubusercontent.com/zapabob/Strata/refs/tags/discover-patch-1-0.20.1/tools/release/discover-patch/Strata-v0.20.1-Discover-Patch-1-windows-x64.zip)**　利用可能なバージョンがないと「モデルを探す」が開けない問題を修正します。Strataを終了し、ZIP内のスクリプト2点をインストール先の `strata-desktop.exe` と同じフォルダーに展開してください。`Strata-Discover.cmd` で **A** を選ぶと適用、**C** で確認、**R** で復元できます。未署名で、元の配布物には含まれません。
 
 SHA-256 `04aaf6a21c4077cb23f48ac69c56c19622cdf5997563e170fcc8f80b11430d7f`
@@ -25,8 +29,8 @@ SHA-256 `04aaf6a21c4077cb23f48ac69c56c19622cdf5997563e170fcc8f80b11430d7f`
 | ファイル | 用途と手順 |
 | --- | --- |
 | [`Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-All-in-One-v0.20.1-windows-x64-cuda135.zip) | **アプリとCUDA 13.5エンジンをまとめて導入**。Strataを閉じ、短いパスの空フォルダーにすべて展開して `Start-Strata.cmd` を実行します。初回はユーザーごとのフォルダーに配置します。 |
-| [`Strata-0.20.1-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-0.20.1-windows-x64-setup.exe) | **既存アプリの更新**。会話と設定をバックアップしてStrataを閉じ、従来と同じインストール先を指定します。エンジンは別に導入します。 |
-| [`Strata-0.20.1-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-0.20.1-windows-x64-portable.zip) | **ポータブル版**。新しいフォルダーに全体を展開し、`strata-desktop.exe` を起動します。エンジンは別に導入します。 |
+| [`Strata-0.20.2-windows-x64-setup.exe`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-0.20.2-windows-x64-setup.exe) | **既存アプリの更新**。会話と設定をバックアップしてStrataを閉じ、従来と同じインストール先を指定します。エンジンは別に導入します。 |
+| [`Strata-0.20.2-windows-x64-portable.zip`](https://github.com/zapabob/Strata/releases/download/v0.20.1/Strata-0.20.2-windows-x64-portable.zip) | **ポータブル版**。新しいフォルダーに全体を展開し、`strata-desktop.exe` を起動します。エンジンは別に導入します。 |
 
 ファイルを開く前に、同じリリースの [`SHA256SUMS`](https://github.com/zapabob/Strata/releases/download/v0.20.1/SHA256SUMS) にある同名ファイルの値と、SHA-256の全桁を照合します。All-in-One ZIPなら、ダウンロード先で次のPowerShellコマンドを実行します。
 

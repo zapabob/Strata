@@ -8,7 +8,7 @@ SCHEMA_VERSION = 1
 #: Hakua uses the repository VERSION for the app and Terminal. Control and the
 #: native builds share its three numeric components. A preview label belongs to
 #: the product. CONTROL_VERSION stores the numeric build for compatibility checks.
-PRODUCT_VERSION = "0.20.1"
+PRODUCT_VERSION = "0.20.2"
 
 _BUILD_VERSION = re.compile(r"^[0-9]+(?:\.[0-9]+)+$")
 
@@ -32,8 +32,11 @@ def version() -> str:
     except OSError:
         pass
     try:
+        cmake = root / "CMakeLists.txt"
+        if not cmake.is_file():
+            cmake = root / "engine" / "CMakeLists.txt"
         m = re.search(r"^\s*project\([^)]*?VERSION\s+([0-9]+(?:\.[0-9]+)+)",
-                      (root / "engine" / "CMakeLists.txt").read_text(encoding="utf-8", errors="replace"), re.MULTILINE)
+                      cmake.read_text(encoding="utf-8", errors="replace"), re.MULTILINE)
         if m:
             return m.group(1)
     except OSError:

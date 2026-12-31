@@ -5,7 +5,7 @@ import sys
 import pytest
 import strata_cli
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "packaging"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "packaging"))
 import package_terminal
 
 
@@ -40,3 +40,9 @@ def test_invalid_control_identity_cannot_fall_back_to_engine(tmp_path, monkeypat
         package_terminal._source_version()
     with pytest.raises(ValueError, match="CONTROL_VERSION"):
         strata_cli.version()
+
+def test_split_engine_directory_version(tmp_path, monkeypatch):
+    root = source(tmp_path, monkeypatch)
+    (root / "engine").mkdir()
+    (root / "CMakeLists.txt").rename(root / "engine" / "CMakeLists.txt")
+    assert strata_cli.version() == package_terminal._source_version() == "0.4.1"
