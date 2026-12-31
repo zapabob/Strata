@@ -2,6 +2,10 @@
 
 [English](README.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Français](README.fr.md) · [Polski](README.pl.md) · [Português do Brasil](README.pt-BR.md) · [简体中文](README.zh-CN.md)
 
+**Windows v0.20.1専用 · [モデル検索の修正パッチ1（ZIP）](https://raw.githubusercontent.com/zapabob/Strata/refs/tags/discover-patch-1-0.20.1/tools/release/discover-patch/Strata-v0.20.1-Discover-Patch-1-windows-x64.zip)**　利用可能なバージョンがないと「モデルを探す」が開けない問題を修正します。Strataを終了し、ZIP内のスクリプト2点をインストール先の `strata-desktop.exe` と同じフォルダーに展開してください。`Strata-Discover.cmd` で **A** を選ぶと適用、**C** で確認、**R** で復元できます。未署名で、元の配布物には含まれません。
+
+SHA-256 `04aaf6a21c4077cb23f48ac69c56c19622cdf5997563e170fcc8f80b11430d7f`
+
 手元のPCで言語モデルを動かし、**Chat**、ターミナル、ローカルAPIから利用できます。画像対応モデルには写真を添えて質問できます。**Monitor** にはメモリ使用量と、入力処理・回答生成それぞれの速度が表示されます。速度を比較するときは、モデル、入力文、コンテキスト上限、投機設定、温度を揃えてください。
 
 [配布一覧](https://github.com/zapabob/Strata/releases) · [v0.20.1 リリースノート](https://github.com/zapabob/Strata/releases/tag/v0.20.1) · [対応機器とモデル](docs/AI_REFERENCE.md) · [トラブル対処](docs/TROUBLESHOOTING.md)

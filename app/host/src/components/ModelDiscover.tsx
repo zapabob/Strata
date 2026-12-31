@@ -262,7 +262,7 @@ export function ModelDiscover({ native, families, pending, multiple, onLoad, onU
               const next = versions.find(v => v.id === id);
               if (next && !quantUnavailable(next, native)) setSelected(previous => ({ ...previous, [family.family]: id }));
             }} onOwnGguf={onImport}/>}
-          {unavailable && !runningHere && savedById.get(current.id)?.readiness?.action !== 'engine' ? <span className="model-discover__unavailable" title={tr(unavailable)}>{native.checking ? tr('Checking…') : gpuUnavailable(native) ? tr('GPU required') : tr(unavailable)}</span> : current && <>
+          {unavailable && !runningHere && (!current || savedById.get(current.id)?.readiness?.action !== 'engine') ? <span className="model-discover__unavailable" title={tr(unavailable)}>{native.checking ? tr('Checking…') : gpuUnavailable(native) ? tr('GPU required') : tr(unavailable)}</span> : current && <>
             <div className="model-discover__memory">
               {memoryGb != null ? <span className="model-discover__estimate">
                 <Icon name="memory" size={15}/>

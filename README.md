@@ -2,6 +2,10 @@
 
 [日本語](README.ja.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Français](README.fr.md) · [Polski](README.pl.md) · [Português do Brasil](README.pt-BR.md) · [简体中文](README.zh-CN.md)
 
+**Windows v0.20.1 · [Discover Patch 1 (ZIP)](https://raw.githubusercontent.com/zapabob/Strata/refs/tags/discover-patch-1-0.20.1/tools/release/discover-patch/Strata-v0.20.1-Discover-Patch-1-windows-x64.zip)** fixes a crash when a model family has no available versions. Close Strata and extract both scripts beside the installed `strata-desktop.exe`. Run `Strata-Discover.cmd` and select **A** to apply, **C** to check or **R** to restore. This unsigned patch is separate from the original downloads.
+
+SHA-256 `04aaf6a21c4077cb23f48ac69c56c19622cdf5997563e170fcc8f80b11430d7f`
+
 Hakua runs models locally through Strata's desktop app, terminal and HTTP API. Use **Chat** for a first conversation, **Serving** for the local endpoint and **Monitor** to see memory, prompt processing and generation speed separately.
 
 [Published downloads](https://github.com/zapabob/Strata/releases/latest) | [Hardware and models](docs/AI_REFERENCE.md) | [Troubleshooting](docs/TROUBLESHOOTING.md)

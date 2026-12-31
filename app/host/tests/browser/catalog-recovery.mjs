@@ -50,6 +50,17 @@ try {
   await page.evaluate(()=>window.pushCatalog({contexts:[],families:[]}));
   await page.getByRole('button',{name:'Muse MoE / DeepSeek V4.1'}).waitFor();
   assert.equal(probes,2);
+  // A family without a release still has a status row, but no current version.
+  await page.evaluate(() => {
+    window.pushCatalog({contexts:[], families:[{
+      family:'muse-glimmer', title:'Muse-Glimmer', available:false,
+      unavailable_reason:'No compatible version', sizes:[]
+    }]});
+    location.hash = '#/models?view=discover';
+  });
+  const unavailable = page.locator('.model-discover__row .model-discover__unavailable');
+  await unavailable.waitFor();
+  assert.equal(await unavailable.getAttribute('title'), 'No compatible version');
   assert.deepEqual(errors,[]);
   console.log('PASS missing, null and restored families, Muse button visible');
 } finally {await browser.close()}
