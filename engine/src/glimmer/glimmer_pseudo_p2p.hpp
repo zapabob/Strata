@@ -53,6 +53,12 @@ struct PseudoP2PChannel {
     void enqueue_tp_q8_bcast_recv(int peer_dev, uint8_t* d_q8_1, int nbytes, cudaStream_t stream) const;
     void enqueue_tp_reduce_send(int peer_dev, const float* d_branch, int elems, cudaStream_t stream) const;
     void enqueue_tp_reduce_recv_add(int owner_dev, float* d_branch, int elems, cudaStream_t stream) const;
+    // Fused TP2 reduce_recv + post-RMSNorm + residual add + pre-RMSNorm + optional Q8_1 quant (eliminates 52 launches & branch round-trips).
+    bool enqueue_tp_reduce_residual_rmsnorm(int owner_dev, float* d_res, const float* d_branch,
+                                            const float* d_post_w, const float* d_next_w,
+                                            float* d_out_norm, void* d_out_q8_1,
+                                            int T, int H, float post_eps, float pre_eps,
+                                            cudaStream_t stream) const;
 };
 
 } // namespace strata::glimmer::pseudo_p2p

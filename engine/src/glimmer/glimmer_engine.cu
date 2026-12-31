@@ -1760,6 +1760,7 @@ struct GlimmerEngine::Impl {
     PinnedBuf<float> h_stage_res;
     PinnedBuf<float> h_stage_taps;
     pseudo_p2p::PseudoP2PChannel pseudo_p2p_;
+    bool in_pp2p_graph_capture = false;
     GlimmerSoloRoute solo_route{};
     bool p2p_ok = false;
     bool tp_active = false;
@@ -2134,6 +2135,7 @@ struct GlimmerEngine::Impl {
 
     bool will_use_nvfp4_lt(const DeviceWorkspace& w, const GpuMatrix& mat, int T,
                            bool is_batched_decode = false) const noexcept {
+        if (d_ptr_is_tiled(mat)) return false;
         if (!use_fp8_prefill || !nvfp4lt::available(w.sm_major, w.sm_minor) ||
             w.mxfp8_act_sf == nullptr || ((mat.n_in & 31) != 0) || ((mat.n_out & 15) != 0)) {
             return false;
@@ -2158,6 +2160,7 @@ struct GlimmerEngine::Impl {
 
     bool will_use_mxfp8_lt(const DeviceWorkspace& w, const GpuMatrix& mat, int T,
                            bool is_batched_decode = false) const noexcept {
+        if (d_ptr_is_tiled(mat)) return false;
         if (!use_fp8_prefill || !mxfp8::available(w.sm_major, w.sm_minor) ||
             w.mxfp8_act_sf == nullptr || is_float_qtype(mat.qtype) ||
             mat.nvfp4_prepacked ||
@@ -2564,6 +2567,12 @@ struct GlimmerEngine::Impl {
             if (parallel_slots == 1 && tight_vram && plan.total_cpu_ffn_bytes > 0 && kMaxChunk > 128) {
                 kMaxChunk = 128; // Saves ~180 MiB activation scratch on 12 GB spilled cards
             }
+            // Heterogeneous 2-GPU TP2 with a <=11 GiB board: cap auto chunk at 1024 to reclaim ~750 MiB
+            // of activation scratch so the faster card holds more FFN groups and attention layers.
+            if (opts.gpus == 2 && parallel_slots == 1 && kMaxChunk > 1024 &&
+                std::min(preq.vram_bytes[0], preq.vram_bytes[1]) <= 11ull * kGiB) {
+                kMaxChunk = 1024;
+            }
         }
         kMaxChunk = std::min(kMaxChunk, std::max(64, max_ctx));
         if (kMaxChunk < parallel_slots) kMaxChunk = std::max(64, batch_bucket(parallel_slots));
@@ -2666,7 +2675,10 @@ struct GlimmerEngine::Impl {
             throw std::invalid_argument("--tp 1 needs two GPUs, one slot and no CPU split, split layer, resident, QSA or Engram");
         load_opts.tp_mode = split == GlimmerSplit::Full;
         const char* env_pp2p = std::getenv("GLIMMER_PSEUDO_P2P");
-        // WDDM can defer a producer while the other GPU spins on a mapped flag.
+        const char* env_ev_tp2 = std::getenv("GLIMMER_EVENT_TP2");
+        const bool force_event_only = (env_ev_tp2 != nullptr && std::atoi(env_ev_tp2) != 0);
+        // Hybrid Windows TP2: event-ordered pinned exchange for eager/large prefill (deadlock-free under WDDM)
+        // combined with 2-GPU Per-Device CUDA Graphs + Pseudo-P2P for decode/verify widths (T <= kMaxSoloVerify).
 #ifdef _WIN32
         constexpr bool event_transport = true;
 #else
@@ -2674,6 +2686,10 @@ struct GlimmerEngine::Impl {
 #endif
         solo_route = plan_glimmer_solo(resident || load_opts.tp_mode, split == GlimmerSplit::Ffn,
                                       !env_pp2p || std::atoi(env_pp2p) != 0, event_transport);
+        if (solo_route.tp2 && solo_route.event_tp2 && !force_event_only &&
+            (!env_pp2p || std::atoi(env_pp2p) != 0)) {
+            solo_route.graphs = true;
+        }
         if (solo_route.tp2) {
             // Keep the calibrated SM86 preference before applying the two memory constraints.
             const double raw_bw0 = (preq.mem_bw_gbs[0] > 1.0) ? preq.mem_bw_gbs[0] : 1.0;
@@ -3004,9 +3020,10 @@ struct GlimmerEngine::Impl {
                     ev_ffn_copy[d].create(d, cudaEventDisableTiming);
                     h_tp_ar[d].alloc(static_cast<size_t>(std::max(kMaxChunk, kMaxSoloVerify)) * H);
                 }
-                std::fprintf(stderr, "[glimmer] TP2: event-ordered pinned FFN exchange\n");
+                std::fprintf(stderr, "[glimmer] TP2: event-ordered pinned FFN exchange%s\n",
+                             solo_route.graphs ? " (hybrid + 2-GPU CUDA Graph Pseudo-P2P)" : "");
             }
-            if (solo_route.use_pseudo_p2p(p2p_ok)) {
+            if (solo_route.use_pseudo_p2p(p2p_ok) || (solo_route.tp2 && solo_route.graphs)) {
                 const char* env_fp32 = std::getenv("GLIMMER_PSEUDO_P2P_FP32");
                 const bool use_bf16 = !(env_fp32 != nullptr && std::atoi(env_fp32) != 0);
                 const size_t max_p2p_rows = static_cast<size_t>(std::max(kMaxChunk, kMaxSoloVerify));
@@ -3016,7 +3033,7 @@ struct GlimmerEngine::Impl {
                     std::fprintf(stderr,
                                  "[glimmer] pseudo_p2p: active (format=%s, mapped portable zero-copy + sys acquire/release)\n",
                                  use_bf16 ? "bf16" : "fp32");
-                } else if (solo_route.tp2) {
+                } else if (solo_route.tp2 && !solo_route.event_tp2) {
                     throw std::runtime_error("Pseudo-SLI TP2 requires Pseudo-P2P mapped portable host memory");
                 }
             }
@@ -3222,7 +3239,8 @@ struct GlimmerEngine::Impl {
 
             if (model.num_gpus == 2 && d != model.draft_device && model.df_cfg.enabled) {
                 w.tap_stage = w.alloc<float>(static_cast<size_t>(kMaxChunk) * static_cast<size_t>(H));
-                w.taps_local = w.alloc<float>(5u * static_cast<size_t>(std::max(kMaxChunk, kMaxSoloVerify)) * static_cast<size_t>(H));
+                // local_taps_dev0 is only ever populated for T <= kMaxSoloVerify (64); avoids 512 MiB waste on 10 GB boards.
+                w.taps_local = w.alloc<float>(5u * static_cast<size_t>(kMaxSoloVerify) * static_cast<size_t>(H));
             }
 
             // Shared activation quant buffer (Q8_1 / FP16 / BF16 / FP8 / NVFP4 / MXFP8)
@@ -4084,12 +4102,18 @@ struct GlimmerEngine::Impl {
 
     void repack_model_tiled_sm86() {
         if (flags.disable_sm86_tiled) return;
+        const char* env_sm120_tiled = std::getenv("GLIMMER_SM120_TILED");
+        const bool allow_sm120_tiled = !(env_sm120_tiled != nullptr && std::atoi(env_sm120_tiled) == 0);
+        auto dev_supports_tiled = [&](const DeviceWorkspace& w) noexcept {
+            return (w.sm_major == 8 && w.sm_minor == 6) ||
+                   (allow_sm120_tiled && w.sm_major == 12 && w.sm_minor == 0);
+        };
 
-        bool any_sm86 = false;
+        bool any_tiled = false;
         for (int d = 0; d < model.num_gpus; ++d) {
-            if (ws[d].sm_major == 8 && ws[d].sm_minor == 6) any_sm86 = true;
+            if (dev_supports_tiled(ws[d])) any_tiled = true;
         }
-        if (!any_sm86) return;
+        if (!any_tiled) return;
 
         const double t0 = now_sec();
         int cnt[8] = {};
@@ -4105,7 +4129,7 @@ struct GlimmerEngine::Impl {
             const int d = mat.device;
             if (d < 0 || d >= model.num_gpus) return;
             auto& w = ws[d];
-            if (!(w.sm_major == 8 && w.sm_minor == 6)) return;
+            if (!dev_supports_tiled(w)) return;
 
             const int N = mat.n_out;
             const int K = mat.n_in;
@@ -4576,7 +4600,7 @@ struct GlimmerEngine::Impl {
 
         // 0-sm120. Blackwell Wave-2 (sm_120a ONLY) A/B-gated decode (M=1,4,8) & TMA quantized prefill (M>=64).
         // Never override faster R4 TC tiles with raw IQ decode; use iq_single_sm120 only when R4 repack is absent.
-        if (w.sm120_w2.available() && !mat.packed && !mat.nvfp4_prepacked && mat.nvfp4_scale == 1.0f) {
+        if (w.sm120_w2.available() && !mat.packed && !mat.nvfp4_prepacked && !d_ptr_is_tiled(mat) && mat.nvfp4_scale == 1.0f) {
             const bool use_pdl = pdl::is_enabled();
             const bool is_iq_repacked = (r4_tiled_ptr(mat) != nullptr);
             if ((T == 1 || T == 4 || T == 8) && !is_iq_repacked &&
@@ -5052,8 +5076,8 @@ struct GlimmerEngine::Impl {
         // 4. Prefill T > 16: 32 MiB (2 x 16 MiB) Double-Buffered Tiled Tensor Core Unpack + GEMM!
         const float nvfp4_s = (qt == 40) ? mat.nvfp4_scale : 1.0f;
 
-        // 4a. SM89 / SM90 / SM120 / SM121 FP8 Tensor Core tiled prefill.
-        if (use_fp8_prefill && allow_fp8_tc(w) && (K & 15) == 0 && (N & 15) == 0) {
+        // 4a. SM89 / SM90 / SM120 / SM121 FP8 Tensor Core tiled prefill (raw GGUF layout only).
+        if (use_fp8_prefill && allow_fp8_tc(w) && !d_ptr_is_tiled(mat) && (K & 15) == 0 && (N & 15) == 0) {
             // Blackwell SM120/SM121 cuBLASLt MXFP8 (VEC32_UE8M0) direct-dequant tiled prefill.
             if (mxfp8::available(w.sm_major, w.sm_minor) && w.mxfp8_act_sf != nullptr &&
                 !mat.nvfp4_prepacked && (T > 64 || (!allow_tc16(w) && T >= 32)) &&
@@ -5136,10 +5160,12 @@ struct GlimmerEngine::Impl {
             }
         }
 
-        // 4b-sm86. Ampere sm_86 High-Throughput Prefill (disabled by --no-fp8-prefill / GLIMMER_BF16_PREFILL=1):
-        //   Default: Per-Token Scaled FP16-16F (142 TFLOPS, Pos0KL < 0.0015, 0 HC-flips).
+        // 4b-sm86. Ampere sm_86 + Blackwell sm_120 tiled High-Throughput Prefill (disabled by --no-fp8-prefill / GLIMMER_BF16_PREFILL=1):
+        //   Default: Per-Token Scaled FP16-16F (full-rate FP16 Tensor Cores on GeForce sm_86 and sm_120!).
         //   Opt-in GLIMMER_SM86_INT8_PREFILL=1: Hybrid Direct Q4_K->INT8 IMMA (284 TOPS, K<=8192) + Scaled FP16-16F (ffn_down).
-        if (use_sm86_fast_prefill && w.sm_major == 8 && w.sm_minor == 6 &&
+        if (use_sm86_fast_prefill &&
+            ((w.sm_major == 8 && w.sm_minor == 6) ||
+             (w.sm_major == 12 && w.sm_minor == 0 && d_ptr_is_tiled(mat))) &&
             T >= 16 && T <= 16384 && (K & 7) == 0 && (N & 3) == 0 && w.lt_ws != nullptr) {
             const bool want_i8 = flags.sm86_int8_prefill && (K <= 8192);
             const bool want_f16 = !want_i8;
@@ -5570,6 +5596,7 @@ struct GlimmerEngine::Impl {
         const bool reuse_ffn_q8 = w.q8_1_valid;
         const bool sm120_handles_dn =
             w.sm120_w2.available() && !lw.wffn_down.packed && !lw.wffn_down.nvfp4_prepacked &&
+            !d_ptr_is_tiled(lw.wffn_down) &&
             lw.wffn_down.nvfp4_scale == 1.0f &&
             (w.sm120_w2.supports_decode(lw.wffn_down.qtype, T, lw.wffn_down.n_out, ff_dim, lw.wffn_down.d_ptr) ||
              w.sm120_w2.supports_prefill(lw.wffn_down.qtype, T, lw.wffn_down.n_out, ff_dim, lw.wffn_down.d_ptr));
@@ -6112,6 +6139,12 @@ struct GlimmerEngine::Impl {
         kernels::k_add<<<(n + 255) / 256, 256, 0, owner.stream>>>(owner.branch, owner.x_norm, n);
     }
 
+    bool tp2_layer_uses_q8(const GlimmerLayerWeights& lw, int T) const noexcept {
+        return (T <= kMaxSoloVerify) &&
+               will_use_q8_1_proj(ws[lw.device], lw.wffn_gate, T, false) &&
+               will_use_q8_1_proj(ws[lw.tp2_peer_dev], lw.peer_wffn_gate, T, false);
+    }
+
     void run_ffn_and_post_norm(DeviceWorkspace& w, int l, const GlimmerLayerWeights& lw,
                                int T, const float* next_w, bool is_batched_decode,
                                bool emit_next_q8 = false) {
@@ -6119,19 +6152,37 @@ struct GlimmerEngine::Impl {
         const int H = cfg.n_embd;
 
         if (!lw.host_ffn.active()) {
-            if (lw.tp2_ffn && solo_route.event_tp2) {
-                run_event_ffn(w, l, lw, T);
-            } else if (lw.tp2_ffn && pseudo_p2p_.active) {
-                const bool peer_wants_q8 = (T <= kMaxSoloVerify) && w.q8_1_valid &&
-                                           will_use_q8_1_proj(ws[lw.tp2_peer_dev], lw.peer_wffn_gate, T, false);
+            const bool use_pp2p_here = lw.tp2_ffn && pseudo_p2p_.active &&
+                                       (!solo_route.event_tp2 || in_pp2p_graph_capture);
+            if (use_pp2p_here) {
+                // Owner and peer evaluate the exact same deterministic predicate so Q8_1 framing can never desync.
+                const bool peer_wants_q8 = tp2_layer_uses_q8(lw, T);
                 if (peer_wants_q8) {
+                    if (!w.q8_1_valid) {
+                        glimmer_quantize_q8_1(w.x_norm, w.q8_1, H, T, w.stream);
+                        w.q8_1_valid = true;
+                        w.x_f16_fmt = ActBufFormat::Invalid;
+                    }
                     const int q8_bytes = T * (H / 32) * 36;
                     pseudo_p2p_.enqueue_tp_q8_bcast_send(w.dev, static_cast<const uint8_t*>(w.q8_1), q8_bytes, w.stream);
                 } else {
                     pseudo_p2p_.enqueue_tp_bcast_send(w.dev, w.x_norm, T * H, w.stream);
                 }
                 run_gpu_ffn_slice(w, l, lw, T, lw.tp2_owner_ff, is_batched_decode);
+                // Fused TP2 reduce_recv + post-RMSNorm + residual add + pre-RMSNorm + optional Q8_1 quant:
+                // eliminates 52 kernel launches and 52 full global-memory round-trips of w.branch per forward pass.
+                if (pseudo_p2p_.enqueue_tp_reduce_residual_rmsnorm(
+                        w.dev, w.res, w.branch, lw.post_ffw_norm.d_ptr, next_w,
+                        w.x_norm, emit_next_q8 ? w.q8_1 : nullptr,
+                        T, H, cfg.post_norm_eps, cfg.rms_eps, w.stream)) {
+                    w.q8_1_valid = emit_next_q8;
+                    w.x_f16_fmt = ActBufFormat::Invalid;
+                    w.sm120_w2.invalidate_q8();
+                    return;
+                }
                 pseudo_p2p_.enqueue_tp_reduce_recv_add(w.dev, w.branch, T * H, w.stream);
+            } else if (lw.tp2_ffn && solo_route.event_tp2) {
+                run_event_ffn(w, l, lw, T);
             } else {
                 run_gpu_ffn_slice(w, l, lw, T, cfg.n_ff, is_batched_decode);
             }
@@ -7166,9 +7217,7 @@ struct GlimmerEngine::Impl {
         auto& pw = ws[peer_dev];
         GLIMMER_CUDA_CHECK(cudaSetDevice(peer_dev));
         const int H = model.cfg.n_embd;
-        const bool owner_sends_q8 = (T <= kMaxSoloVerify) &&
-                                    will_use_q8_1_proj(ws[lw.device], lw.wffn_gate, T, false) &&
-                                    will_use_q8_1_proj(pw, lw.peer_wffn_gate, T, false);
+        const bool owner_sends_q8 = tp2_layer_uses_q8(lw, T);
         if (owner_sends_q8) {
             const int q8_bytes = T * (H / 32) * 36;
             pseudo_p2p_.enqueue_tp_q8_bcast_recv(peer_dev, static_cast<uint8_t*>(pw.q8_1), q8_bytes, pw.stream);
@@ -8057,12 +8106,25 @@ struct GlimmerEngine::Impl {
                     if (g0_state == 0 && warm_lt) {
                         g0_state = 1;
                         g1_state = 1;
-                        run_dual_gpu_concurrent(run_dev0, run_dev1);
+                        if (solo_route.event_tp2) {
+                            run_target();
+                        } else {
+                            run_dual_gpu_concurrent(run_dev0, run_dev1);
+                        }
                         return;
                     }
                     // Capture BOTH graphs BEFORE launching EITHER so cross-GPU Pseudo-P2P/SLI signals cannot deadlock!
-                    const bool ok0 = capture_graph_only(0, ws[0].stream, g0_exec, g0_state, run_dev0);
-                    const bool ok1 = capture_graph_only(1, ws[1].stream, g1_exec, g1_state, run_dev1);
+                    struct CaptureScope {
+                        bool& flag;
+                        explicit CaptureScope(bool& f) : flag(f) { flag = true; }
+                        ~CaptureScope() { flag = false; }
+                    };
+                    bool ok0 = false, ok1 = false;
+                    {
+                        CaptureScope scope(in_pp2p_graph_capture);
+                        ok0 = capture_graph_only(0, ws[0].stream, g0_exec, g0_state, run_dev0);
+                        ok1 = capture_graph_only(1, ws[1].stream, g1_exec, g1_state, run_dev1);
+                    }
                     if (ok0 && ok1) {
                         GLIMMER_CUDA_CHECK(cudaSetDevice(0));
                         GLIMMER_CUDA_CHECK(cudaGraphLaunch(g0_exec, ws[0].stream));
@@ -8072,7 +8134,11 @@ struct GlimmerEngine::Impl {
                         (void)cudaStreamQuery(ws[1].stream); // Immediate WDDM KMD flush!
                         return;
                     }
-                    run_dual_gpu_concurrent(run_dev0, run_dev1);
+                    if (solo_route.event_tp2) {
+                        run_target();
+                    } else {
+                        run_dual_gpu_concurrent(run_dev0, run_dev1);
+                    }
                     return;
                 }
                 if (!run_or_capture_graph(0, ws[0].stream, g0_exec, g0_state, run_dev0, nullptr, warm_lt)) {
