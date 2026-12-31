@@ -92,12 +92,12 @@ function verifySeparateWindowsRuntimes(release){
   }
  }
  // SHA-256 of LF-joined, sorted "resource/path digest" records from the verified
- // v0.13.1 desktop payload. The reviewed 194-member predecessor digest
- // 1fb36b73… matched before replacing the 15 speech.cpp 0.20.0 binary
- // entries and RustXNG 1.2.0 executable and corresponding source archive.
+ // v0.21.0 desktop payload. The reviewed 194-member predecessor digest
+ // 56b68b67… matched before upgrading the bundled Node.js runtime from 24.22.3
+ // (86fc4785…) to 24.24.0 (48d18928…) in the v0.2.48 baseline.
  // The LLM engine is verified as a separate component.
  const digest=createHash('sha256').update(binaries.sort().join('\n')).digest('hex');
- if(binaries.length!==194||digest!=='56b68b67a14629234c60a0465f43f2f0be41b891b357df912d0f7d52f5e510fc')
+ if(binaries.length!==194||digest!=='bc84b0fe016de4531c739d15729a77107ff6ceca8e83fa84dbc4392a53abae0d')
   throw new Error('The Windows binary and archive inventory changed');
  console.log('Verified Windows resource mappings and all 194 binary and archive digests');
 }
