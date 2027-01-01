@@ -623,6 +623,21 @@ def file_hashes(files: dict[str, Path]) -> dict[str, tuple[int, str]]:
     return {name: (inspect_path(path).st_size, digest_path(path)) for name, path in files.items()}
 
 
+# CUDA 13.5 portable build of terminal/tools/vision at 78850c57b.
+WINDOWS_READER = {
+    'strata-vision.exe': (1668608, 'b190d3cacab2c71c6e7ca351bfcddbbf57d230639b9e1f8b830227db3785ba50'),
+    'BUILD.json': (33, '3a513b2920ad3701525be53135b03756675f40b9b3fd20d13cbb5325620d5a4f'),
+}
+
+
+def reader_members(members):
+    if not WINDOWS_READER.keys() & members.keys():
+        return set()
+    if any(members.get(name) != proof for name, proof in WINDOWS_READER.items()):
+        raise ValueError('unapproved or incomplete CUDA picture reader')
+    return set(WINDOWS_READER)
+
+
 def verify_component(version: str, geometry: str, members: dict[str, tuple[int, str]],
                      manifest_bytes: bytes, record_bytes: bytes, *, windows: bool) -> str:
     m = parse_json(manifest_bytes)
@@ -639,7 +654,7 @@ def verify_component(version: str, geometry: str, members: dict[str, tuple[int, 
             or sorted(m.get('archs', [])) != ['sm_120', 'sm_86']
             or not isinstance(features, list) or (set(features) & Q4_FEATURES) != (Q4_FEATURES if q4 else set())):
         raise ValueError('wrong CUDA component identity or shape')
-    allowed = {exe, proof, *CUDA_DLLS} if windows else {
+    allowed = {exe, proof, *CUDA_DLLS, *reader_members(members)} if windows else {
         exe, proof, 'libcudart.so.13', 'libcublas.so.13', 'libcublasLt.so.13', 'SYSTEM-LIBS.txt'}
     if not allowed.issubset(members):
         raise ValueError('missing component files or CUDA runtime')

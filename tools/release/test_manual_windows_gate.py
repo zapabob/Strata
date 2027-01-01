@@ -709,6 +709,18 @@ class AdditionalAssets(unittest.TestCase):
         with self.assertRaises(ValueError):
             gate.contract(qualified, self.tag, candidate=True)
 
+    def test_picture_reader_requires_matching_binary_and_stamp(self):
+        self.assertEqual(gate.reader_members({}), set())
+        self.assertEqual(gate.reader_members(gate.WINDOWS_READER), {'BUILD.json', 'strata-vision.exe'})
+        for name in gate.WINDOWS_READER:
+            damaged = gate.WINDOWS_READER.copy()
+            del damaged[name]
+            with self.assertRaisesRegex(ValueError, 'picture reader'):
+                gate.reader_members(damaged)
+            damaged[name] = (gate.WINDOWS_READER[name][0], '0' * 64)
+            with self.assertRaisesRegex(ValueError, 'picture reader'):
+                gate.reader_members(damaged)
+
     def test_single_click_extracts_both_complete_component_layouts(self):
         self.assertEqual(self.build(dry_run=True), (self.extra[0], ''))
         self.assertFalse(self.output.exists())

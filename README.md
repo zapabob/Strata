@@ -12,6 +12,8 @@ Choose the ZIP for a first installation or to update both Flash and Q4 Lite engi
 
 Built on [upstream 0.2.48](https://github.com/Niko1221/Strata/releases/tag/v0.2.48), this release brings the updated model catalogue and serving fixes to both engine configurations. It retains Muse TP2, the Flash and Q4 Lite launch paths, and local memory controls.
 
+The Windows All-in-One includes the CUDA picture reader with both Flash and Q4 Lite. It supports SM 86 and SM 120. For supported Qwen models, select the matching vision projector (mmproj). Muse uses its own Glimmer vision path. Model weights and projectors are separate downloads.
+
 - **Local memory**. In Hakua Chat, select read access for a turn to include your managed SOUL.md and MEMORY.md. Saving a summary is a separate choice.
 - **Long chats**. Settings → Chat → Chat context → Summarize older messages controls automatic compaction. The optional 20% target keeps recent messages and instructions.
 - **Cloud connections on Windows**. The desktop moves API keys into per-user environment variables and stores only references after verifying the migration. These variables are unencrypted. Keep your old profile private if migration fails. Moving the data directory requires entering keys again.
@@ -24,6 +26,12 @@ Built on [upstream 0.2.48](https://github.com/Niko1221/Strata/releases/tag/v0.2.
 | Move a model drive | Remove an orphaned entry if its drive is missing. Keep your original GGUF files when removing a custom registration. |
 | Load Qwen4 or Muse-Glimmer | Check split-shard headers before choosing a loading route. Keep the Muse drafter selection and use the vision runner for images. |
 | Tune inference | Compare benchmark PNGs with the same model, prompt, context, drafting mode and temperature. See the mixed GGUF checks and experimental settings below. |
+
+### Muse on two GPUs
+
+We tested two Muse-Glimmer 1.5 30B models on an RTX 5060 Ti and RTX 3080 with TP2, a Q4_K DFlash draft and a 32K context. Each completed one run of the upstream community benchmark without failures or skips. CHiPS UD-IQ4_XS decoded at a median 35.9 tokens/s across three short chats and processed a 16,212-token prompt at 399.9 tokens/s. Cyber Q4_K_M reached 36.2 and 400.7 tokens/s respectively. These local runs measure throughput only.
+
+DFlash accepted 207 of 1,339 proposed tokens across the three chats. The figures above come from one run of the upstream community benchmark.
 
 ## Get started on Windows x64
 

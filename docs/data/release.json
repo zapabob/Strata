@@ -1,5 +1,5 @@
 {
-  "_about": "Hakua 0.21.0 unsigned Windows x64 candidate.",
+  "_about": "Hakua 0.21.0 unsigned Windows x64 release with Flash, Q4 Lite and CUDA vision.",
   "tag": "v0.21.0",
   "product_version": "0.21.0",
   "control_version": "0.21.0",
@@ -9,11 +9,11 @@
   ],
   "distribution": "unsigned-manual",
   "manual_profile": "windows-cuda135-unified",
-  "windows_qualified": false,
+  "windows_qualified": true,
   "additional_assets": [
     "Strata-All-in-One-v0.21.0-windows-x64-cuda135.zip"
   ],
-  "additional_assets_qualified": false,
+  "additional_assets_qualified": true,
   "installer_names": [
     "Strata-0.21.0-windows-x64-setup.exe"
   ],
