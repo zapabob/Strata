@@ -13,7 +13,7 @@
 #include <stdexcept>
 #include <type_traits>
 
-namespace strata::nemochonk {
+namespace strata::nemochonk::glimmer_quant {
 
 namespace detail {
 
@@ -5790,16 +5790,16 @@ void nc_kquant_experts_gpu_grouped(
 
 #undef NC_DISPATCH_MOE_SWITCH
 
-}  // namespace strata::nemochonk
+}  // namespace strata::nemochonk::glimmer_quant
 
 // ============================================================================
 // New Cleanroom Glimmer Public APIs (Direct Q8_1 GEMV, SwiGLU FFN, Tiled Prefill)
 // ============================================================================
 namespace strata::glimmer {
 
-using strata::nemochonk::NcQuantType;
-using strata::nemochonk::nc_qtype_from_gguf;
-using strata::nemochonk::glimmer_qtype_row_bytes;
+using strata::nemochonk::glimmer_quant::NcQuantType;
+using strata::nemochonk::glimmer_quant::nc_qtype_from_gguf;
+using strata::nemochonk::glimmer_quant::glimmer_qtype_row_bytes;
 
 void glimmer_quantize_q8_1(const float* x_f32, void* x_q8_1, int K, int T, cudaStream_t stream) {
     if (!x_f32 || !x_q8_1 || K <= 0 || T <= 0) return;
@@ -5810,7 +5810,7 @@ void glimmer_quantize_q8_1(const float* x_f32, void* x_q8_1, int K, int T, cudaS
     }
     const unsigned blocks = static_cast<unsigned>(n_blocks);
     strata::glimmer::pdl::launch(
-        strata::nemochonk::detail::k_glimmer_quantize_q8_1,
+        strata::nemochonk::glimmer_quant::detail::k_glimmer_quantize_q8_1,
         dim3(blocks), dim3(256), 0, stream,
         x_f32, static_cast<strata::glimmer::tc16::Q81Block*>(x_q8_1), n_total);
 }
@@ -5862,7 +5862,7 @@ bool glimmer_gemv_q8_1(int qtype, const void* W, const void* X_q8_1, float* Y_f3
     }
     const auto* w = static_cast<const uint8_t*>(W);
     const auto* x = static_cast<const strata::glimmer::tc16::Q81Block*>(X_q8_1);
-    GLIMMER_Q81_DISPATCH(qt, strata::nemochonk::detail::launch_glimmer_gemv_q8_1_t<kQT, false>(w, x, Y_f32, T, N, K, stream));
+    GLIMMER_Q81_DISPATCH(qt, strata::nemochonk::glimmer_quant::detail::launch_glimmer_gemv_q8_1_t<kQT, false>(w, x, Y_f32, T, N, K, stream));
     return cudaGetLastError() == cudaSuccess;
 }
 
@@ -5894,14 +5894,14 @@ bool glimmer_gemv_ffn_swiglu_q8_1(int qtype_gate, const void* W_gate,
 
     // Homogeneous fast path: single launch reads X_q8_1 once with dual-row weight MLP.
     if (qtg == qtu) {
-        GLIMMER_Q81_DISPATCH(qtg, strata::nemochonk::detail::launch_glimmer_ffn_homo_t<kQT>(wg, wu, x, Y_act, T, N, K, stream));
+        GLIMMER_Q81_DISPATCH(qtg, strata::nemochonk::glimmer_quant::detail::launch_glimmer_ffn_homo_t<kQT>(wg, wu, x, Y_act, T, N, K, stream));
         return cudaGetLastError() == cudaSuccess;
     }
 
     // Specialized 2-launch mixed-QT GSQ-RCO path (zero megakernel, full occupancy & PDL overlap):
     // Pass 1 writes gate into Y_act (L2-resident), Pass 2 dots W_up and fuses SiLU(gate)*up in-place.
-    GLIMMER_Q81_DISPATCH(qtg, strata::nemochonk::detail::launch_glimmer_gemv_q8_1_t<kQT, false>(wg, x, Y_act, T, N, K, stream));
-    GLIMMER_Q81_DISPATCH(qtu, strata::nemochonk::detail::launch_glimmer_gemv_q8_1_t<kQT, true>(wu, x, Y_act, T, N, K, stream));
+    GLIMMER_Q81_DISPATCH(qtg, strata::nemochonk::glimmer_quant::detail::launch_glimmer_gemv_q8_1_t<kQT, false>(wg, x, Y_act, T, N, K, stream));
+    GLIMMER_Q81_DISPATCH(qtu, strata::nemochonk::glimmer_quant::detail::launch_glimmer_gemv_q8_1_t<kQT, true>(wu, x, Y_act, T, N, K, stream));
     return cudaGetLastError() == cudaSuccess;
 }
 
@@ -5934,7 +5934,7 @@ bool glimmer_gemv_ffn_swiglu_to_q8_1(int qtype_gate, const void* W_gate,
     auto* yq = static_cast<strata::glimmer::tc16::Q81Block*>(Y_q8_1_out);
 
     if (qtg == qtu) {
-        GLIMMER_Q81_DISPATCH(qtg, strata::nemochonk::detail::launch_glimmer_ffn_homo_q81_t<kQT>(wg, wu, x, yq, T, N, K, stream));
+        GLIMMER_Q81_DISPATCH(qtg, strata::nemochonk::glimmer_quant::detail::launch_glimmer_ffn_homo_q81_t<kQT>(wg, wu, x, yq, T, N, K, stream));
         return cudaGetLastError() == cudaSuccess;
     }
     if (!Y_f32_tmp) {
@@ -5942,8 +5942,8 @@ bool glimmer_gemv_ffn_swiglu_to_q8_1(int qtype_gate, const void* W_gate,
                      qtype_gate, qtype_up);
         return false;
     }
-    GLIMMER_Q81_DISPATCH(qtg, strata::nemochonk::detail::launch_glimmer_gemv_q8_1_t<kQT, false>(wg, x, Y_f32_tmp, T, N, K, stream));
-    GLIMMER_Q81_DISPATCH(qtu, strata::nemochonk::detail::launch_glimmer_ffn_up_q81_t<kQT>(wu, x, Y_f32_tmp, yq, T, N, K, stream));
+    GLIMMER_Q81_DISPATCH(qtg, strata::nemochonk::glimmer_quant::detail::launch_glimmer_gemv_q8_1_t<kQT, false>(wg, x, Y_f32_tmp, T, N, K, stream));
+    GLIMMER_Q81_DISPATCH(qtu, strata::nemochonk::glimmer_quant::detail::launch_glimmer_ffn_up_q81_t<kQT>(wu, x, Y_f32_tmp, yq, T, N, K, stream));
     return cudaGetLastError() == cudaSuccess;
 }
 
@@ -5967,7 +5967,7 @@ bool glimmer_gemv_pair_q8_1(int qtype, const void* W0, const void* W1,
     const auto* w0 = static_cast<const uint8_t*>(W0);
     const auto* w1 = static_cast<const uint8_t*>(W1);
     const auto* x  = static_cast<const strata::glimmer::tc16::Q81Block*>(X_q8_1);
-    GLIMMER_Q81_DISPATCH(qt, strata::nemochonk::detail::launch_glimmer_gemv_pair_q8_1_t<kQT>(w0, w1, x, Y0_f32, Y1_f32, T, N0, N1, K, stream));
+    GLIMMER_Q81_DISPATCH(qt, strata::nemochonk::glimmer_quant::detail::launch_glimmer_gemv_pair_q8_1_t<kQT>(w0, w1, x, Y0_f32, Y1_f32, T, N0, N1, K, stream));
     return cudaGetLastError() == cudaSuccess;
 }
 
@@ -5990,7 +5990,7 @@ bool glimmer_gemv_qkvg_q8_1(int qtype_q, const void* W_q, int N_q, float* Y_q,
             const auto* wkv = static_cast<const uint8_t*>(W_kv);
             const auto* wg  = static_cast<const uint8_t*>(W_g);
             const auto* x   = static_cast<const strata::glimmer::tc16::Q81Block*>(X_q8_1);
-            GLIMMER_Q81_DISPATCH(qt, strata::nemochonk::detail::launch_glimmer_gemv_triple_q8_1_t<kQT>(wq, wkv, wg, x, Y_q, Y_kv, Y_g, T, N_q, N_kv, K, stream));
+            GLIMMER_Q81_DISPATCH(qt, strata::nemochonk::glimmer_quant::detail::launch_glimmer_gemv_triple_q8_1_t<kQT>(wq, wkv, wg, x, Y_q, Y_kv, Y_g, T, N_q, N_kv, K, stream));
             return cudaGetLastError() == cudaSuccess;
         }
         return false;
@@ -6021,7 +6021,7 @@ bool glimmer_dequant_tile_bf16(int qtype, const void* W, __nv_bfloat16* dst,
     }
     const uint8_t* src = static_cast<const uint8_t*>(W) + static_cast<size_t>(row0) * rb;
     const int64_t total_elems = static_cast<int64_t>(n_rows) * static_cast<int64_t>(K);
-    return strata::nemochonk::detail::launch_dequant_t<__nv_bfloat16>(qt, src, dst, total_elems, stream);
+    return strata::nemochonk::glimmer_quant::detail::launch_dequant_t<__nv_bfloat16>(qt, src, dst, total_elems, stream);
 }
 
 bool glimmer_dequant_tile_fp16(int qtype, const void* W, __half* dst,
@@ -6039,7 +6039,7 @@ bool glimmer_dequant_tile_fp16(int qtype, const void* W, __half* dst,
     }
     const uint8_t* src = static_cast<const uint8_t*>(W) + static_cast<size_t>(row0) * rb;
     const int64_t total_elems = static_cast<int64_t>(n_rows) * static_cast<int64_t>(K);
-    return strata::nemochonk::detail::launch_dequant_t<__half>(qt, src, dst, total_elems, stream);
+    return strata::nemochonk::glimmer_quant::detail::launch_dequant_t<__half>(qt, src, dst, total_elems, stream);
 }
 
 bool glimmer_dequant_tile_fp8_e4m3(int qtype, const void* W, uint8_t* dst_fp8,
@@ -6059,7 +6059,7 @@ bool glimmer_dequant_tile_fp8_e4m3(int qtype, const void* W, uint8_t* dst_fp8,
     const float scale = (fixed_scale > 0.0f) ? fixed_scale : 32.0f;
     const uint8_t* src = static_cast<const uint8_t*>(W) + static_cast<size_t>(row0) * rb;
     const int64_t total_elems = static_cast<int64_t>(n_rows) * static_cast<int64_t>(K);
-    return strata::nemochonk::detail::launch_dequant_t<uint8_t>(qt, src, dst_fp8, total_elems, stream, scale, dst_scale_or_null);
+    return strata::nemochonk::glimmer_quant::detail::launch_dequant_t<uint8_t>(qt, src, dst_fp8, total_elems, stream, scale, dst_scale_or_null);
 }
 
 void glimmer_widen_bf16_tile_f16(const uint16_t* src_bf16, __half* dst_f16,
@@ -6069,10 +6069,10 @@ void glimmer_widen_bf16_tile_f16(const uint16_t* src_bf16, __half* dst_f16,
         ((reinterpret_cast<uintptr_t>(dst_f16)  & 7u) == 0u)) {
         const int64_t n4 = (n + 3) / 4;
         const unsigned blocks = static_cast<unsigned>((n4 + 255) / 256);
-        strata::nemochonk::detail::k_widen_bf16_u16_to_f16_vec<<<blocks, 256, 0, stream>>>(src_bf16, dst_f16, n);
+        strata::nemochonk::glimmer_quant::detail::k_widen_bf16_u16_to_f16_vec<<<blocks, 256, 0, stream>>>(src_bf16, dst_f16, n);
     } else {
         const unsigned blocks = static_cast<unsigned>((n + 255) / 256);
-        strata::nemochonk::detail::k_widen_bf16_u16_to_f16_scalar<<<blocks, 256, 0, stream>>>(src_bf16, dst_f16, n);
+        strata::nemochonk::glimmer_quant::detail::k_widen_bf16_u16_to_f16_scalar<<<blocks, 256, 0, stream>>>(src_bf16, dst_f16, n);
     }
 }
 
@@ -6083,10 +6083,10 @@ void glimmer_widen_bf16_tile_f32(const uint16_t* src_bf16, float* dst_f32,
         ((reinterpret_cast<uintptr_t>(dst_f32)  & 15u) == 0u)) {
         const int64_t n4 = (n + 3) / 4;
         const unsigned blocks = static_cast<unsigned>((n4 + 255) / 256);
-        strata::nemochonk::detail::k_widen_bf16_u16_to_f32_vec<<<blocks, 256, 0, stream>>>(src_bf16, dst_f32, n);
+        strata::nemochonk::glimmer_quant::detail::k_widen_bf16_u16_to_f32_vec<<<blocks, 256, 0, stream>>>(src_bf16, dst_f32, n);
     } else {
         const unsigned blocks = static_cast<unsigned>((n + 255) / 256);
-        strata::nemochonk::detail::k_widen_bf16_u16_to_f32_scalar<<<blocks, 256, 0, stream>>>(src_bf16, dst_f32, n);
+        strata::nemochonk::glimmer_quant::detail::k_widen_bf16_u16_to_f32_scalar<<<blocks, 256, 0, stream>>>(src_bf16, dst_f32, n);
     }
 }
 

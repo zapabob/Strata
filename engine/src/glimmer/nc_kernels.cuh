@@ -11,7 +11,8 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace strata::nemochonk {
+// NCX has its own incompatible NcQuantType and inline GGUF mapper. Keep their linker symbols distinct.
+namespace strata::nemochonk::glimmer_quant {
 
 // Cleanroom DP4A intrinsic: hardware __dp4a on SM61+, exact 4-byte software dot otherwise.
 __device__ __forceinline__ int glimmer_dp4a_impl(int a, int b, int c) {
@@ -31,7 +32,7 @@ __device__ __forceinline__ int glimmer_dp4a_impl(int a, int b, int c) {
 }
 
 #ifndef GLIMMER_DP4A
-#define GLIMMER_DP4A(a, b, c) ::strata::nemochonk::glimmer_dp4a_impl((a), (b), (c))
+#define GLIMMER_DP4A(a, b, c) ::strata::nemochonk::glimmer_quant::glimmer_dp4a_impl((a), (b), (c))
 #endif
 
 enum class NcQuantType : uint8_t {
@@ -218,7 +219,7 @@ void nc_kquant_linear_f32(cublasHandle_t handle,
                           __nv_bfloat16* deq_scratch, uint8_t* act_scratch,
                           cudaStream_t stream, size_t scratch_elems = 0);
 
-}  // namespace strata::nemochonk
+}  // namespace strata::nemochonk::glimmer_quant
 
 namespace strata::glimmer {
 

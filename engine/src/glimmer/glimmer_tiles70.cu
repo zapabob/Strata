@@ -786,7 +786,7 @@ Kind kind_of(int dev, int ggml_type, int n_in, int n_out, bool enabled) {
     if (k == kNone) return kNone;
     if (!has_sm70_device_code(dev)) return kNone;
     // Guard against heavily expanding formats (IQ1_S 2.88x, IQ1_M 2.57x, Q2_0 3.78x) and low-VRAM OOM.
-    const size_t raw_bytes = strata::nemochonk::glimmer_qtype_row_bytes(ggml_type, n_in) * static_cast<size_t>(n_out);
+    const size_t raw_bytes = strata::nemochonk::glimmer_quant::glimmer_qtype_row_bytes(ggml_type, n_in) * static_cast<size_t>(n_out);
     const size_t pack_bytes = packed_bytes(k, n_in, n_out);
     if (raw_bytes == 0 || pack_bytes * 2u > raw_bytes * 3u) return kNone;
     if (pack_bytes > raw_bytes) {
@@ -810,7 +810,7 @@ size_t packed_bytes(Kind k, int n_in, int n_out) {
 
 bool pack(Kind k, int ggml_type, const uint8_t* src, uint8_t* dst, int n_in, int n_out) {
     const size_t nsb = static_cast<size_t>(n_in) / 256;
-    const size_t blk = strata::nemochonk::glimmer_qtype_row_bytes(ggml_type, 256);
+    const size_t blk = strata::nemochonk::glimmer_quant::glimmer_qtype_row_bytes(ggml_type, 256);
     if (blk == 0) return false;
     const int ln = with_kind(k, [](auto K) { return lines<decltype(K)::value>(); }), tiles = n_out / 16;
     std::atomic<bool> ok{true};
